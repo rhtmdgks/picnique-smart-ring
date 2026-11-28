@@ -1,5 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_formatters.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_theme.dart';
@@ -108,7 +109,7 @@ class HealthSleepTimelineChart extends StatelessWidget {
                       };
                       final t = labels[v];
                       if (t == null) return const SizedBox.shrink();
-                      return Text(
+                      return LocalText(
                         t,
                         style: HealthChartTheme.axisLabelStyle(),
                       );
@@ -120,7 +121,7 @@ class HealthSleepTimelineChart extends StatelessWidget {
                     showTitles: true,
                     reservedSize: HealthChartTheme.bottomAxisSize,
                     interval: (maxX - minX) / 4,
-                    getTitlesWidget: (v, _) => Text(
+                    getTitlesWidget: (v, _) => LocalText(
                       formatChartTime(
                         DateTime.fromMillisecondsSinceEpoch(v.toInt()),
                       ),
@@ -194,7 +195,7 @@ class _SleepLegend extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            Text(
+            LocalText(
               e.$2,
               style: TextStyle(
                 color: AppColors.lightGray,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
@@ -59,7 +60,7 @@ class HealthCareCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  LocalText(
                     title,
                     style: const TextStyle(
                       color: Colors.white,

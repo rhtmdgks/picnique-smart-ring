@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/sub/health_care_activity_screen.dart';
@@ -116,7 +117,7 @@ class ActivityGoalCard extends StatelessWidget {
                           ),
                           Expanded(
                             child: Center(
-                              child: Text(
+                              child: LocalText(
                                 monthTitle,
                                 style: const TextStyle(
                                   color: Colors.white,
@@ -151,10 +152,10 @@ class ActivityGoalCard extends StatelessWidget {
                             List.generate(7, (i) {
                               return Expanded(
                                 child: Center(
-                                  child: Text(
+                                  child: LocalText(
                                     // dow[i]
                                     dow[i],
-                                    // 위 Center의 child를 Text(dow[i], ...)로 바꿔주세요.
+                                    // 위 Center의 child를 LocalText(dow[i], ...)로 바꿔주세요.
                                     // (코드 블록 축약을 위해 빈 문자열 넣었습니다.)
                                     style: TextStyle(
                                       color: AppColors.lightGray,
@@ -167,7 +168,7 @@ class ActivityGoalCard extends StatelessWidget {
                             }).asMap().entries.map((e) {
                               return Expanded(
                                 child: Center(
-                                  child: Text(
+                                  child: LocalText(
                                     dow[e.key],
                                     style: const TextStyle(
                                       color: AppColors.lightGray,
@@ -260,7 +261,7 @@ class ActivityGoalCard extends StatelessWidget {
             children: [
               Align(
                 alignment: Alignment.center,
-                child: Text(
+                child: LocalText(
                   "${date.month}월 ${date.day}일 (${getWeekday(date)})",
                   style: TextStyle(
                     color: Colors.white,
@@ -385,7 +386,7 @@ class _Metric extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        LocalText(
           label,
           style: TextStyle(
             color: color,
@@ -393,7 +394,7 @@ class _Metric extends StatelessWidget {
             fontWeight: AppFontWeight.semiBold,
           ),
         ),
-        Text(
+        LocalText(
           value,
           style: TextStyle(
             color: Colors.white,
@@ -401,7 +402,7 @@ class _Metric extends StatelessWidget {
             fontWeight: AppFontWeight.bold,
           ),
         ),
-        Text(
+        LocalText(
           goal,
           style: TextStyle(
             color: AppColors.lightGray,

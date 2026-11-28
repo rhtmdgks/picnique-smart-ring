@@ -12,6 +12,7 @@ class SystemSettingScreen extends StatelessWidget {
   const SystemSettingScreen({super.key});
 
   static const _items = <_SystemSettingItem>[
+    _SystemSettingItem(title: '언어', icon: Icons.language),
     _SystemSettingItem(
       title: '개인정보 처리방침',
       icon: Icons.privacy_tip_outlined,
@@ -37,6 +38,9 @@ class SystemSettingScreen extends StatelessWidget {
   void _open(BuildContext context, _SystemSettingItem item) {
     final Widget screen;
     switch (item.title) {
+      case '언어':
+        Navigator.of(context).pushNamed('/language-setting');
+        return;
       case '개인정보 처리방침':
         screen = const LegalDocumentScreen(
           title: '개인정보 처리방침',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/layouts/background_layout.dart';
@@ -18,7 +19,7 @@ class BugReportScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
+              LocalText(
                 '버그 신고 양식은 준비 중입니다.',
                 style: TextStyle(
                   color: AppColors.lightGray,
@@ -28,10 +29,11 @@ class BugReportScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 20),
-              _disabledField(label: '제목', hint: '추후 입력 가능'),
+              _disabledField(context, label: '제목', hint: '추후 입력 가능'),
               const SizedBox(height: 12),
               Expanded(
                 child: _disabledField(
+                  context,
                   label: '상세 내용',
                   hint: '추후 입력 가능',
                   maxLines: 8,
@@ -50,7 +52,7 @@ class BugReportScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: Text(
+                child: LocalText(
                   '제출 (준비 중)',
                   style: TextStyle(
                     fontSize: 16,
@@ -65,7 +67,7 @@ class BugReportScreen extends StatelessWidget {
     );
   }
 
-  Widget _disabledField({
+  Widget _disabledField(BuildContext context, {
     required String label,
     required String hint,
     int maxLines = 1,
@@ -73,7 +75,7 @@ class BugReportScreen extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        LocalText(
           label,
           style: TextStyle(
             color: Colors.white,
@@ -86,7 +88,7 @@ class BugReportScreen extends StatelessWidget {
           enabled: false,
           maxLines: maxLines,
           decoration: InputDecoration(
-            hintText: hint,
+            hintText: picniqueTr(context, hint),
             hintStyle: TextStyle(color: AppColors.lightGray.withValues(alpha: 0.6)),
             filled: true,
             fillColor: Colors.black.withValues(alpha: 0.5),

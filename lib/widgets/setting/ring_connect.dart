@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 
@@ -22,7 +23,7 @@ class RingConnect extends StatelessWidget {
         if (address == null || address.isEmpty || address == '-') {
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(const SnackBar(content: Text('유효한 기기 주소가 없습니다.')));
+          ).showSnackBar(const SnackBar(content: LocalText('유효한 기기 주소가 없습니다.')));
           return;
         }
         if (onConnect != null) {
@@ -49,7 +50,7 @@ class RingConnect extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  LocalText(
                     connect.value['name']!,
                     style: TextStyle(
                       color: Colors.white,
@@ -58,7 +59,7 @@ class RingConnect extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
+                  LocalText(
                     connect.value['subtitle'] ?? connect.value['address']!,
                     style: TextStyle(
                       color: AppColors.lightGray,

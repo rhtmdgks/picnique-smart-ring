@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'dart:io' show Platform;
@@ -73,7 +74,7 @@ class _ConnectRingSettingScreenState extends State<ConnectRingSettingScreen> {
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('블루투스·근처 기기 권한을 허용한 뒤 다시 시도해 주세요.'),
+          content: LocalText('블루투스·근처 기기 권한을 허용한 뒤 다시 시도해 주세요.'),
         ),
       );
       return;
@@ -146,7 +147,7 @@ class _ConnectRingSettingScreenState extends State<ConnectRingSettingScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
+          content: LocalText(
             e.toString().toLowerCase().contains('location')
                 ? '위치 서비스를 켜고 권한을 허용한 뒤 다시 시도해 주세요.'
                 : '블루투스 탐색을 시작하지 못했어요. 권한 설정을 확인해 주세요.',
@@ -168,7 +169,7 @@ class _ConnectRingSettingScreenState extends State<ConnectRingSettingScreen> {
     if (_discoveredDuringScan == 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(ringScanNotFoundMessage),
+          content: LocalText(ringScanNotFoundMessage),
           behavior: SnackBarBehavior.floating,
           margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         ),
@@ -277,12 +278,12 @@ class _ConnectRingSettingScreenState extends State<ConnectRingSettingScreen> {
       if (!mounted) return;
       if (ok) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('연결되었습니다: ${ring.name ?? "(알 수 없음)"}')),
+          SnackBar(content: LocalText('연결되었습니다: ${ring.name ?? "(알 수 없음)"}')),
         );
         Navigator.of(context).pop();
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('연결에 실패했습니다. 다시 시도해 주세요.')),
+          const SnackBar(content: LocalText('연결에 실패했습니다. 다시 시도해 주세요.')),
         );
       }
     } finally {

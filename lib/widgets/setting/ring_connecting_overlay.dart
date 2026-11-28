@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
@@ -115,7 +116,7 @@ class _RingConnectingOverlayState extends State<RingConnectingOverlay>
                       ),
                     ),
                     const SizedBox(height: 24),
-                    const Text(
+                    const LocalText(
                       '스마트링과 연결하고 있어요',
                       textAlign: TextAlign.center,
                       style: TextStyle(
@@ -126,7 +127,7 @@ class _RingConnectingOverlayState extends State<RingConnectingOverlay>
                       ),
                     ),
                     const SizedBox(height: 10),
-                    Text(
+                    LocalText(
                       hasName
                           ? '$name\n잠시만 기다려 주세요'
                           : '반지가 가까이 있는지 확인한 뒤\n잠시만 기다려 주세요',
@@ -160,7 +161,7 @@ class _RingConnectingOverlayState extends State<RingConnectingOverlay>
                         color: Colors.white.withValues(alpha: 0.06),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Text(
+                      child: LocalText(
                         '연결이 끝나면 건강 데이터를\n바로 확인할 수 있어요',
                         textAlign: TextAlign.center,
                         style: TextStyle(

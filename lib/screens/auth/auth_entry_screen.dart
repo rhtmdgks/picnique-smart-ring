@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 
 class AuthEntryScreen extends StatelessWidget {
   const AuthEntryScreen({
@@ -19,7 +20,7 @@ class AuthEntryScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Spacer(),
-              const Text(
+              const LocalText(
                 'Picnique\nSmart Ring',
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -30,7 +31,7 @@ class AuthEntryScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
+              const LocalText(
                 '묵주와 건강을 함께하는 스마트링',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white70, fontSize: 16),
@@ -45,7 +46,7 @@ class AuthEntryScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                child: const Text(
+                child: const LocalText(
                   '시작하기',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),

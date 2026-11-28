@@ -48,6 +48,7 @@
         android:required="false" />
 
     <application
+        android:localeConfig="@xml/picnique_locales"
         android:label="picnique_rosary_healthcare_smartring"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"

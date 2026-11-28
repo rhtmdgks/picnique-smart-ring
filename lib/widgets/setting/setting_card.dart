@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/user_setting.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/firmware_update_screen.dart';
@@ -26,7 +27,7 @@ class SettingCard extends StatelessWidget {
     if (!ok && next) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('알림 권한이 필요합니다. 설정에서 알림을 허용해 주세요.'),
+          content: LocalText('알림 권한이 필요합니다. 설정에서 알림을 허용해 주세요.'),
         ),
       );
     }

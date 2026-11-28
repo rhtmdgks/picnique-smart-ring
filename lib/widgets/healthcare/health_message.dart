@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 
@@ -28,7 +29,7 @@ class HealthMessageCard extends StatelessWidget {
             children: [
               Icon(Icons.sticky_note_2_outlined, color: Colors.white, size: 20),
               SizedBox(width: 4),
-              Text(
+              LocalText(
                 title,
                 style: TextStyle(
                   color: Colors.white,
@@ -39,7 +40,7 @@ class HealthMessageCard extends StatelessWidget {
             ],
           ),
           SizedBox(height: 8),
-          Text(
+          LocalText(
             message,
             style: TextStyle(
               color: AppColors.lightGray,

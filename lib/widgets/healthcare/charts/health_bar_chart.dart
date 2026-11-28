@@ -1,5 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import '../../../l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_formatters.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_theme.dart';
@@ -162,7 +163,7 @@ class HealthBarChart extends StatelessWidget {
                   rightTitles: AxisTitles(
                     sideTitles: HealthChartTheme.ySideTitles(
                       bounds: bounds,
-                      unit: unit,
+                      unit: picniqueTr(context, unit),
                     ),
                   ),
                   bottomTitles: AxisTitles(
@@ -210,11 +211,11 @@ class HealthBarChart extends StatelessWidget {
                     getTooltipItem: (group, groupIndex, rod, rodIndex) {
                       if (rod.toY <= 0) return null;
                       return HealthChartTooltip.barItem(
-                        title: _bottomLabel(group.x.toInt()),
+                        title: picniqueTr(context, _bottomLabel(group.x.toInt())),
                         value: rod.toY.toStringAsFixed(
                           dataType == DataType.Distance ? 2 : 0,
                         ),
-                        unit: unit,
+                        unit: picniqueTr(context, unit),
                       );
                     },
                   ),

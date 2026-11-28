@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 
 import '../ring/firmware_update_check.dart';
 import '../ring/repository/ring_repository.dart';
@@ -91,9 +92,9 @@ class _FirmwareUpdateScreenState extends State<FirmwareUpdateScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text(widget.backendLabel),
+              LocalText(widget.backendLabel),
               const SizedBox(height: 12),
-              Text(
+              LocalText(
                 _checking
                     ? '연결된 반지의 버전을 확인하는 중입니다.'
                     : _status(canCheck, session, state),
@@ -101,32 +102,32 @@ class _FirmwareUpdateScreenState extends State<FirmwareUpdateScreen> {
               ),
               if (_checking) ...[
                 const SizedBox(height: 12),
-                const LinearProgressIndicator(semanticsLabel: '반지 버전 확인 중'),
+                LinearProgressIndicator(semanticsLabel: picniqueTr(context, '반지 버전 확인 중')),
               ],
               if (!stale && result?.firmware != null)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('현재 펌웨어'),
-                  subtitle: Text(result!.firmware!),
+                  title: const LocalText('현재 펌웨어'),
+                  subtitle: LocalText(result!.firmware!),
                 ),
               if (!stale && result?.hardware != null)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('하드웨어 리비전'),
-                  subtitle: Text(result!.hardware!),
+                  title: const LocalText('하드웨어 리비전'),
+                  subtitle: LocalText(result!.hardware!),
                 ),
               const SizedBox(height: 16),
               if (canCheck)
                 OutlinedButton(
                   onPressed: _checking || session == null ? null : _check,
-                  child: const Text('업데이트 가능 여부 확인'),
+                  child: const LocalText('업데이트 가능 여부 확인'),
                 ),
-              const FilledButton(onPressed: null, child: Text('업데이트 설치')),
+              const FilledButton(onPressed: null, child: LocalText('업데이트 설치')),
               if (canCheck && session == null)
                 TextButton(
                   onPressed: () =>
                       Navigator.of(context).pushNamed('/connect-ring-setting'),
-                  child: const Text('반지 연결 설정'),
+                  child: const LocalText('반지 연결 설정'),
                 ),
             ],
           );

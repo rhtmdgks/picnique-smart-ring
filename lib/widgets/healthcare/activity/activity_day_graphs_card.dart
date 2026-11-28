@@ -1,5 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
@@ -243,7 +244,7 @@ class ActivityGraphCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          LocalText(
             title,
             style: TextStyle(
               color: tooltipColor,
@@ -254,7 +255,7 @@ class ActivityGraphCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
+              LocalText(
                 dataType == DataType.Kcal || dataType == DataType.Distance
                     ? value.toStringAsFixed(1)
                     : value.toString(),
@@ -264,7 +265,7 @@ class ActivityGraphCard extends StatelessWidget {
                   fontWeight: AppFontWeight.bold,
                 ),
               ),
-              Text(
+              LocalText(
                 " / $goal $unit",
                 style: TextStyle(
                   color: AppColors.lightGray,

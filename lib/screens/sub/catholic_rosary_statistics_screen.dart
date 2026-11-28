@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/bar.dart';
@@ -92,7 +93,7 @@ class _CatholicRosaryStatisticsScreenState
                 realTimeData: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(
+                    LocalText(
                       _latestCount?.toString() ?? "-",
                       style: TextStyle(
                         color: Colors.white,
@@ -101,7 +102,7 @@ class _CatholicRosaryStatisticsScreenState
                       ),
                     ),
                     SizedBox(width: 4),
-                    Text(
+                    LocalText(
                       unit,
                       style: TextStyle(
                         color: AppColors.lightGray,

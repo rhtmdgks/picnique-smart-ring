@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 
@@ -22,7 +23,7 @@ class HealthChartEmpty extends StatelessWidget {
             color: AppColors.lightGray.withValues(alpha: 0.5),
           ),
           const SizedBox(height: 12),
-          Text(
+          LocalText(
             message,
             style: TextStyle(
               color: AppColors.lightGray,

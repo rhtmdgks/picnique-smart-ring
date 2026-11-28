@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
@@ -93,7 +94,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
   Future<void> _handleWydDedication() async {
     if (_isRecording) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('기도 기록을 먼저 마쳐 주세요.')),
+        const SnackBar(content: LocalText('기도 기록을 먼저 마쳐 주세요.')),
       );
       return;
     }
@@ -102,7 +103,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
     if (pending == null || pending.tapCount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
+          content: LocalText(
             '봉헌할 기도 기록이 없습니다.\n기도를 기록한 뒤 다시 시도해 주세요.',
           ),
         ),
@@ -114,14 +115,14 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF2A2038),
-        title: Text(
+        title: LocalText(
           'WYD 봉헌하기',
           style: TextStyle(
             color: Colors.white,
             fontWeight: AppFontWeight.semiBold,
           ),
         ),
-        content: Text(
+        content: LocalText(
           '기록하신 ${pending.tapCount}단을\n2027 서울 세계청년대회(WYD)에 봉헌하시겠습니까?',
           style: TextStyle(
             color: AppColors.lightGray,
@@ -132,7 +133,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
+            child: LocalText(
               '취소',
               style: TextStyle(color: AppColors.lightGray),
             ),
@@ -142,7 +143,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.lightPurple,
             ),
-            child: const Text('봉헌하기'),
+            child: const LocalText('봉헌하기'),
           ),
         ],
       ),
@@ -157,7 +158,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
       if (!mounted) return;
       if (!ok) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('봉헌 처리에 실패했습니다. 다시 시도해 주세요.')),
+          const SnackBar(content: LocalText('봉헌 처리에 실패했습니다. 다시 시도해 주세요.')),
         );
         return;
       }
@@ -165,7 +166,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
       setState(() => _pendingDedication = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
+          content: LocalText(
             '${pending.tapCount}단이 WYD에 봉헌되었습니다.\n감사합니다.',
           ),
         ),
@@ -174,7 +175,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
       debugPrint('WYD dedication failed: $e');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('봉헌 처리 중 오류가 발생했습니다.')),
+        const SnackBar(content: LocalText('봉헌 처리 중 오류가 발생했습니다.')),
       );
     }
   }
@@ -184,7 +185,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
     if (!connected && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('스마트링 연결 후 기록을 시작해 주세요.'),
+          content: LocalText('스마트링 연결 후 기록을 시작해 주세요.'),
         ),
       );
       return;
@@ -289,7 +290,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
                             bottom: BorderSide(color: Colors.white, width: 1.0),
                           ),
                         ),
-                        child: Text(
+                        child: LocalText(
                           "${touchCounter.tapCount} 단",
                           style: TextStyle(
                             color: Colors.white,
@@ -316,7 +317,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
                             color: Colors.black.withValues(alpha: 0.4),
                             borderRadius: BorderRadius.circular(4),
                           ),
-                          child: Text(
+                          child: LocalText(
                             _isRecording
                                 ? "기록을 중단하시려면 클릭하세요."
                                 : "기록을 시작하시려면 클릭하세요.",
@@ -338,7 +339,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
                                 fit: BoxFit.cover, // 이미지가 잘리더라도 영역을 꽉 채움
                               ),
                               SizedBox(width: 16),
-                              Text(
+                              LocalText(
                                 "WYD 봉헌하기",
                                 style: TextStyle(
                                   color: Colors.white,
@@ -373,7 +374,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
+                        LocalText(
                           todayStr,
                           style: TextStyle(
                             color: Colors.white,

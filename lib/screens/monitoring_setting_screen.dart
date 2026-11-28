@@ -2,6 +2,7 @@ import '../integrations/rwfit/ring_backend.dart';
 import '../integrations/rwfit/rwfit_session.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/monitoring_setting.dart';
@@ -91,20 +92,20 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
   Widget _rwfitSettings() {
     final heartRate = _rwSettings['hr'];
     return Scaffold(
-      appBar: AppBar(title: const Text('건강 모니터링 설정')),
+      appBar: AppBar(title: const LocalText('건강 모니터링 설정')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (_rwBusy) const LinearProgressIndicator(),
-          if (_rwError != null) Text(_rwError!),
+          if (_rwError != null) LocalText(_rwError!),
           for (final item in const {
             'hr': '심박수',
             'bo': '혈중산소',
             'pressure': '스트레스',
           }.entries)
             SwitchListTile(
-              title: Text(item.value),
-              subtitle: Text(
+              title: LocalText(item.value),
+              subtitle: LocalText(
                 _rwSettings[item.key] != null
                     ? '자동 측정 간격: ${_rwSettings[item.key]!.duration}분'
                     : item.key == 'hr'
@@ -117,15 +118,15 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
                   : (v) => _setRwfit(item.key, v),
             ),
           ListTile(
-            title: const Text('심박수 자동 측정 간격'),
-            subtitle: const Text('기본값 60분'),
+            title: const LocalText('심박수 자동 측정 간격'),
+            subtitle: const LocalText('기본값 60분'),
             trailing: DropdownButton<int>(
               key: const Key('rwfit-heart-rate-interval'),
               value:
                   heartRate?.duration ?? RwfitSession.defaultMonitoringMinutes,
               items: [
                 for (final minutes in RwfitSession.heartRateIntervals)
-                  DropdownMenuItem(value: minutes, child: Text('$minutes분')),
+                  DropdownMenuItem(value: minutes, child: LocalText('$minutes분')),
               ],
               onChanged: _rwBusy || heartRate == null
                   ? null
@@ -137,12 +138,12 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
             ),
           ),
           const ListTile(
-            title: Text('걸음수 · 수면 · 활동'),
-            subtitle: Text('제공 SDK의 해당 항목 켜기/끄기 설정 명세가 없어 변경하지 않습니다.'),
+            title: LocalText('걸음수 · 수면 · 활동'),
+            subtitle: LocalText('제공 SDK의 해당 항목 켜기/끄기 설정 명세가 없어 변경하지 않습니다.'),
           ),
           OutlinedButton(
             onPressed: _rwBusy ? null : _loadRwfit,
-            child: const Text('장치 설정 다시 읽기'),
+            child: const LocalText('장치 설정 다시 읽기'),
           ),
         ],
       ),

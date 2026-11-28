@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart';
@@ -34,7 +35,7 @@ class RangeToggleButton extends StatelessWidget {
             color: isSelected ? AppColors.lightGray : AppColors.gray,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Text(
+          child: LocalText(
             rangeString,
             style: TextStyle(
               color: Colors.black,

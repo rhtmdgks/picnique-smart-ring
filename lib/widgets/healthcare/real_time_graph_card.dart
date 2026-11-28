@@ -1,5 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/date.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
@@ -128,7 +129,7 @@ Future<DateTime?> showActivityCalendarSheet({
                         ),
                         Expanded(
                           child: Center(
-                            child: Text(
+                            child: LocalText(
                               monthTitle,
                               style: const TextStyle(
                                 color: Colors.white,
@@ -163,10 +164,10 @@ Future<DateTime?> showActivityCalendarSheet({
                           List.generate(7, (i) {
                             return Expanded(
                               child: Center(
-                                child: Text(
+                                child: LocalText(
                                   // dow[i]
                                   dow[i],
-                                  // 위 Center의 child를 Text(dow[i], ...)로 바꿔주세요.
+                                  // 위 Center의 child를 LocalText(dow[i], ...)로 바꿔주세요.
                                   // (코드 블록 축약을 위해 빈 문자열 넣었습니다.)
                                   style: TextStyle(
                                     color: AppColors.lightGray,
@@ -179,7 +180,7 @@ Future<DateTime?> showActivityCalendarSheet({
                           }).asMap().entries.map((e) {
                             return Expanded(
                               child: Center(
-                                child: Text(
+                                child: LocalText(
                                   dow[e.key],
                                   style: const TextStyle(
                                     color: AppColors.lightGray,
@@ -239,7 +240,7 @@ Future<DateTime?> showActivityCalendarSheet({
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
+                                        LocalText(
                                           d.day.toString(),
                                           style: TextStyle(
                                             color: Colors.white,
@@ -1377,7 +1378,7 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  LocalText(
                     effectiveWindowXLabel,
                     style: TextStyle(
                       color: AppColors.lightGray,
@@ -1388,7 +1389,7 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(
+                      LocalText(
                         widget.dataType != DataType.Sleep ? "평균" : "수면 점수",
                         style: TextStyle(
                           color: AppColors.lightGray,
@@ -1397,7 +1398,7 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
                         ),
                       ),
                       SizedBox(width: 4),
-                      Text(
+                      LocalText(
                         averageData,
                         style: TextStyle(
                           color: Colors.white,
@@ -1407,7 +1408,7 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
                       ),
                       SizedBox(width: 4),
                       if (widget.unit.isNotEmpty)
-                        Text(
+                        LocalText(
                           widget.unit,
                           style: TextStyle(
                             color: AppColors.lightGray,

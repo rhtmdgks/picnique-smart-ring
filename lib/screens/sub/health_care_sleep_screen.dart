@@ -2,6 +2,7 @@ import '../../integrations/rwfit/ring_backend.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:provider/provider.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_sleep_sync_service.dart';
@@ -191,7 +192,7 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
         realTimeData: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text(
+            LocalText(
               hm?.$1.toString() ?? "-",
               style: TextStyle(
                 color: Colors.white,
@@ -200,7 +201,7 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
               ),
             ),
             const SizedBox(width: 4),
-            Text(
+            LocalText(
               "h",
               style: TextStyle(
                 color: AppColors.lightGray,
@@ -209,7 +210,7 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
+            LocalText(
               hm?.$2.toString() ?? "-",
               style: TextStyle(
                 color: Colors.white,
@@ -218,7 +219,7 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
               ),
             ),
             const SizedBox(width: 4),
-            Text(
+            LocalText(
               "m",
               style: TextStyle(
                 color: AppColors.lightGray,
@@ -263,7 +264,7 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
           children: [
             Container(color: color, width: 16, height: 16),
             const SizedBox(width: 8),
-            Text(
+            LocalText(
               label,
               style: const TextStyle(color: Colors.white, fontSize: 12),
             ),

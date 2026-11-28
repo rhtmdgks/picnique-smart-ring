@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 
@@ -32,7 +33,7 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
             colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
           ),
         ),
-        title: Text(
+        title: LocalText(
           title,
           style: TextStyle(
             color: Colors.white,
@@ -43,7 +44,7 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
         actions: [
           if (onSignOut != null)
             IconButton(
-              tooltip: '로그아웃',
+              tooltip: picniqueTr(context, '로그아웃'),
               onPressed: () async => onSignOut?.call(),
               icon: const Icon(Icons.logout_rounded, color: Colors.white),
             ),

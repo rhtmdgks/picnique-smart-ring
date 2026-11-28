@@ -1,5 +1,6 @@
 import '../../integrations/rwfit/ring_backend.dart';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'dart:io' show Platform;
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
@@ -36,7 +37,7 @@ class RingStatusCard extends StatelessWidget {
     if (RingBackend.isRwfit) {
       try { await RingBackend.rwfit!.disconnect(); }
       catch (e) {
-        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('연결 해제 실패: $e')));
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: LocalText('연결 해제 실패: $e')));
       }
       return;
     }
@@ -97,17 +98,17 @@ class RingStatusCard extends StatelessWidget {
       if (!context.mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('스마트링 연결을 끊었습니다.')));
+      ).showSnackBar(const SnackBar(content: LocalText('스마트링 연결을 끊었습니다.')));
     } on PlatformException catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('연결 해제 실패: ${e.code} ${e.message ?? ''}')),
+        SnackBar(content: LocalText('연결 해제 실패: ${e.code} ${e.message ?? ''}')),
       );
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('연결 해제 중 오류가 발생했습니다: $e')));
+      ).showSnackBar(SnackBar(content: LocalText('연결 해제 중 오류가 발생했습니다: $e')));
     }
   }
 
@@ -161,7 +162,7 @@ class RingStatusCard extends StatelessWidget {
                     child: Row(
                       children: [
                         Expanded(
-                          child: Text(
+                          child: LocalText(
                             title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -204,7 +205,7 @@ class RingStatusCard extends StatelessWidget {
                         child: Row(
                           children: [
                             Expanded(
-                              child: Text(
+                              child: LocalText(
                                 _formatAddress(displayAddress),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -222,7 +223,7 @@ class RingStatusCard extends StatelessWidget {
                                 isCharging: ringProvider.isCharging,
                               )
                             else if (isReconnecting)
-                              Text(
+                              LocalText(
                                 '자동 재연결 대기',
                                 style: TextStyle(
                                   color: AppColors.lightGray,

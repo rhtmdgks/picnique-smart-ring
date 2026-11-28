@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/layouts/background_layout.dart';
@@ -29,7 +30,7 @@ class AppInfoScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                LocalText(
                   _appName,
                   style: TextStyle(
                     color: Colors.white,
@@ -38,7 +39,7 @@ class AppInfoScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text(
+                LocalText(
                   '버전 $_version ($_buildNumber)',
                   style: TextStyle(
                     color: AppColors.lightGray,
@@ -47,7 +48,7 @@ class AppInfoScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 20),
-                Text(
+                LocalText(
                   '앱에 대한 상세 정보는 준비 중입니다.',
                   style: TextStyle(
                     color: AppColors.lightGray,

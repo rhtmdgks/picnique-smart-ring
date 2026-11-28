@@ -5,6 +5,7 @@ import 'package:picnique_rosary_healthcare_smartring/services/health_live_metric
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
@@ -89,7 +90,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
     final ring = context.read<Ring>();
     if (!(RingBackend.rwfit?.ready ?? ring.isConnected)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_notReadyMessage(ring))),
+        SnackBar(content: LocalText(_notReadyMessage(ring))),
       );
       return;
     }
@@ -107,7 +108,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
       Navigator.of(context, rootNavigator: true).pop();
       if (!ready) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_notReadyMessage(ring))),
+          SnackBar(content: LocalText(_notReadyMessage(ring))),
         );
         return;
       }
@@ -131,7 +132,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
             children: [
               const CircularProgressIndicator(),
               const SizedBox(height: 16),
-              Text(
+              LocalText(
                 _measuringDialogMessage(widget.dataType),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
@@ -185,14 +186,14 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
 
       widget.onMeasureSuccess?.call(res);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_okMessage(widget.dataType, res))),
+        SnackBar(content: LocalText(_okMessage(widget.dataType, res))),
       );
     } on PlatformException catch (e) {
       if (!context.mounted) return;
       dismissMeasuringDialog();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
+          content: LocalText(
             measurementErrorMessage(e, dataType: widget.dataType),
           ),
         ),
@@ -202,7 +203,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
       dismissMeasuringDialog();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
+          content: LocalText(
             '측정 중 문제가 발생했어요.\n잠시 후 다시 시도해 주세요.',
           ),
         ),
@@ -243,7 +244,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
                 children: [
                   Row(
                     children: [
-                      const Text(
+                      const LocalText(
                         "실시간 데이터",
                         style: TextStyle(
                           color: Colors.white,
@@ -252,7 +253,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
+                      LocalText(
                         widget.realTime,
                         style: const TextStyle(
                           color: AppColors.lightGray,

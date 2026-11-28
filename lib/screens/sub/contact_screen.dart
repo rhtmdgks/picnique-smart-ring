@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/layouts/background_layout.dart';
@@ -20,7 +21,7 @@ class ContactScreen extends StatelessWidget {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('이메일 앱을 열 수 없습니다. $supportEmail 로 직접 보내 주세요.'),
+          content: LocalText('이메일 앱을 열 수 없습니다. $supportEmail 로 직접 보내 주세요.'),
         ),
       );
     }
@@ -44,7 +45,7 @@ class ContactScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
+                LocalText(
                   '서비스 이용·기기 연결·개인정보 등 문의 사항이 있으시면 아래 이메일로 연락해 주세요.',
                   style: TextStyle(
                     color: AppColors.lightGray,
@@ -54,7 +55,7 @@ class ContactScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 24),
-                Text(
+                LocalText(
                   '문의 이메일',
                   style: TextStyle(
                     color: Colors.white,
@@ -75,7 +76,7 @@ class ContactScreen extends StatelessWidget {
                 FilledButton.icon(
                   onPressed: () => _openEmail(context),
                   icon: const Icon(Icons.mail_outline_rounded, size: 20),
-                  label: Text(
+                  label: LocalText(
                     '이메일 보내기',
                     style: TextStyle(
                       fontSize: 16,

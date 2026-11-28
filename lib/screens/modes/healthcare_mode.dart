@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/health_goal.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/health_care_screen.dart';
@@ -131,7 +132,7 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          LocalText(
             '요약',
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
               color: Colors.white,
@@ -139,7 +140,7 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
+          LocalText(
             dateLabel,
             style: const TextStyle(color: Colors.white70, fontSize: 14),
           ),
@@ -206,12 +207,12 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    const LocalText(
                       '상태',
                       style: TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                     const SizedBox(height: 4),
-                    Text(
+                    LocalText(
                       _statusLabel(status),
                       style: const TextStyle(
                         color: Colors.white,
@@ -234,7 +235,7 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
                     children: [
                       Icon(Icons.circle, color: _statusColor(status), size: 10),
                       const SizedBox(width: 8),
-                      Text(
+                      LocalText(
                         '알림 $alerts',
                         style: const TextStyle(color: Colors.white, fontSize: 13),
                       ),
@@ -303,7 +304,7 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
                 children: [
                   Icon(icon, color: Colors.white, size: 18),
                   const SizedBox(width: 7),
-                  Text(
+                  LocalText(
                     label,
                     style: const TextStyle(
                       color: Colors.white,
@@ -330,7 +331,7 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
             children: [
               Icon(Icons.favorite_rounded, color: Color(0xFFFF6A7A), size: 18),
               SizedBox(width: 6),
-              Text(
+              LocalText(
                 '활동',
                 style: TextStyle(
                   color: Colors.white,
@@ -340,7 +341,7 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
             ],
           ),
           const SizedBox(height: 10),
-          Text(
+          LocalText(
             '$steps',
             style: const TextStyle(
               color: Colors.white,
@@ -349,7 +350,7 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
               fontWeight: FontWeight.w700,
             ),
           ),
-          const Text(
+          const LocalText(
             '걸음',
             style: TextStyle(color: Colors.white70, fontSize: 15),
           ),
@@ -364,7 +365,7 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
+          LocalText(
             '목표 ${HealthGoal.dailyStepGoal}걸음',
             style: const TextStyle(color: Colors.white60, fontSize: 12),
           ),
@@ -389,7 +390,7 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
             children: [
               Icon(icon, color: tone, size: 20),
               const SizedBox(width: 6),
-              Text(
+              LocalText(
                 title,
                 style: const TextStyle(
                   color: Colors.white70,
@@ -403,7 +404,7 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
+              LocalText(
                 value,
                 style: const TextStyle(
                   color: Colors.white,
@@ -412,7 +413,7 @@ class _HealthcareFigmaHomeState extends State<_HealthcareFigmaHome> {
                 ),
               ),
               const SizedBox(width: 6),
-              Text(
+              LocalText(
                 suffix,
                 style: const TextStyle(color: Color(0xFFCCCCCC), fontSize: 14),
               ),
@@ -486,7 +487,7 @@ class _AlertsScreen extends StatelessWidget {
 
     if (mockAlerts.isEmpty) {
       return const Center(
-        child: Text('알림이 없습니다.', style: TextStyle(color: Colors.white)),
+        child: LocalText('알림이 없습니다.', style: TextStyle(color: Colors.white)),
       );
     }
 
@@ -505,12 +506,12 @@ class _AlertsScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              LocalText(
                 row['alert_type'] ?? '',
                 style: const TextStyle(color: Colors.white, fontSize: 16),
               ),
               const SizedBox(height: 4),
-              Text(
+              LocalText(
                 row['message'] ?? '',
                 style: const TextStyle(color: Colors.white70),
               ),
@@ -536,7 +537,7 @@ class _SimpleInfoScreen extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(20),
-        child: Text(
+        child: LocalText(
           '$title\n\n$description',
           textAlign: TextAlign.center,
           style: const TextStyle(color: Colors.white, fontSize: 18),

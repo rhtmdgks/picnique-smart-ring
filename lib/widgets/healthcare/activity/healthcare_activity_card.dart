@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
@@ -46,7 +47,7 @@ class HealthCareActivityCard extends StatelessWidget {
               children: [
                 SvgPicture.asset('assets/icons/activity.svg'),
                 const SizedBox(width: 4),
-                Text(
+                LocalText(
                   title,
                   style: TextStyle(
                     color: Colors.white,
@@ -64,7 +65,7 @@ class HealthCareActivityCard extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    LocalText(
                       "칼로리",
                       style: TextStyle(
                         color: Colors.white,
@@ -75,7 +76,7 @@ class HealthCareActivityCard extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(
+                        LocalText(
                           calories != null
                               ? (calories! / 1000.0).toStringAsFixed(1)
                               : '—',
@@ -86,7 +87,7 @@ class HealthCareActivityCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        Text(
+                        LocalText(
                           "kcal",
                           style: TextStyle(
                             color: AppColors.lightGray,
@@ -102,7 +103,7 @@ class HealthCareActivityCard extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    LocalText(
                       "걸음수",
                       style: TextStyle(
                         color: Colors.white,
@@ -110,7 +111,7 @@ class HealthCareActivityCard extends StatelessWidget {
                         fontWeight: AppFontWeight.medium,
                       ),
                     ),
-                    Text(
+                    LocalText(
                       steps != null ? _formatInt(steps!) : '—',
                       style: TextStyle(
                         color: Colors.white,
@@ -124,7 +125,7 @@ class HealthCareActivityCard extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    LocalText(
                       "거리",
                       style: TextStyle(
                         color: Colors.white,
@@ -135,7 +136,7 @@ class HealthCareActivityCard extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(
+                        LocalText(
                           distanceKm != null ? _formatKm(distanceKm!) : '—',
                           style: TextStyle(
                             color: Colors.white,
@@ -144,7 +145,7 @@ class HealthCareActivityCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        Text(
+                        LocalText(
                           "km",
                           style: TextStyle(
                             color: AppColors.lightGray,

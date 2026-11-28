@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/bar.dart';
@@ -633,7 +634,7 @@ class _StackedBarGraphState extends State<StackedBarGraph> {
                       reservedSize: 30,
                       interval: intervalY,
                       getTitlesWidget: (value, meta) {
-                        return Text(
+                        return LocalText(
                           widget.unitX == UnitX.day
                               ? formatDiffToHour(value, minYLabel)
                               : formatSleepHour(value),

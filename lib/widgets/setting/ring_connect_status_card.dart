@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/button.dart';
@@ -107,7 +108,7 @@ class _RingConnectStatusCardState extends State<RingConnectStatusCard>
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       if (widget.isScanning)
-                        Text(
+                        LocalText(
                           '주변 기기 탐색',
                           style: TextStyle(
                             color: AppColors.lightGray.withValues(alpha: 0.7),
@@ -120,7 +121,7 @@ class _RingConnectStatusCardState extends State<RingConnectStatusCard>
                           ? AnimatedBuilder(
                               animation: _dotController,
                               builder: (context, child) {
-                                return Text(
+                                return LocalText(
                                   '$statusText${_animatedDots()}',
                                   style: TextStyle(
                                     color: AppColors.lightGray,
@@ -130,7 +131,7 @@ class _RingConnectStatusCardState extends State<RingConnectStatusCard>
                                 );
                               },
                             )
-                          : Text(
+                          : LocalText(
                               statusText,
                               style: TextStyle(
                                 color: AppColors.lightGray,

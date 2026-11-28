@@ -2,6 +2,7 @@ import '../../integrations/rwfit/ring_backend.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
@@ -169,7 +170,7 @@ class _HealthCareStressScreenState extends State<HealthCareStressScreen> {
                   realTimeData: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(
+                      LocalText(
                         _latestValueText,
                         style: TextStyle(
                           color: Colors.white,
@@ -178,7 +179,7 @@ class _HealthCareStressScreenState extends State<HealthCareStressScreen> {
                         ),
                       ),
                       SizedBox(width: 4),
-                      Text(
+                      LocalText(
                         unit,
                         style: TextStyle(
                           color: AppColors.lightGray,

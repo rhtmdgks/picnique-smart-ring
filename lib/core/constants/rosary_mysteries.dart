@@ -156,7 +156,7 @@ const _glorious = RosaryMysterySet(
       scripture: '사도 2, 1-4',
       meditation:
           '불과 같은 성령, 담대한 증거. '
-          '오늘 필요한 용기와 지혜를 성렘께 구합니다.',
+          '오늘 필요한 용기와 지혜를 성령께 구합니다.',
     ),
     RosaryMystery(
       title: '성모 승천',
@@ -187,7 +187,7 @@ const _luminous = RosaryMysterySet(
           '“이는 내 사랑하는 아들.” — 하느님의 사랑 안에서 우리 정체성을 묵상합니다.',
     ),
     RosaryMystery(
-      title: '가나 혼잔',
+      title: '가나 혼인 잔치',
       scripture: '요한 2, 1-12',
       meditation:
           '필요한 이들의 간구에 응하신 주님. '

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/BLEUtil.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/stress.dart';
 import 'package:provider/provider.dart'; // deviceAddress를 Provider에서 가져오는 경우
@@ -225,7 +226,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                       horizontal: 24,
                       vertical: 8,
                     ),
-                    child: Text(
+                    child: LocalText(
                       _error!,
                       style: TextStyle(
                         color: AppColors.lightGray,
@@ -257,7 +258,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                             widget: Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Text(
+                                LocalText(
                                   stressScoreText,
                                   style: TextStyle(
                                     color: Colors.white,
@@ -266,7 +267,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                Text(
+                                LocalText(
                                   stressLabelText,
                                   style: TextStyle(
                                     color: AppColors.lightGray,
@@ -286,7 +287,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                             widget: Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Text(
+                                LocalText(
                                   sleepHoursText,
                                   style: TextStyle(
                                     color: Colors.white,
@@ -295,7 +296,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 2),
-                                Text(
+                                LocalText(
                                   "h",
                                   style: TextStyle(
                                     color: AppColors.lightGray,
@@ -304,7 +305,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                Text(
+                                LocalText(
                                   sleepMinutesText,
                                   style: TextStyle(
                                     color: Colors.white,
@@ -313,7 +314,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 2),
-                                Text(
+                                LocalText(
                                   "m",
                                   style: TextStyle(
                                     color: AppColors.lightGray,
@@ -337,7 +338,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                             widget: Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Text(
+                                LocalText(
                                   heartRateText,
                                   style: TextStyle(
                                     color: Colors.white,
@@ -346,7 +347,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                Text(
+                                LocalText(
                                   "bpm",
                                   style: TextStyle(
                                     color: AppColors.lightGray,
@@ -366,7 +367,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                             widget: Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Text(
+                                LocalText(
                                   spo2Text,
                                   style: TextStyle(
                                     color: Colors.white,
@@ -375,7 +376,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                Text(
+                                LocalText(
                                   "%",
                                   style: TextStyle(
                                     color: AppColors.lightGray,
@@ -410,7 +411,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
           ),
           const SizedBox(width: 16),
           Expanded(
-            child: Text(
+            child: LocalText(
               "최신 데이터를 동기화하고 있습니다…",
               style: TextStyle(
                 color: Colors.white,
@@ -434,7 +435,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
           const Icon(Icons.info_outline, color: Colors.white, size: 20),
           const SizedBox(width: 20),
           Expanded(
-            child: Text(
+            child: LocalText(
               "기기가 연결되지 않았습니다.\n연결 후 현재 데이터로 갱신됩니다.",
               style: TextStyle(
                 color: Colors.white,
@@ -450,7 +451,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
               if (!mounted) return;
               await _loadAll();
             },
-            child: const Text(
+            child: const LocalText(
               "연결하기",
               style: TextStyle(
                 color: AppColors.lightPurple,

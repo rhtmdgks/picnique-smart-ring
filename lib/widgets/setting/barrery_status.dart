@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
@@ -28,7 +29,7 @@ class BatteryStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (isLoading && battery == null) {
-      return Text(
+      return LocalText(
         '배터리 조회 중…',
         style: TextStyle(
           color: AppColors.lightGray,
@@ -39,7 +40,7 @@ class BatteryStatus extends StatelessWidget {
     }
 
     if (battery == null) {
-      return Text(
+      return LocalText(
         '배터리 —',
         style: TextStyle(
           color: AppColors.lightGray,
@@ -64,7 +65,7 @@ class BatteryStatus extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 4),
-        Text(
+        LocalText(
           label,
           style: TextStyle(
             color: isCharging ? AppColors.lightPurple : AppColors.lightGray,

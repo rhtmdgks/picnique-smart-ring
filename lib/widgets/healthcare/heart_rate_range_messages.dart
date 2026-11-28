@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart';
@@ -102,7 +103,7 @@ class _RangeMessageTile extends StatelessWidget {
               color: AppColors.lightPurple.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Text(
+            child: LocalText(
               label,
               style: TextStyle(
                 color: AppColors.lightPurple,
@@ -113,7 +114,7 @@ class _RangeMessageTile extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
+            child: LocalText(
               message,
               style: TextStyle(
                 color: AppColors.lightGray,

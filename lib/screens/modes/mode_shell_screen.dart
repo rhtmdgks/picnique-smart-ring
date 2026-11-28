@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 
 class ModeTabItem {
   const ModeTabItem({
@@ -38,11 +39,11 @@ class _ModeShellScreenState extends State<ModeShellScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF1A1028),
       appBar: AppBar(
-        title: Text(tab.label),
+        title: LocalText(tab.label),
         actions: [
           if (widget.onSignOut != null)
             IconButton(
-              tooltip: '로그아웃',
+              tooltip: picniqueTr(context, '로그아웃'),
               onPressed: () async => widget.onSignOut?.call(),
               icon: const Icon(Icons.logout_rounded),
             ),
@@ -56,7 +57,7 @@ class _ModeShellScreenState extends State<ModeShellScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.all(20),
-                child: Text(
+                child: LocalText(
                   widget.title,
                   style: const TextStyle(
                     color: Colors.white,
@@ -77,7 +78,7 @@ class _ModeShellScreenState extends State<ModeShellScreen> {
                         item.icon,
                         color: selected ? const Color(0xFFBEA9FF) : Colors.white70,
                       ),
-                      title: Text(
+                      title: LocalText(
                         item.label,
                         style: TextStyle(
                           color: selected ? const Color(0xFFBEA9FF) : Colors.white,

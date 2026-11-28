@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/setting/ring_connect.dart';
@@ -35,7 +36,7 @@ class RingConnectListCard extends StatelessWidget {
                   horizontal: 16,
                   vertical: 8,
                 ),
-                child: Text(
+                child: LocalText(
                   '주변 스마트링을 찾고 있어요',
                   style: TextStyle(
                     color: AppColors.lightGray.withValues(alpha: 0.75),
@@ -50,7 +51,7 @@ class RingConnectListCard extends StatelessWidget {
                   horizontal: 16,
                   vertical: 8,
                 ),
-                child: Text(
+                child: LocalText(
                   '아직 발견된 스마트링이 없어요',
                   style: TextStyle(
                     color: AppColors.lightGray,

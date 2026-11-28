@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 
 class SettingRowAtomic extends StatelessWidget {
@@ -33,19 +34,23 @@ class SettingRowAtomic extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                left,
-                SizedBox(width: 12),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: AppFontWeight.semiBold,
-                    color: Colors.white,
+            Expanded(
+              child: Row(
+                children: [
+                  left,
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: LocalText(
+                      title,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: AppFontWeight.semiBold,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             right,
           ],

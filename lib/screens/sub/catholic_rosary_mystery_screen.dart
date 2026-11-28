@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/rosary_mysteries.dart';
@@ -49,7 +50,7 @@ class CatholicRosaryMysteryScreen extends StatelessWidget {
                 accent: accent,
               ),
               const SizedBox(height: 24),
-              Text(
+              LocalText(
                 '${set.name} 다섯 묵상',
                 style: TextStyle(
                   color: Colors.white,
@@ -58,7 +59,7 @@ class CatholicRosaryMysteryScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              Text(
+              LocalText(
                 '오늘은 ${focusIndex + 1}번째 묵상에 집중해 보세요.',
                 style: TextStyle(
                   color: AppColors.lightGray,
@@ -155,7 +156,7 @@ class _HeroCard extends StatelessWidget {
                         color: accent.withValues(alpha: 0.5),
                       ),
                     ),
-                    child: Text(
+                    child: LocalText(
                       '$weekday · $dateLabel',
                       style: TextStyle(
                         color: accent,
@@ -165,7 +166,7 @@ class _HeroCard extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  Text(
+                  LocalText(
                     setName,
                     style: TextStyle(
                       color: Colors.white,
@@ -175,7 +176,7 @@ class _HeroCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
+                  LocalText(
                     subtitle,
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.75),
@@ -227,7 +228,7 @@ class _FocusMysteryCard extends StatelessWidget {
                   color: accent.withValues(alpha: 0.25),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Text(
+                child: LocalText(
                   '$index',
                   style: TextStyle(
                     color: accent,
@@ -241,7 +242,7 @@ class _FocusMysteryCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    LocalText(
                       '오늘의 묵상',
                       style: TextStyle(
                         color: accent,
@@ -249,7 +250,7 @@ class _FocusMysteryCard extends StatelessWidget {
                         fontWeight: AppFontWeight.semiBold,
                       ),
                     ),
-                    Text(
+                    LocalText(
                       mystery.title,
                       style: TextStyle(
                         color: Colors.white,
@@ -274,7 +275,7 @@ class _FocusMysteryCard extends StatelessWidget {
               children: [
                 Icon(Icons.menu_book_rounded, color: accent, size: 18),
                 const SizedBox(width: 8),
-                Text(
+                LocalText(
                   mystery.scripture,
                   style: TextStyle(
                     color: AppColors.lightGray,
@@ -286,7 +287,7 @@ class _FocusMysteryCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          Text(
+          LocalText(
             mystery.meditation,
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.88),
@@ -331,7 +332,7 @@ class _MysteryListTile extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(
+          LocalText(
             '$index',
             style: TextStyle(
               color: isToday ? accent : AppColors.gray,
@@ -344,7 +345,7 @@ class _MysteryListTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                LocalText(
                   mystery.title,
                   style: TextStyle(
                     color: isToday ? Colors.white : AppColors.lightGray,
@@ -355,7 +356,7 @@ class _MysteryListTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
+                LocalText(
                   mystery.scripture,
                   style: TextStyle(
                     color: AppColors.gray,
@@ -373,7 +374,7 @@ class _MysteryListTile extends StatelessWidget {
                 color: accent.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(6),
               ),
-              child: Text(
+              child: LocalText(
                 '오늘',
                 style: TextStyle(
                   color: accent,
@@ -409,7 +410,7 @@ class _TipCard extends StatelessWidget {
           Icon(Icons.auto_awesome, color: accent, size: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
+            child: LocalText(
               '묵주기도 화면에서 손가락을 두드리며 기도하시면, '
               '오늘의 묵상을 마음에 새기는 시간이 됩니다.',
               style: TextStyle(

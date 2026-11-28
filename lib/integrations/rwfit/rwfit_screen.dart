@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 
 import '../../screens/layouts/background_layout.dart';
+import '../../l10n/picnique_locale.dart';
 import '../../widgets/setting/ring_connect_list_card.dart';
 import '../../widgets/setting/ring_connect_status_card.dart';
 import '../../widgets/setting/ring_connecting_overlay.dart';
@@ -129,7 +130,7 @@ class _RwfitScreenState extends State<RwfitScreen> {
                     if (_failure != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: Text(_failure!),
+                        child: LocalText(_failure!),
                       ),
                     const SizedBox(height: 16),
                     RingConnectListCard(

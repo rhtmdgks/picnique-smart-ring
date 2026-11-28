@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
@@ -168,7 +169,7 @@ class _HeroBanner extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    Text(
+                    LocalText(
                       '가톨릭 정보',
                       style: TextStyle(
                         color: Colors.white,
@@ -179,7 +180,7 @@ class _HeroBanner extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Text(
+                LocalText(
                   '매일미사·성경·성가·기도문을 한곳에서',
                   style: TextStyle(
                     color: AppColors.lightGray,
@@ -209,7 +210,7 @@ class _SectionBlock extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(left: 4, bottom: 10),
-          child: Text(
+          child: LocalText(
             section.title,
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.9),
@@ -300,7 +301,7 @@ class _CatholicInfoTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      LocalText(
                         item.title,
                         style: TextStyle(
                           color: Colors.white,
@@ -309,7 +310,7 @@ class _CatholicInfoTile extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 3),
-                      Text(
+                      LocalText(
                         item.subtitle,
                         style: TextStyle(
                           color: AppColors.lightGray,

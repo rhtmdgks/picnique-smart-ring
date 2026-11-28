@@ -5,6 +5,10 @@ import 'integrations/rwfit/rwfit_screen.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'l10n/picnique_locale.dart';
+import 'screens/sub/language_setting_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
@@ -63,6 +67,7 @@ Future<void> runPicnique({required bool useRwfit}) async {
     await _ensureBatteryOptExclusion();
     await BatteryNotificationService.initialize();
   }
+  final appLanguage = PicniqueLanguage(await SharedPreferences.getInstance());
   runApp(
     MultiProvider(
       providers: [
@@ -81,17 +86,34 @@ Future<void> runPicnique({required bool useRwfit}) async {
         ChangeNotifierProvider(create: (_) => HealthLiveMetrics()),
         ChangeNotifierProvider(create: (_) => HealthDataRefreshNotifier()),
       ],
-      child: const MyApp(),
+      child: MyApp(language: appLanguage),
     ),
   );
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, this.language});
+
+  final PicniqueLanguage? language;
 
   @override
   Widget build(BuildContext context) {
+    final preference = language;
+    if (preference == null) return _materialApp(null);
+    return ValueListenableBuilder<Locale?>(
+      valueListenable: preference,
+      builder: (_, locale, _) => _materialApp(locale),
+    );
+  }
+
+  Widget _materialApp(Locale? locale) {
     return MaterialApp(
+      locale: locale,
+      supportedLocales: PicniqueLanguage.supportedLocales,
+      localizationsDelegates: const [
+        PicniqueStrings.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
       title: 'Picnique Smart Ring',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
@@ -135,6 +157,8 @@ class MyApp extends StatelessWidget {
           isIOS: Platform.isIOS,
         ),
         '/system-setting': (_) => const SystemSettingScreen(),
+        if (language != null)
+          '/language-setting': (_) => LanguageSettingScreen(language: language!),
         '/health-heart-rate-detail': (_) => const HealthCareHeartScreen(),
         '/health-oxygen-detail': (_) => const HealthCareOxygenScreen(),
         '/health-care-stress-detail': (_) => const HealthCareStressScreen(),

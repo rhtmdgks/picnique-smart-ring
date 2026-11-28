@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 
@@ -22,7 +23,7 @@ class Button extends StatelessWidget {
           borderRadius: BorderRadius.circular(8.0),
         ),
       ),
-      child: Text(
+      child: LocalText(
         text,
         style: const TextStyle(
           fontSize: 14,

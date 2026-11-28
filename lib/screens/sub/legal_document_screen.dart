@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:markdown/markdown.dart' as md;
@@ -100,7 +101,7 @@ class _LegalDocumentScreenState extends State<LegalDocumentScreen> {
             }
             if (snapshot.hasError || !snapshot.hasData) {
               return Center(
-                child: Text(
+                child: LocalText(
                   '문서를 불러오지 못했습니다.',
                   style: TextStyle(color: AppColors.lightGray),
                 ),
@@ -116,11 +117,21 @@ class _LegalDocumentScreenState extends State<LegalDocumentScreen> {
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.6),
                   ),
-                  child: MarkdownBody(
-                    data: snapshot.data!,
-                    styleSheet: _styleSheet,
-                    extensionSet: md.ExtensionSet.gitHubWeb,
-                    selectable: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (PicniqueStrings.of(context).code != 'ko')
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 16),
+                          child: LocalText('공식 문서는 한국어로 제공됩니다.'),
+                        ),
+                      MarkdownBody(
+                        data: snapshot.data!,
+                        styleSheet: _styleSheet,
+                        extensionSet: md.ExtensionSet.gitHubWeb,
+                        selectable: true,
+                      ),
+                    ],
                   ),
                 ),
               ),

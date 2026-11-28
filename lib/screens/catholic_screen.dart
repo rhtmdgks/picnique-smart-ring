@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 
 class CatholicScreen extends StatelessWidget {
@@ -107,7 +108,7 @@ class CatholicCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(
+                        LocalText(
                           title,
                           style: TextStyle(
                             fontSize: 20,
@@ -123,7 +124,7 @@ class CatholicCard extends StatelessWidget {
                       ],
                     ),
                     SizedBox(height: 4),
-                    Text(
+                    LocalText(
                       subtitle,
                       style: TextStyle(
                         fontSize: 14,

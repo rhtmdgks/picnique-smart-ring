@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 
 class SubAppBar extends StatelessWidget implements PreferredSizeWidget {
@@ -25,7 +26,7 @@ class SubAppBar extends StatelessWidget implements PreferredSizeWidget {
             size: 36,
           ),
         ),
-        title: Text(
+        title: LocalText(
           title,
           style: TextStyle(
             color: Colors.white,

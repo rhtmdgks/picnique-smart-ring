@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' hide Column;
 
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/bar.dart';
@@ -210,7 +211,7 @@ class _HealthCareHeartScreenState extends State<HealthCareHeartScreen> {
                   realTimeData: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(
+                      LocalText(
                         _latestBpmText,
                         style: TextStyle(
                           color: Colors.white,
@@ -219,7 +220,7 @@ class _HealthCareHeartScreenState extends State<HealthCareHeartScreen> {
                         ),
                       ),
                       SizedBox(width: 4),
-                      Text(
+                      LocalText(
                         unit,
                         style: TextStyle(
                           color: AppColors.lightGray,

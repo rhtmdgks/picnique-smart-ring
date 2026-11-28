@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/picnique_locale.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
@@ -48,7 +49,7 @@ class BottomNavBar extends StatelessWidget {
                   ),
                 ),
               ),
-              label: tabItem.title,
+              label: picniqueTr(context, tabItem.title),
             ),
         ],
       ),

@@ -1,5 +1,6 @@
 import '../../integrations/rwfit/ring_backend.dart';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
@@ -239,7 +240,7 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
                             return const CircularProgressIndicator();
                           }
                           if (snapshot.hasError || !snapshot.hasData) {
-                            return const Text("Error loading messages");
+                            return const LocalText("Error loading messages");
                           }
                           return HealthMessageCard(message: snapshot.data!);
                         },

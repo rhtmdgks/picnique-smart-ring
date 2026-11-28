@@ -2,6 +2,7 @@ import '../../integrations/rwfit/ring_backend.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_theme.dart';
@@ -182,7 +183,7 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
                   realTimeData: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(
+                      LocalText(
                         _latestValueText,
                         style: TextStyle(
                           color: _latestValueColor(),
@@ -191,7 +192,7 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
                         ),
                       ),
                       SizedBox(width: 4),
-                      Text(
+                      LocalText(
                         unit,
                         style: TextStyle(
                           color: AppColors.lightGray,
@@ -256,7 +257,7 @@ class _OxygenChartLegend extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          Text(
+          LocalText(
             label,
             style: TextStyle(
               color: AppColors.lightGray,

@@ -1,5 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_formatters.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_models.dart';
@@ -261,7 +262,7 @@ class HealthAreaLineChart extends StatelessWidget {
                   rightTitles: AxisTitles(
                     sideTitles: HealthChartTheme.ySideTitles(
                       bounds: bounds,
-                      unit: unit,
+                      unit: picniqueTr(context, unit),
                       dataType: dataType,
                     ),
                   ),
@@ -277,7 +278,7 @@ class HealthAreaLineChart extends StatelessWidget {
                         return SideTitleWidget(
                           axisSide: meta.axisSide,
                           space: 4,
-                          child: Text(
+                          child: LocalText(
                             formatAxisX(
                               v,
                               range,
@@ -313,14 +314,14 @@ class HealthAreaLineChart extends StatelessWidget {
                     getTooltipItems: (touched) {
                       return touched.map((spot) {
                         return HealthChartTooltip.lineItem(
-                          title: formatTooltipX(
+                          title: picniqueTr(context, formatTooltipX(
                             spot.x,
                             range,
                             dataType: dataType,
                             dayAnchor: dayAnchor,
-                          ),
+                          )),
                           value: spot.y.toStringAsFixed(0),
-                          unit: unit,
+                          unit: picniqueTr(context, unit),
                         );
                       }).toList();
                     },

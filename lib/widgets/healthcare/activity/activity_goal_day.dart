@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/date.dart';
@@ -83,7 +84,7 @@ class ActivityGoalDay extends StatelessWidget {
             SizedBox(
               // width: 24,
               height: 24,
-              child: Text(
+              child: LocalText(
                 "${date.day}",
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -110,7 +111,7 @@ class ActivityGoalDay extends StatelessWidget {
                 height: 24,
                 child: Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text(
+                  child: LocalText(
                     getWeekday(date),
                     textAlign: TextAlign.center,
                     style: TextStyle(
