@@ -17,10 +17,52 @@ class SleepDetails extends Table {
   IntColumn get type =>
       integer().named('type').check(type.isIn([2, 3, 4, 5]))();
 
+  // 소속 세션 (v7+). 기존 v6 행은 migration backfill 로 연결.
+  IntColumn get sessionId =>
+      integer().named('session_id').nullable().references(SleepSessions, #id)();
+
   @override
   List<Set<Column>> get uniqueKeys => [
     {date, start, end, type}, // 🔒 유니크 보장
   ];
+}
+
+/// 수면 세션 메타데이터 — 야간/낮잠 분류·사용자 수정·안정적 upsert 키.
+///
+/// `SleepDetails` 는 자정 분할된 stage 조각만 담고, 세션 정체성(진행 중 수면의
+/// end 연장, wake day 귀속, night/nap 분류)은 이 테이블이 담당한다.
+class SleepSessions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// 안정적 재동기화 키: `{deviceAddress|unknown}|{startUtcEpochMinute}`.
+  /// 진행 중 수면의 end 가 늘어나도 같은 키로 upsert 된다.
+  TextColumn get sourceKey => text().named('source_key').unique()();
+
+  TextColumn get deviceAddress =>
+      text().named('device_address').nullable()();
+
+  DateTimeColumn get startAtUtc => dateTime().named('start_at_utc')();
+  DateTimeColumn get endAtUtc => dateTime().named('end_at_utc')();
+
+  /// 로컬 yyyyMMdd — 야간 세션은 기상한 날에 귀속.
+  IntColumn get wakeDayKey => integer().named('wake_day_key')();
+
+  /// 저장 시점의 로컬 timezone offset(분) — UTC↔로컬 복원용.
+  IntColumn get timezoneOffsetMinutes =>
+      integer().named('timezone_offset_minutes')();
+
+  /// 자동 분류 (SleepSessionKind.name: night/nap/unclassified/excluded).
+  TextColumn get autoKind => text().named('auto_kind')();
+
+  /// 사용자 수정값 — 표시 분류는 `user_kind ?? auto_kind`.
+  TextColumn get userKind => text().named('user_kind').nullable()();
+
+  RealColumn get confidence => real().named('confidence').nullable()();
+
+  TextColumn get source =>
+      text().named('source').withDefault(const Constant('yawellFirmware'))();
+
+  DateTimeColumn get updatedAt => dateTime().named('updated_at')();
 }
 
 class HeartDetails extends Table {

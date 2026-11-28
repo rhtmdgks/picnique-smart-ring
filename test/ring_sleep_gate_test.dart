@@ -1,15 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
-import 'package:picnique_rosary_healthcare_smartring/services/ble_command_queue.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_auto_measurement_service.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_sleep_gate.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   // 현재 mock 시각 — 각 테스트에서 조정.
   late DateTime now;
@@ -36,19 +32,16 @@ void main() {
   setUp(() {
     now = DateTime(2026, 7, 8, 22, 0);
     sleepResponse = null;
-    messenger.setMockMethodCallHandler(BleCommandQueue.channel, (call) async {
-      if (call.method == 'syncSleepNew') {
-        if (sleepResponse == 'FAIL') {
-          throw PlatformException(code: 'SLEEP_FAIL');
-        }
-        return sleepResponse;
-      }
-      return null;
-    });
 
     ring = Ring();
     // bind 시점엔 미연결 → probe 타이머가 돌지 않아 tick() 을 직접 제어한다.
     gate = RingSleepGate.forTest(now: () => now);
+    gate.debugProbeOverride = () async {
+      if (sleepResponse == 'FAIL') {
+        throw PlatformException(code: 'SLEEP_FAIL');
+      }
+      return sleepResponse;
+    };
     gate.bind(ring);
     ring.setIsConnected(true);
     ring.setSdkReady(true);
@@ -56,9 +49,9 @@ void main() {
 
   tearDown(() {
     gate.unbind();
+    gate.debugProbeOverride = null;
     // 싱글턴 자동 측정 서비스의 sleepHold 잔류 방지.
     RingAutoMeasurementService.instance.resumeAfterWake();
-    messenger.setMockMethodCallHandler(BleCommandQueue.channel, null);
   });
 
   group('후보 시간대 진입', () {
@@ -91,7 +84,7 @@ void main() {
   });
 
   group('probe → SLEEPING 전이', () {
-    test('진행 중 수면 세그먼트(et 30분 이내) → SLEEPING + 자동 측정 pause',
+    test('진행 중 수면 세그먼트(et 30분 이내, ≥60분) → SLEEPING + 자동 측정 pause',
         () async {
       await gate.tick(); // CANDIDATE 진입 (빈 응답 → streak 1)
       expect(gate.state, SleepGateState.candidate);
@@ -107,6 +100,20 @@ void main() {
       expect(RingAutoMeasurementService.instance.sleepHold, isTrue);
     });
 
+    test('짧은 light 세션(<60분)은 SLEEPING 으로 안 간다', () async {
+      await gate.tick(); // CANDIDATE
+
+      now = DateTime(2026, 7, 8, 23, 40);
+      sleepResponse = sleepRsp(
+        DateTime(2026, 7, 8, 23, 10),
+        DateTime(2026, 7, 8, 23, 30), // 20분만
+      );
+      await gate.tick();
+
+      expect(gate.state, SleepGateState.candidate);
+      expect(RingAutoMeasurementService.instance.sleepHold, isFalse);
+    });
+
     test('et 가 30분보다 오래된 stale 데이터는 SLEEPING 으로 안 간다', () async {
       await gate.tick(); // CANDIDATE
 
@@ -120,27 +127,48 @@ void main() {
       expect(gate.state, SleepGateState.candidate);
     });
 
-    test('폴백: probe 2회 연속 실패 + 23:00~07:00 → SLEEPING', () async {
+    test('probe 실패만으로 시간 폴백 SLEEPING 하지 않는다', () async {
       now = DateTime(2026, 7, 8, 23, 30);
       sleepResponse = 'FAIL';
 
       await gate.tick(); // AWAKE → CANDIDATE + 실패 1회
       expect(gate.state, SleepGateState.candidate);
 
-      await gate.tick(); // 실패 2회 → 폴백 SLEEPING
-      expect(gate.state, SleepGateState.sleeping);
-      expect(RingAutoMeasurementService.instance.sleepHold, isTrue);
+      await gate.tick(); // 실패 2회 — 예전엔 폴백 SLEEPING
+      expect(gate.state, SleepGateState.candidate);
+      expect(RingAutoMeasurementService.instance.sleepHold, isFalse);
     });
 
-    test('폴백 조건이어도 23:00 이전이면 CANDIDATE 유지', () async {
-      now = DateTime(2026, 7, 8, 22, 0);
-      sleepResponse = null; // 빈 결과
+    test('빈 probe 여러 번이어도 23시 이후 CANDIDATE 유지', () async {
+      now = DateTime(2026, 7, 8, 23, 30);
+      sleepResponse = null;
 
       await gate.tick();
       await gate.tick();
       await gate.tick();
 
       expect(gate.state, SleepGateState.candidate);
+    });
+
+    test('낮 시간 진행 중 세션(낮잠)도 무시하지 않고 pause 한다', () async {
+      now = DateTime(2026, 7, 8, 14, 30);
+      sleepResponse = sleepRsp(
+        DateTime(2026, 7, 8, 13, 10),
+        DateTime(2026, 7, 8, 14, 20), // 70분, now 기준 10분 전 종료 — 진행 중
+      );
+      await gate.tick();
+
+      expect(gate.state, SleepGateState.sleeping);
+      expect(RingAutoMeasurementService.instance.sleepHold, isTrue);
+    });
+
+    test('낮 시간 + 빈 probe 는 시간대만으로 상태를 바꾸지 않는다', () async {
+      now = DateTime(2026, 7, 8, 14, 30);
+      sleepResponse = null;
+      await gate.tick();
+
+      expect(gate.state, SleepGateState.awake);
+      expect(RingAutoMeasurementService.instance.sleepHold, isFalse);
     });
   });
 
@@ -163,6 +191,12 @@ void main() {
       // 미연결 상태에서 bind — probe 타이머 없이 tick() 만 직접 제어.
       ring.setIsConnected(false);
       gate = RingSleepGate.forTest(now: () => now);
+      gate.debugProbeOverride = () async {
+        if (sleepResponse == 'FAIL') {
+          throw PlatformException(code: 'SLEEP_FAIL');
+        }
+        return sleepResponse;
+      };
       gate.bind(ring, onWake: () => wakeCount++);
       ring.setIsConnected(true);
 
@@ -209,23 +243,28 @@ void main() {
       expect(gate.state, SleepGateState.sleeping);
     });
 
-    test('앱 foreground 복귀 + 07:00 이후 → WAKE', () async {
+    test('앱 foreground 복귀 → 시각 무관 WAKE', () async {
       await enterSleep();
 
-      now = DateTime(2026, 7, 9, 8, 0);
+      now = DateTime(2026, 7, 9, 3, 0);
       gate.onAppResumed();
 
       expect(gate.state, SleepGateState.awake);
       expect(RingAutoMeasurementService.instance.sleepHold, isFalse);
     });
 
-    test('앱 foreground 복귀라도 새벽(07:00 이전)이면 SLEEPING 유지', () async {
+    test('SLEEPING 중 빈 probe 2회 → WAKE', () async {
       await enterSleep();
 
-      now = DateTime(2026, 7, 9, 3, 0);
-      gate.onAppResumed();
-
+      now = DateTime(2026, 7, 9, 1, 0);
+      sleepResponse = null;
+      await gate.tick();
       expect(gate.state, SleepGateState.sleeping);
+
+      now = DateTime(2026, 7, 9, 1, 30);
+      await gate.tick();
+      expect(gate.state, SleepGateState.awake);
+      expect(RingAutoMeasurementService.instance.sleepHold, isFalse);
     });
 
     test('기상 직후 stale 수면 데이터로 재수면 판정하지 않는다', () async {

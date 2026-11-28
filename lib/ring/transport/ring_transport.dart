@@ -11,8 +11,19 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import '../capability/ring_device_matcher.dart';
 import '../ring_protocol_constants.dart';
 
+/// Minimal link surface the command queue depends on — lets tests inject a
+/// fake transport without flutter_blue_plus.
+abstract interface class RingLinkTransport {
+  Stream<List<int>> get notifyMain;
+  Stream<List<int>> get notifyBigData;
+  bool get isConnected;
+  Future<void> writeMainPacket(List<int> packet);
+  Future<void> writeBigDataCommand(List<int> data);
+  Future<bool> recoverGattSession();
+}
+
 /// Low-level flutter_blue_plus transport for Yawell/Colmi RF03 rings.
-class RingTransport {
+class RingTransport implements RingLinkTransport {
   RingTransport();
 
   BluetoothDevice? _device;
@@ -36,7 +47,9 @@ class RingTransport {
   /// In-memory connection generation for read-only device diagnostics.
   ValueListenable<Object?> get deviceInfoSession => _deviceInfoSession;
 
+  @override
   Stream<List<int>> get notifyMain => _mainNotifyController.stream;
+  @override
   Stream<List<int>> get notifyBigData => _bigDataNotifyController.stream;
 
   @Deprecated('Use notifyMain')
@@ -48,6 +61,7 @@ class RingTransport {
   Stream<bool> get connectionState => _connectionController.stream;
 
   BluetoothDevice? get device => _device;
+  @override
   bool get isConnected => _device?.isConnected ?? false;
   bool get isDiscoveryComplete => _discoveryComplete;
   String? get deviceName => _device?.platformName;
@@ -373,6 +387,34 @@ class RingTransport {
     }
   }
 
+  /// Soft GATT recovery while the link is still up: rediscover services and
+  /// resubscribe main/big-data notifies. Returns false when the link is dead
+  /// or the main channel cannot be restored — only then should the owning
+  /// coordinator fall back to disconnect/reconnect.
+  @override
+  Future<bool> recoverGattSession() async {
+    final device = _device;
+    if (device == null || !device.isConnected) return false;
+
+    debugPrint('[RING] recoverGattSession: rediscover + resubscribe…');
+    try {
+      final services = await device.discoverServices();
+      _clearCharacteristics();
+      _resolveCharacteristics(services);
+      if (_mainWrite == null || _mainNotify == null) {
+        debugPrint('[RING] recoverGattSession: main channel missing');
+        _logGattTable(services);
+        return false;
+      }
+      await _subscribeNotifies();
+      _discoveryComplete = true;
+      return true;
+    } catch (e) {
+      debugPrint('[RING] recoverGattSession failed: $e');
+      return false;
+    }
+  }
+
   Future<bool> ensureBigDataChannel() async {
     await awaitDiscovery();
     if (hasBigDataChannel) return true;
@@ -397,6 +439,7 @@ class RingTransport {
     return hasBigDataChannel;
   }
 
+  @override
   Future<void> writeMainPacket(List<int> packet) async {
     await awaitDiscovery();
     final write = _mainWrite;
@@ -404,6 +447,7 @@ class RingTransport {
     await write.write(packet, withoutResponse: false);
   }
 
+  @override
   Future<void> writeBigDataCommand(List<int> data) async {
     await awaitDiscovery();
     if (!hasBigDataChannel) {

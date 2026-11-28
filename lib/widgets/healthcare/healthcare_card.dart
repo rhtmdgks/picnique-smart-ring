@@ -87,7 +87,7 @@ class HealthCareCard extends StatelessWidget {
 
                     const List<Color> colors = [
                       AppColors.StressBlue,
-                      AppColors.StressGreen,
+                      AppColors.StressPurple,
                       AppColors.StressYellow,
                       AppColors.StressOrange,
                       AppColors.StressRed,

@@ -7,6 +7,7 @@ import 'package:picnique_rosary_healthcare_smartring/core/constants/ring_measure
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ble_command_queue.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
+import 'package:picnique_rosary_healthcare_smartring/services/ring_day_boundary_coordinator.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_health_accumulation.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_pending_import.dart';
 
@@ -101,6 +102,9 @@ class RingBackgroundImportScheduler {
     }
     _tickInFlight = true;
     try {
+      // Periodic tick is a day-boundary entry point (timer may be the first
+      // thing to run after local midnight while the app stays foreground).
+      await RingDayBoundaryCoordinator.instance.checkNow(trigger: 'bg-import');
       final ring = _ring;
       if (ring != null && ring.isConnected && ring.sdkReady) {
         await RingHealthAccumulation.flushConnectedToApp(

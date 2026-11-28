@@ -255,7 +255,7 @@ class ActivityGraphCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                dataType == DataType.Kcal
+                dataType == DataType.Kcal || dataType == DataType.Distance
                     ? value.toStringAsFixed(1)
                     : value.toString(),
                 style: TextStyle(
@@ -277,7 +277,7 @@ class ActivityGraphCard extends StatelessWidget {
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
-            height: HealthChartTheme.chartHeight * 0.72,
+            height: HealthChartTheme.chartHeightFor(context, scale: 0.72),
             child: HealthBarChart(
               data: hourCalories,
               dataType: dataType,

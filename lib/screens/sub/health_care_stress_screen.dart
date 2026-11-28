@@ -1,6 +1,5 @@
 import '../../integrations/rwfit/ring_backend.dart';
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:drift/drift.dart' hide Column;
@@ -113,10 +112,10 @@ class _HealthCareStressScreenState extends State<HealthCareStressScreen> {
   Future<void> _loadLatestStress({bool skipSync = false}) async {
     setState(() => _latestLoading = true);
     try {
-      // iOS: bulk stress sync는 pending import·수동 측정과 BLE 충돌
+      // Dart BLE 직렬 큐 — iOS/Android 모두 0x37 → DB 동기화.
       if (!skipSync) {
         await RingBackend.refresh(() async {
-          if (!Platform.isIOS) await syncRecent7DaysStressToDb(platform);
+          await syncRecent7DaysStressToDb(platform);
         });
       }
 

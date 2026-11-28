@@ -16,7 +16,10 @@ import 'package:url_launcher/url_launcher.dart'; // pubspec에 추가 필요
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/ring_measurement_policy.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ble_command_queue.dart';
+import 'package:picnique_rosary_healthcare_smartring/core/enum/sleep.dart';
+import 'package:picnique_rosary_healthcare_smartring/services/ring_firmware_history_sync.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_monitoring_status.dart';
+import 'package:picnique_rosary_healthcare_smartring/services/sleep_session_repository.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_session_arbiter.dart';
 import 'package:picnique_rosary_healthcare_smartring/ring/transport/ring_permissions.dart';
 
@@ -899,39 +902,72 @@ Future<Map<String, dynamic>> computeSleepScoreFromDb({
     }
   }
 
-  final (winS, winE) = nightWindowShifted(dayOffset);
+  // 야간 주 수면 세션만 점수에 반영한다 — 낮잠은 합산하지 않는다.
+  final now = DateTime.now();
+  final wakeDay = DateTime(
+    now.year,
+    now.month,
+    now.day,
+  ).subtract(Duration(days: dayOffset));
+  final wakeDayKey = wakeDay.year * 10000 + wakeDay.month * 100 + wakeDay.day;
+  final sessions = await db.fetchSessionsByWakeDayRange(
+    wakeDayKey,
+    wakeDayKey,
+  );
+  final nights = sessions
+      .where(
+        (s) => SleepSessionRepository.effectiveKind(s) == SleepSessionKind.night,
+      )
+      .toList()
+    ..sort(
+      (a, b) => b.endAtUtc
+          .difference(b.startAtUtc)
+          .compareTo(a.endAtUtc.difference(a.startAtUtc)),
+    );
 
-  // 윈도우와 겹치는 구간 조회 (start < winE && end > winS)
-  final rows =
-      await (db.select(t)
-            ..where(
-              (r) =>
-                  r.end.isBiggerThanValue(winS) &
-                  r.start.isSmallerThanValue(winE),
-            )
-            ..orderBy([
-              (r) => drift.OrderingTerm(
-                expression: r.start,
-                mode: drift.OrderingMode.asc,
-              ),
-            ]))
-          .get();
-
-  if (rows.isEmpty) {
-    return {'status': 'empty', 'message': '해당 밤 윈도우에 수면 데이터가 없습니다.'};
-  }
-
-  // 윈도우 경계로 클리핑 후, 기존 스코어러 입력 포맷(에폭초)으로 변환
   final rawList = <Map<String, dynamic>>[];
-  for (final r in rows) {
-    final s = r.start.isBefore(winS) ? winS : r.start;
-    final e = r.end.isAfter(winE) ? winE : r.end;
-    if (!e.isAfter(s)) continue;
-    rawList.add({
-      'type': mapType(r.type),
-      'sleepStart': s.millisecondsSinceEpoch ~/ 1000, // epoch seconds
-      'sleepEnd': e.millisecondsSinceEpoch ~/ 1000,
-    });
+  if (nights.isNotEmpty) {
+    final stageRows = await db.fetchStagesForSession(nights.first.id);
+    for (final r in stageRows) {
+      if (!r.end.isAfter(r.start)) continue;
+      rawList.add({
+        'type': mapType(r.type),
+        'sleepStart': r.start.millisecondsSinceEpoch ~/ 1000,
+        'sleepEnd': r.end.millisecondsSinceEpoch ~/ 1000,
+      });
+    }
+  } else {
+    // Legacy fallback — 세션이 없는 옛 데이터는 기존 18~18 윈도우.
+    final (winS, winE) = nightWindowShifted(dayOffset);
+    final rows =
+        await (db.select(t)
+              ..where(
+                (r) =>
+                    r.end.isBiggerThanValue(winS) &
+                    r.start.isSmallerThanValue(winE),
+              )
+              ..orderBy([
+                (r) => drift.OrderingTerm(
+                  expression: r.start,
+                  mode: drift.OrderingMode.asc,
+                ),
+              ]))
+            .get();
+
+    if (rows.isEmpty) {
+      return {'status': 'empty', 'message': '해당 밤 윈도우에 수면 데이터가 없습니다.'};
+    }
+
+    for (final r in rows) {
+      final s = r.start.isBefore(winS) ? winS : r.start;
+      final e = r.end.isAfter(winE) ? winE : r.end;
+      if (!e.isAfter(s)) continue;
+      rawList.add({
+        'type': mapType(r.type),
+        'sleepStart': s.millisecondsSinceEpoch ~/ 1000, // epoch seconds
+        'sleepEnd': e.millisecondsSinceEpoch ~/ 1000,
+      });
+    }
   }
 
   if (rawList.isEmpty) {
@@ -950,7 +986,13 @@ Future<void> syncRecent3DaysHeartToDb(
   MethodChannel platform, {
   bool includeZeros = false,
 }) async {
-  return;
+  // Dart BLE: 0x15 → Drift. [includeZeros] unused (parser already drops 0).
+  try {
+    final n = await RingFirmwareHistorySync.syncHeartDays(days: 3);
+    debugPrint('[HR_SYNC] recent 3 days done inserted=$n');
+  } catch (e) {
+    debugPrint('[HR_SYNC] recent 3 days error: $e');
+  }
 }
 
 /// 특정 날짜(로컬 자정 기준)의 5분 간격 심박 배열을 기기에서 가져옵니다.
@@ -1016,7 +1058,13 @@ Future<void> syncAndSaveSportDetails(
       .map((m) => m.map((k, v) => MapEntry('$k', v)))
       .toList();
 
-  await db.saveSportDetailsFromNative(details.cast<Map<String, dynamic>>());
+  // A timed-out multi-packet sync flags complete=false — those slots may
+  // upsert, but must never replace (delete) the existing day.
+  final complete = resp?['complete'] != false;
+  await db.saveSportDetailsFromNative(
+    details.cast<Map<String, dynamic>>(),
+    complete: complete,
+  );
 }
 
 /// 반지에서 오늘 활동 요약을 직접 조회한다. (DB 동기화 없이 즉시 반영용)
@@ -1053,7 +1101,13 @@ Future<void> syncRecent7DaysStressToDb(
   MethodChannel platform, {
   bool includeZeros = false,
 }) async {
-  return;
+  // Dart BLE: 0x37 → Drift. [includeZeros] unused (parser drops ≤0).
+  try {
+    final n = await RingFirmwareHistorySync.syncStressDays(days: 7);
+    debugPrint('[STRESS_SYNC] recent days done inserted=$n');
+  } catch (e) {
+    debugPrint('[STRESS_SYNC] recent days error: $e');
+  }
 }
 
 Future<void> syncRecent3DaysSportDetailsToDb(
@@ -1080,7 +1134,12 @@ Future<void> syncRecent3DaysOxygenToDb(
   MethodChannel platform, {
   bool includeZeros = false,
 }) async {
-  return;
+  try {
+    final n = await RingFirmwareHistorySync.syncSpo2History();
+    debugPrint('[SPO2_SYNC] history done inserted=$n');
+  } catch (e) {
+    debugPrint('[SPO2_SYNC] history error: $e');
+  }
 }
 
 Future<void> syncSleepDetailsLast3Days({
@@ -1283,6 +1342,40 @@ class BleRepository {
 
   // ────────────────────────────────────────────────────────────────────────────
   /// 수면 합계(분)를 시:분으로 변환하여 반환
+  /// 오늘(wake day 기준) 야간 주 수면 시간 — 낮잠 미합산.
+  /// 세션 데이터가 없으면 legacy 18~18 윈도우 합산으로 폴백.
+  static Future<(int? hours, int? minutes)> getTodayNightSleepHM() async {
+    final now = DateTime.now();
+    final todayKey = now.year * 10000 + now.month * 100 + now.day;
+    final nights = await SleepSessionRepository.instance.sessionsForKind(
+      SleepSessionKind.night,
+      fromDayKey: todayKey,
+      toDayKey: todayKey,
+    );
+    if (nights.isEmpty) {
+      final anySession = await DbManager.I.appDB
+          .fetchSessionsByWakeDayRange(todayKey, todayKey);
+      if (anySession.isNotEmpty) return (0, 0); // 세션은 있으나 night 없음
+      return getTodaySleepHM(dayOffset: 0); // legacy fallback
+    }
+    nights.sort(
+      (a, b) => b.endAtUtc
+          .difference(b.startAtUtc)
+          .compareTo(a.endAtUtc.difference(a.startAtUtc)),
+    );
+    final stages =
+        await DbManager.I.appDB.fetchStagesForSession(nights.first.id);
+    var minutes = 0;
+    for (final st in stages) {
+      if (st.type == 2 || st.type == 3 || st.type == 4) {
+        minutes += st.end.difference(st.start).inMinutes;
+      }
+    }
+    return (minutes ~/ 60, minutes % 60);
+  }
+
+  /// Legacy 18:00~18:00 윈도우 합산 — 야간+낮잠이 섞이므로 UI 에서 직접 쓰지
+  /// 말고 [getTodayNightSleepHM] 을 사용하라.
   static Future<(int? hours, int? minutes)> getTodaySleepHM({
     int dayOffset = 0,
   }) async {

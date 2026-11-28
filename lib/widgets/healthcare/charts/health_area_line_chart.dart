@@ -42,7 +42,7 @@ class SpO2ZonePainter extends CustomPainter {
         AppColors.StressOrange,
         0.12,
       ),
-      (90, maxY, const Color(0xFF5AC8FA), 0.07),
+      (90, maxY, AppColors.lightPurple, 0.07),
     ];
 
     for (final (lo, hi, color, alpha) in zones) {
@@ -102,14 +102,38 @@ class HealthAreaLineChart extends StatelessWidget {
       spots,
       maxGap: _segmentMaxGap(),
     );
+    final chartHeight = HealthChartTheme.chartHeightFor(context);
     if (segments.isEmpty) {
-      return const SizedBox(
-        height: HealthChartTheme.chartHeight,
-        child: HealthChartEmpty(),
+      return SizedBox(
+        height: chartHeight,
+        child: const HealthChartEmpty(),
       );
     }
 
-    final validSpots = segments.expand((s) => s).toList();
+    final allValid = segments.expand((s) => s).toList();
+    final rawMinX = minX ?? allValid.first.x;
+    final rawMaxX = maxX ?? allValid.last.x;
+    final window = visibleXWindow(
+      dataMinX: rawMinX,
+      dataMaxX: rawMaxX,
+      range: range,
+      dataType: dataType,
+    );
+    final xMin = window.minX;
+    final xMax = window.maxX;
+
+    final clippedSegments = segments
+        .map((seg) => seg.where((s) => s.x >= xMin && s.x <= xMax).toList())
+        .where((seg) => seg.isNotEmpty)
+        .toList();
+    if (clippedSegments.isEmpty) {
+      return SizedBox(
+        height: chartHeight,
+        child: const HealthChartEmpty(),
+      );
+    }
+
+    final validSpots = clippedSegments.expand((s) => s).toList();
     final values = validSpots.map((s) => s.y).toList();
     final bounds = HealthChartTheme.computeYBounds(
       dataType: dataType,
@@ -123,202 +147,220 @@ class HealthAreaLineChart extends StatelessWidget {
     );
 
     final isOxygen = dataType == DataType.Oxygen;
-
-    final xMin = minX ?? validSpots.first.x;
-    final xMax = maxX ?? validSpots.last.x;
     final lineColor = HealthChartTheme.lineColor(dataType);
-    final xTicks = computeSparseXTicks(
-      minX: xMin,
-      maxX: xMax,
-      range: range,
-      dataType: dataType,
-    );
-    final xInterval = _xTitleInterval(xTicks);
     final gradientColors = HealthChartTheme.areaGradientColors(dataType);
-
-    final primaryIndex = _longestSegmentIndex(segments);
-    final lineBars = segments.asMap().entries.map((entry) {
-      final i = entry.key;
-      final segmentSpots = entry.value;
-      final isPrimary = i == primaryIndex;
-      final spotsForLine = _lineSpotsForSegment(segmentSpots);
-      final segmentColor = isOxygen
-          ? HealthChartTheme.oxygenLineColorForSegment(spotsForLine)
-          : lineColor;
-
-      return LineChartBarData(
-        spots: spotsForLine,
-        isCurved: spotsForLine.length > 2,
-        curveSmoothness: 0.22,
-        preventCurveOverShooting: true,
-        color: segmentColor,
-        barWidth: isOxygen &&
-                spotsForLine.any(
-                  (s) => s.y > 0 && s.y < HealthChartTheme.oxygenDangerThreshold,
-                )
-            ? 3.2
-            : 2.5,
-        isStrokeCapRound: true,
-        dotData: FlDotData(
-          show: isOxygen,
-          getDotPainter: (spot, percent, bar, index) {
-            if (spot.y <= 0) {
-              return FlDotCirclePainter(radius: 0, color: Colors.transparent);
-            }
-            final dotColor = HealthChartTheme.oxygenSpotColor(spot.y);
-            final radius = spot.y < HealthChartTheme.oxygenDangerThreshold
-                ? 4.5
-                : 3.0;
-            return FlDotCirclePainter(
-              radius: radius,
-              color: dotColor,
-              strokeWidth: 1.5,
-              strokeColor: Colors.white.withValues(alpha: 0.85),
-            );
-          },
-        ),
-        belowBarData: BarAreaData(
-          show: isPrimary,
-          applyCutOffY: true,
-          cutOffY: bounds.minY,
-          gradient: isPrimary
-              ? LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: isOxygen
-                      ? [
-                          segmentColor.withValues(alpha: 0.18),
-                          segmentColor.withValues(alpha: 0.02),
-                        ]
-                      : gradientColors,
-                )
-              : null,
-        ),
-      );
-    }).toList();
-
-    final chart = LineChart(
-          LineChartData(
-            minX: xMin,
-            maxX: xMax,
-            minY: bounds.minY,
-            maxY: bounds.maxY,
-            gridData: HealthChartTheme.grid(
-              horizontalInterval: bounds.intervalY,
-            ),
-            borderData: HealthChartTheme.border(),
-            extraLinesData: isOxygen
-                ? HealthChartTheme.oxygenReferenceLines()
-                : (referenceLineY != null
-                      ? HealthChartTheme.referenceLine(y: referenceLineY!)
-                      : null),
-            titlesData: FlTitlesData(
-              topTitles: const AxisTitles(
-                sideTitles: SideTitles(showTitles: false),
-              ),
-              leftTitles: const AxisTitles(
-                sideTitles: SideTitles(showTitles: false),
-              ),
-              rightTitles: AxisTitles(
-                sideTitles: HealthChartTheme.ySideTitles(
-                  bounds: bounds,
-                  unit: unit,
-                  dataType: dataType,
-                ),
-              ),
-              bottomTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: HealthChartTheme.bottomAxisSize,
-                  interval: xInterval,
-                  getTitlesWidget: (v, meta) {
-                    if (!isNearChartTick(v, xTicks)) {
-                      return const SizedBox.shrink();
-                    }
-                    return SideTitleWidget(
-                      axisSide: meta.axisSide,
-                      space: 4,
-                      child: Text(
-                        formatAxisX(
-                          v,
-                          range,
-                          dataType: dataType,
-                          dayAnchor: dayAnchor,
-                        ),
-                        style: HealthChartTheme.axisLabelStyle(),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            lineTouchData: LineTouchData(
-              handleBuiltInTouches: true,
-              touchCallback: (event, _) {
-                if (event is FlTapUpEvent || event is FlLongPressEnd) {
-                  HapticFeedback.selectionClick();
-                }
-              },
-              touchTooltipData: LineTouchTooltipData(
-                tooltipPadding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                getTooltipColor: (_) => AppColors.darkGray,
-                getTooltipItems: (touched) {
-                  return touched.map((spot) {
-                    return HealthChartTooltip.lineItem(
-                      title: formatTooltipX(
-                        spot.x,
-                        range,
-                        dataType: dataType,
-                        dayAnchor: dayAnchor,
-                      ),
-                      value: spot.y.toStringAsFixed(0),
-                      unit: unit,
-                    );
-                  }).toList();
-                },
-              ),
-              getTouchedSpotIndicator: (_, indexes) {
-                return indexes.map((_) {
-                  return TouchedSpotIndicatorData(
-                    HealthChartTooltip.crosshairLine(),
-                    FlDotData(
-                      getDotPainter: (spot, percent, bar, index) =>
-                          HealthChartTooltip.touchedDot(
-                            isOxygen
-                                ? HealthChartTheme.oxygenSpotColor(spot.y)
-                                : lineColor,
-                          ),
-                    ),
-                  );
-                }).toList();
-              },
-            ),
-            lineBarsData: lineBars,
-          ),
-          duration: HealthChartTheme.animationDuration,
-        );
+    final primaryIndex = _longestSegmentIndex(clippedSegments);
 
     return Semantics(
       label: '${dataType.name} chart',
       child: SizedBox(
-        height: HealthChartTheme.chartHeight,
-        child: isOxygen
-            ? Stack(
-                fit: StackFit.expand,
-                children: [
-                  CustomPaint(
-                    painter: SpO2ZonePainter(
-                      minY: bounds.minY,
-                      maxY: bounds.maxY,
+        height: chartHeight,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final chartWidth = constraints.maxWidth;
+            final fontSize = HealthChartTheme.axisFontSizeFor(chartWidth);
+            final tickCap = maxBottomAxisTicks(chartWidth, range);
+            final xTicks = computeSparseXTicks(
+              minX: xMin,
+              maxX: xMax,
+              range: range,
+              dataType: dataType,
+              maxTicks: tickCap,
+            );
+            final xInterval = _xTitleInterval(xTicks);
+            final compactWeek = range == ToggleRange.week && tickCap < 6;
+
+            final lineBars = clippedSegments.asMap().entries.map((entry) {
+              final i = entry.key;
+              final segmentSpots = entry.value;
+              final isPrimary = i == primaryIndex;
+              final spotsForLine = _lineSpotsForSegment(segmentSpots);
+              final segmentColor = isOxygen
+                  ? HealthChartTheme.oxygenLineColorForSegment(spotsForLine)
+                  : lineColor;
+
+              return LineChartBarData(
+                spots: spotsForLine,
+                isCurved: spotsForLine.length > 2,
+                curveSmoothness: 0.22,
+                preventCurveOverShooting: true,
+                color: segmentColor,
+                barWidth: isOxygen &&
+                        spotsForLine.any(
+                          (s) =>
+                              s.y > 0 &&
+                              s.y < HealthChartTheme.oxygenDangerThreshold,
+                        )
+                    ? 3.2
+                    : 2.5,
+                isStrokeCapRound: true,
+                dotData: FlDotData(
+                  show: isOxygen,
+                  getDotPainter: (spot, percent, bar, index) {
+                    if (spot.y <= 0) {
+                      return FlDotCirclePainter(
+                        radius: 0,
+                        color: Colors.transparent,
+                      );
+                    }
+                    final dotColor = HealthChartTheme.oxygenSpotColor(spot.y);
+                    final radius =
+                        spot.y < HealthChartTheme.oxygenDangerThreshold
+                        ? 2.5
+                        : 1.8;
+                    return FlDotCirclePainter(
+                      radius: radius,
+                      color: dotColor,
+                      strokeWidth: 1.0,
+                      strokeColor: Colors.white.withValues(alpha: 0.85),
+                    );
+                  },
+                ),
+                belowBarData: BarAreaData(
+                  show: isPrimary,
+                  applyCutOffY: true,
+                  cutOffY: bounds.minY,
+                  gradient: isPrimary
+                      ? LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: isOxygen
+                              ? [
+                                  segmentColor.withValues(alpha: 0.18),
+                                  segmentColor.withValues(alpha: 0.02),
+                                ]
+                              : gradientColors,
+                        )
+                      : null,
+                ),
+              );
+            }).toList();
+
+            final chart = LineChart(
+              LineChartData(
+                minX: xMin,
+                maxX: xMax,
+                minY: bounds.minY,
+                maxY: bounds.maxY,
+                gridData: HealthChartTheme.grid(
+                  horizontalInterval: bounds.intervalY,
+                ),
+                borderData: HealthChartTheme.border(),
+                extraLinesData: isOxygen
+                    ? HealthChartTheme.oxygenReferenceLines()
+                    : (referenceLineY != null
+                          ? HealthChartTheme.referenceLine(y: referenceLineY!)
+                          : null),
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  leftTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  rightTitles: AxisTitles(
+                    sideTitles: HealthChartTheme.ySideTitles(
+                      bounds: bounds,
+                      unit: unit,
+                      dataType: dataType,
                     ),
                   ),
-                  chart,
-                ],
-              )
-            : chart,
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: HealthChartTheme.bottomAxisSize,
+                      interval: xInterval,
+                      getTitlesWidget: (v, meta) {
+                        if (!isNearChartTick(v, xTicks)) {
+                          return const SizedBox.shrink();
+                        }
+                        return SideTitleWidget(
+                          axisSide: meta.axisSide,
+                          space: 4,
+                          child: Text(
+                            formatAxisX(
+                              v,
+                              range,
+                              dataType: dataType,
+                              dayAnchor: dayAnchor,
+                              compact: compactWeek,
+                            ),
+                            style: HealthChartTheme.axisLabelStyle(
+                              fontSize: fontSize,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.clip,
+                            softWrap: false,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                lineTouchData: LineTouchData(
+                  handleBuiltInTouches: true,
+                  touchCallback: (event, _) {
+                    if (event is FlTapUpEvent || event is FlLongPressEnd) {
+                      HapticFeedback.selectionClick();
+                    }
+                  },
+                  touchTooltipData: LineTouchTooltipData(
+                    tooltipPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    getTooltipColor: (_) => AppColors.darkGray,
+                    getTooltipItems: (touched) {
+                      return touched.map((spot) {
+                        return HealthChartTooltip.lineItem(
+                          title: formatTooltipX(
+                            spot.x,
+                            range,
+                            dataType: dataType,
+                            dayAnchor: dayAnchor,
+                          ),
+                          value: spot.y.toStringAsFixed(0),
+                          unit: unit,
+                        );
+                      }).toList();
+                    },
+                  ),
+                  getTouchedSpotIndicator: (_, indexes) {
+                    return indexes.map((_) {
+                      return TouchedSpotIndicatorData(
+                        HealthChartTooltip.crosshairLine(),
+                        FlDotData(
+                          getDotPainter: (spot, percent, bar, index) =>
+                              HealthChartTooltip.touchedDot(
+                                isOxygen
+                                    ? HealthChartTheme.oxygenSpotColor(spot.y)
+                                    : lineColor,
+                              ),
+                        ),
+                      );
+                    }).toList();
+                  },
+                ),
+                lineBarsData: lineBars,
+              ),
+              duration: HealthChartTheme.animationDuration,
+            );
+
+            if (!isOxygen) return chart;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                CustomPaint(
+                  painter: SpO2ZonePainter(
+                    minY: bounds.minY,
+                    maxY: bounds.maxY,
+                  ),
+                ),
+                chart,
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -336,7 +378,12 @@ class HealthAreaLineChart extends StatelessWidget {
 
   double _xTitleInterval(List<double> ticks) {
     if (ticks.length < 2) return 1;
-    return ticks[1] - ticks[0];
+    var minStep = double.infinity;
+    for (var i = 1; i < ticks.length; i++) {
+      final d = ticks[i] - ticks[i - 1];
+      if (d > 0 && d < minStep) minStep = d;
+    }
+    return minStep.isFinite ? minStep : 1;
   }
 
   int _longestSegmentIndex(List<List<FlSpot>> segments) {

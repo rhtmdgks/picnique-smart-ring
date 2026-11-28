@@ -4,12 +4,17 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'dart:io';
 
+import 'package:picnique_rosary_healthcare_smartring/core/constants/ring_measurement_policy.dart';
+import 'package:picnique_rosary_healthcare_smartring/core/enum/sleep.dart';
+import 'package:picnique_rosary_healthcare_smartring/services/sleep_session_classifier.dart';
+
 part 'app_db.g.dart'; // drift 생성 파일
 part 'table.dart'; // 테이블 정의 (SleepOveralls, SleepDetails, HeartDetails, StressDetails, BloodOxygenDetails, SportDetails)
 
 @DriftDatabase(
   tables: [
     SleepDetails,
+    SleepSessions,
     HeartDetails,
     StressDetails, // ← 추가
     BloodOxygenDetails, // ← 추가
@@ -23,9 +28,9 @@ class AppDatabase extends _$AppDatabase {
   /// 테스트용 — in-memory 등 임의 executor 주입.
   AppDatabase.forTesting(super.e);
 
-  // 스키마 버전 ↑ (v5 → v6: source/dedupe_key/ring_seq 컬럼)
+  // 스키마 버전 ↑ (v6 → v7: SleepSessions + SleepDetails.session_id)
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   /// dedupe_key partial UNIQUE 인덱스 — NULL(기존 행)은 중복 허용.
   Future<void> _createDedupeIndexes() async {
@@ -77,6 +82,15 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(bloodOxygenDetails, bloodOxygenDetails.ringSeq);
         await _createDedupeIndexes();
       }
+      // v6 → v7: 수면 세션 테이블 + SleepDetails.session_id + backfill.
+      // 기존 stage 행은 삭제하지 않고 세션에 연결만 한다.
+      if (from < 7) {
+        await transaction(() async {
+          await m.createTable(sleepSessions);
+          await m.addColumn(sleepDetails, sleepDetails.sessionId);
+          await backfillSleepSessions();
+        });
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA journal_mode=WAL;');
@@ -105,6 +119,166 @@ class AppDatabase extends _$AppDatabase {
       (delete(sleepDetails)..where((t) => t.id.equals(id))).go();
 
   Stream<List<SleepDetail>> watchAllDetails() => select(sleepDetails).watch();
+
+  // ------------------------------
+  // SleepSessions CRUD / Query
+  // ------------------------------
+
+  /// 안정적 source_key 로 세션 upsert.
+  ///
+  /// - 진행 중 수면의 end 연장 → 같은 키 행의 end/wake_day/auto_kind 갱신
+  /// - 사용자가 수정한 `user_kind` 는 재동기화에서도 보존
+  /// 반환: 세션 row id.
+  Future<int> upsertSleepSession({
+    required String sourceKey,
+    required String? deviceAddress,
+    required DateTime startAtUtc,
+    required DateTime endAtUtc,
+    required int wakeDayKey,
+    required int timezoneOffsetMinutes,
+    required SleepSessionKind autoKind,
+    double? confidence,
+    String source = 'yawellFirmware',
+    DateTime? updatedAt,
+  }) async {
+    final existing = await (select(sleepSessions)
+          ..where((t) => t.sourceKey.equals(sourceKey)))
+        .getSingleOrNull();
+    final now = updatedAt ?? DateTime.now().toUtc();
+    if (existing != null) {
+      await (update(sleepSessions)..where((t) => t.id.equals(existing.id)))
+          .write(SleepSessionsCompanion(
+        endAtUtc: Value(endAtUtc),
+        wakeDayKey: Value(wakeDayKey),
+        timezoneOffsetMinutes: Value(timezoneOffsetMinutes),
+        autoKind: Value(autoKind.name),
+        confidence: Value(confidence),
+        updatedAt: Value(now),
+        // userKind 는 건드리지 않는다 — 사용자 override 보존.
+      ));
+      return existing.id;
+    }
+    return into(sleepSessions).insert(SleepSessionsCompanion.insert(
+      sourceKey: sourceKey,
+      deviceAddress: Value(deviceAddress),
+      startAtUtc: startAtUtc,
+      endAtUtc: endAtUtc,
+      wakeDayKey: wakeDayKey,
+      timezoneOffsetMinutes: timezoneOffsetMinutes,
+      autoKind: autoKind.name,
+      confidence: Value(confidence),
+      source: Value(source),
+      updatedAt: now,
+    ));
+  }
+
+  /// 세션의 stage 를 교체한다 — **해당 session_id 의 행만** 지운다.
+  /// (시간 겹침 기준 삭제는 다른 낮잠/세션을 지울 수 있어 금지.)
+  Future<void> replaceSessionStages(
+    int sessionId,
+    List<SleepDetailsCompanion> stages,
+  ) async {
+    await transaction(() async {
+      await (delete(sleepDetails)
+            ..where((t) => t.sessionId.equals(sessionId)))
+          .go();
+      await batch(
+        (b) => b.insertAll(
+          sleepDetails,
+          [
+            for (final s in stages)
+              s.copyWith(sessionId: Value(sessionId)),
+          ],
+          mode: InsertMode.insertOrReplace,
+        ),
+      );
+    });
+  }
+
+  Future<SleepSession?> sessionBySourceKey(String key) =>
+      (select(sleepSessions)..where((t) => t.sourceKey.equals(key)))
+          .getSingleOrNull();
+
+  /// wake day 범위의 세션 조회 (dayKey: yyyyMMdd, inclusive).
+  Future<List<SleepSession>> fetchSessionsByWakeDayRange(
+    int fromDayKey,
+    int toDayKey,
+  ) =>
+      (select(sleepSessions)
+            ..where((t) =>
+                t.wakeDayKey.isBiggerOrEqualValue(fromDayKey) &
+                t.wakeDayKey.isSmallerOrEqualValue(toDayKey))
+            ..orderBy([(t) => OrderingTerm(expression: t.startAtUtc)]))
+          .get();
+
+  Future<List<SleepDetail>> fetchStagesForSession(int sessionId) =>
+      (select(sleepDetails)
+            ..where((t) => t.sessionId.equals(sessionId))
+            ..orderBy([(t) => OrderingTerm(expression: t.start)]))
+          .get();
+
+  /// 사용자 분류 수정 — null 전달 시 자동 분류로 되돌림.
+  Future<void> setSessionUserKind(int sessionId, SleepSessionKind? kind) =>
+      (update(sleepSessions)..where((t) => t.id.equals(sessionId))).write(
+        SleepSessionsCompanion(
+          userKind: Value(kind?.name),
+          updatedAt: Value(DateTime.now().toUtc()),
+        ),
+      );
+
+  /// v6 → v7 backfill: 기존 stage 행을 간격 30분 이내로 묶어 세션 생성 후
+  /// session_id 연결. 확신할 수 없는 세션은 classifier 가 unclassified 로 둔다.
+  Future<void> backfillSleepSessions() async {
+    final rows = await (select(sleepDetails)
+          ..orderBy([(t) => OrderingTerm(expression: t.start)]))
+        .get();
+    if (rows.isEmpty) return;
+
+    const gap = Duration(minutes: RingMeasurementPolicy.sessionBackfillGapMinutes);
+    const classifier = SleepSessionClassifier();
+
+    final groups = <List<SleepDetail>>[];
+    var current = <SleepDetail>[];
+    DateTime? currentEnd;
+    for (final row in rows) {
+      if (current.isEmpty || currentEnd == null ||
+          row.start.difference(currentEnd) > gap) {
+        current = [row];
+        groups.add(current);
+        currentEnd = row.end;
+      } else {
+        current.add(row);
+        if (row.end.isAfter(currentEnd)) currentEnd = row.end;
+      }
+    }
+
+    for (final group in groups) {
+      var start = group.first.start;
+      var end = group.first.end;
+      for (final r in group) {
+        if (r.start.isBefore(start)) start = r.start;
+        if (r.end.isAfter(end)) end = r.end;
+      }
+      final span = SleepSessionSpan(startLocal: start, endLocal: end);
+      final kind = classifier.classify(span);
+      final sourceKey =
+          'backfill|${start.toUtc().millisecondsSinceEpoch ~/ 60000}';
+      final id = await upsertSleepSession(
+        sourceKey: sourceKey,
+        deviceAddress: null,
+        startAtUtc: start.toUtc(),
+        endAtUtc: end.toUtc(),
+        wakeDayKey: span.wakeDayKey,
+        timezoneOffsetMinutes: start.timeZoneOffset.inMinutes,
+        autoKind: kind,
+        source: 'backfill',
+      );
+      for (final r in group) {
+        await (update(sleepDetails)..where((t) => t.id.equals(r.id)))
+            .write(SleepDetailsCompanion(sessionId: Value(id)));
+      }
+    }
+  }
 
   // ------------------------------
   // HeartDetails CRUD / Query
@@ -188,12 +362,17 @@ class AppDatabase extends _$AppDatabase {
         .go();
   }
 
-  /// 네이티브에서 받은 `syncSportDetail` 결과를 그대로 저장하는 유틸
-  /// details 원소 예:
-  /// {year, month, day, timeIndex, calorie, walkSteps, distance, runSteps}
+  /// `syncSportDetail` 결과 저장.
+  ///
+  /// - 슬롯 날짜는 packet 안의 BCD 날짜(각 row 의 year/month/day) 기준으로
+  ///   그룹화한다 — sync 실행 시각을 날짜로 쓰지 않는다(자정 경계 안전).
+  /// - [complete] == true 일 때만 해당 날짜를 delete 후 replace 한다.
+  ///   부분 응답(timeout)은 upsert 만 수행해 기존 하루 데이터를 지우지 않는다.
+  /// - delete + insert 는 하나의 transaction 으로 묶는다.
   Future<void> saveSportDetailsFromNative(
-    List<Map<String, dynamic>> details,
-  ) async {
+    List<Map<String, dynamic>> details, {
+    bool complete = true,
+  }) async {
     if (details.isEmpty) return;
 
     int asInt(dynamic v, {int def = 0}) {
@@ -204,37 +383,43 @@ class AppDatabase extends _$AppDatabase {
       return def;
     }
 
-    final y = asInt(details.first['year']);
-    final m = asInt(details.first['month']);
-    final d = asInt(details.first['day']);
-    final dayStart = DateTime(y, m, d);
+    // 같은 응답에 여러 날짜(자정 직후 늦게 도착한 전날 packet 등)가 섞여도
+    // 각 슬롯을 자기 날짜에 저장한다.
+    final byDay = <DateTime, List<Map<String, dynamic>>>{};
+    for (final e in details) {
+      final day = DateTime(
+        asInt(e['year']),
+        asInt(e['month']),
+        asInt(e['day']),
+      );
+      byDay.putIfAbsent(day, () => []).add(e);
+    }
 
-    // 당일 데이터 싹 지우고(중복 방지) 다시 넣음
-    await deleteSportByDay(dayStart);
-
-    await batch((b) {
-      for (final e in details) {
-        final ti = asInt(e['timeIndex']);
-        final cal = asInt(e['calorie']);
-        final walk = asInt(e['walkSteps']);
-        final dist = asInt(e['distance']);
-        final run = asInt(e['runSteps']);
-
-        final slotTime = dayStart.add(Duration(minutes: ti * 15));
-
-        b.insert(
-          sportDetails,
-          SportDetailsCompanion.insert(
-            date: slotTime,
-            timeIndex: ti,
-            walkSteps: walk,
-            runSteps: run,
-            distance: dist,
-            calorie: cal,
-          ),
-          // date+timeIndex UNIQUE일 때 덮어쓰기 원하면 InsertMode.insertOrReplace 사용
-          // mode: InsertMode.insertOrReplace,
-        );
+    await transaction(() async {
+      for (final entry in byDay.entries) {
+        final dayStart = entry.key;
+        if (complete) {
+          await deleteSportByDay(dayStart);
+        }
+        await batch((b) {
+          for (final e in entry.value) {
+            final ti = asInt(e['timeIndex']);
+            final slotTime = dayStart.add(Duration(minutes: ti * 15));
+            b.insert(
+              sportDetails,
+              SportDetailsCompanion.insert(
+                date: slotTime,
+                timeIndex: ti,
+                walkSteps: asInt(e['walkSteps']),
+                runSteps: asInt(e['runSteps']),
+                distance: asInt(e['distance']),
+                calorie: asInt(e['calorie']),
+              ),
+              // date+timeIndex UNIQUE — 같은 슬롯은 최신 값으로 교체.
+              mode: InsertMode.insertOrReplace,
+            );
+          }
+        });
       }
     });
   }

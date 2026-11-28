@@ -3,6 +3,740 @@
 part of 'app_db.dart';
 
 // ignore_for_file: type=lint
+class $SleepSessionsTable extends SleepSessions
+    with TableInfo<$SleepSessionsTable, SleepSession> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SleepSessionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _sourceKeyMeta = const VerificationMeta(
+    'sourceKey',
+  );
+  @override
+  late final GeneratedColumn<String> sourceKey = GeneratedColumn<String>(
+    'source_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _deviceAddressMeta = const VerificationMeta(
+    'deviceAddress',
+  );
+  @override
+  late final GeneratedColumn<String> deviceAddress = GeneratedColumn<String>(
+    'device_address',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _startAtUtcMeta = const VerificationMeta(
+    'startAtUtc',
+  );
+  @override
+  late final GeneratedColumn<DateTime> startAtUtc = GeneratedColumn<DateTime>(
+    'start_at_utc',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _endAtUtcMeta = const VerificationMeta(
+    'endAtUtc',
+  );
+  @override
+  late final GeneratedColumn<DateTime> endAtUtc = GeneratedColumn<DateTime>(
+    'end_at_utc',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _wakeDayKeyMeta = const VerificationMeta(
+    'wakeDayKey',
+  );
+  @override
+  late final GeneratedColumn<int> wakeDayKey = GeneratedColumn<int>(
+    'wake_day_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _timezoneOffsetMinutesMeta =
+      const VerificationMeta('timezoneOffsetMinutes');
+  @override
+  late final GeneratedColumn<int> timezoneOffsetMinutes = GeneratedColumn<int>(
+    'timezone_offset_minutes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _autoKindMeta = const VerificationMeta(
+    'autoKind',
+  );
+  @override
+  late final GeneratedColumn<String> autoKind = GeneratedColumn<String>(
+    'auto_kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userKindMeta = const VerificationMeta(
+    'userKind',
+  );
+  @override
+  late final GeneratedColumn<String> userKind = GeneratedColumn<String>(
+    'user_kind',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _confidenceMeta = const VerificationMeta(
+    'confidence',
+  );
+  @override
+  late final GeneratedColumn<double> confidence = GeneratedColumn<double>(
+    'confidence',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('yawellFirmware'),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    sourceKey,
+    deviceAddress,
+    startAtUtc,
+    endAtUtc,
+    wakeDayKey,
+    timezoneOffsetMinutes,
+    autoKind,
+    userKind,
+    confidence,
+    source,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sleep_sessions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SleepSession> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('source_key')) {
+      context.handle(
+        _sourceKeyMeta,
+        sourceKey.isAcceptableOrUnknown(data['source_key']!, _sourceKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceKeyMeta);
+    }
+    if (data.containsKey('device_address')) {
+      context.handle(
+        _deviceAddressMeta,
+        deviceAddress.isAcceptableOrUnknown(
+          data['device_address']!,
+          _deviceAddressMeta,
+        ),
+      );
+    }
+    if (data.containsKey('start_at_utc')) {
+      context.handle(
+        _startAtUtcMeta,
+        startAtUtc.isAcceptableOrUnknown(
+          data['start_at_utc']!,
+          _startAtUtcMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_startAtUtcMeta);
+    }
+    if (data.containsKey('end_at_utc')) {
+      context.handle(
+        _endAtUtcMeta,
+        endAtUtc.isAcceptableOrUnknown(data['end_at_utc']!, _endAtUtcMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_endAtUtcMeta);
+    }
+    if (data.containsKey('wake_day_key')) {
+      context.handle(
+        _wakeDayKeyMeta,
+        wakeDayKey.isAcceptableOrUnknown(
+          data['wake_day_key']!,
+          _wakeDayKeyMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_wakeDayKeyMeta);
+    }
+    if (data.containsKey('timezone_offset_minutes')) {
+      context.handle(
+        _timezoneOffsetMinutesMeta,
+        timezoneOffsetMinutes.isAcceptableOrUnknown(
+          data['timezone_offset_minutes']!,
+          _timezoneOffsetMinutesMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_timezoneOffsetMinutesMeta);
+    }
+    if (data.containsKey('auto_kind')) {
+      context.handle(
+        _autoKindMeta,
+        autoKind.isAcceptableOrUnknown(data['auto_kind']!, _autoKindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_autoKindMeta);
+    }
+    if (data.containsKey('user_kind')) {
+      context.handle(
+        _userKindMeta,
+        userKind.isAcceptableOrUnknown(data['user_kind']!, _userKindMeta),
+      );
+    }
+    if (data.containsKey('confidence')) {
+      context.handle(
+        _confidenceMeta,
+        confidence.isAcceptableOrUnknown(data['confidence']!, _confidenceMeta),
+      );
+    }
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SleepSession map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SleepSession(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      sourceKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_key'],
+      )!,
+      deviceAddress: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_address'],
+      ),
+      startAtUtc: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}start_at_utc'],
+      )!,
+      endAtUtc: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}end_at_utc'],
+      )!,
+      wakeDayKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}wake_day_key'],
+      )!,
+      timezoneOffsetMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}timezone_offset_minutes'],
+      )!,
+      autoKind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}auto_kind'],
+      )!,
+      userKind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_kind'],
+      ),
+      confidence: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}confidence'],
+      ),
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SleepSessionsTable createAlias(String alias) {
+    return $SleepSessionsTable(attachedDatabase, alias);
+  }
+}
+
+class SleepSession extends DataClass implements Insertable<SleepSession> {
+  final int id;
+
+  /// 안정적 재동기화 키: `{deviceAddress|unknown}|{startUtcEpochMinute}`.
+  /// 진행 중 수면의 end 가 늘어나도 같은 키로 upsert 된다.
+  final String sourceKey;
+  final String? deviceAddress;
+  final DateTime startAtUtc;
+  final DateTime endAtUtc;
+
+  /// 로컬 yyyyMMdd — 야간 세션은 기상한 날에 귀속.
+  final int wakeDayKey;
+
+  /// 저장 시점의 로컬 timezone offset(분) — UTC↔로컬 복원용.
+  final int timezoneOffsetMinutes;
+
+  /// 자동 분류 (SleepSessionKind.name: night/nap/unclassified/excluded).
+  final String autoKind;
+
+  /// 사용자 수정값 — 표시 분류는 `user_kind ?? auto_kind`.
+  final String? userKind;
+  final double? confidence;
+  final String source;
+  final DateTime updatedAt;
+  const SleepSession({
+    required this.id,
+    required this.sourceKey,
+    this.deviceAddress,
+    required this.startAtUtc,
+    required this.endAtUtc,
+    required this.wakeDayKey,
+    required this.timezoneOffsetMinutes,
+    required this.autoKind,
+    this.userKind,
+    this.confidence,
+    required this.source,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['source_key'] = Variable<String>(sourceKey);
+    if (!nullToAbsent || deviceAddress != null) {
+      map['device_address'] = Variable<String>(deviceAddress);
+    }
+    map['start_at_utc'] = Variable<DateTime>(startAtUtc);
+    map['end_at_utc'] = Variable<DateTime>(endAtUtc);
+    map['wake_day_key'] = Variable<int>(wakeDayKey);
+    map['timezone_offset_minutes'] = Variable<int>(timezoneOffsetMinutes);
+    map['auto_kind'] = Variable<String>(autoKind);
+    if (!nullToAbsent || userKind != null) {
+      map['user_kind'] = Variable<String>(userKind);
+    }
+    if (!nullToAbsent || confidence != null) {
+      map['confidence'] = Variable<double>(confidence);
+    }
+    map['source'] = Variable<String>(source);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  SleepSessionsCompanion toCompanion(bool nullToAbsent) {
+    return SleepSessionsCompanion(
+      id: Value(id),
+      sourceKey: Value(sourceKey),
+      deviceAddress: deviceAddress == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deviceAddress),
+      startAtUtc: Value(startAtUtc),
+      endAtUtc: Value(endAtUtc),
+      wakeDayKey: Value(wakeDayKey),
+      timezoneOffsetMinutes: Value(timezoneOffsetMinutes),
+      autoKind: Value(autoKind),
+      userKind: userKind == null && nullToAbsent
+          ? const Value.absent()
+          : Value(userKind),
+      confidence: confidence == null && nullToAbsent
+          ? const Value.absent()
+          : Value(confidence),
+      source: Value(source),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory SleepSession.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SleepSession(
+      id: serializer.fromJson<int>(json['id']),
+      sourceKey: serializer.fromJson<String>(json['sourceKey']),
+      deviceAddress: serializer.fromJson<String?>(json['deviceAddress']),
+      startAtUtc: serializer.fromJson<DateTime>(json['startAtUtc']),
+      endAtUtc: serializer.fromJson<DateTime>(json['endAtUtc']),
+      wakeDayKey: serializer.fromJson<int>(json['wakeDayKey']),
+      timezoneOffsetMinutes: serializer.fromJson<int>(
+        json['timezoneOffsetMinutes'],
+      ),
+      autoKind: serializer.fromJson<String>(json['autoKind']),
+      userKind: serializer.fromJson<String?>(json['userKind']),
+      confidence: serializer.fromJson<double?>(json['confidence']),
+      source: serializer.fromJson<String>(json['source']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'sourceKey': serializer.toJson<String>(sourceKey),
+      'deviceAddress': serializer.toJson<String?>(deviceAddress),
+      'startAtUtc': serializer.toJson<DateTime>(startAtUtc),
+      'endAtUtc': serializer.toJson<DateTime>(endAtUtc),
+      'wakeDayKey': serializer.toJson<int>(wakeDayKey),
+      'timezoneOffsetMinutes': serializer.toJson<int>(timezoneOffsetMinutes),
+      'autoKind': serializer.toJson<String>(autoKind),
+      'userKind': serializer.toJson<String?>(userKind),
+      'confidence': serializer.toJson<double?>(confidence),
+      'source': serializer.toJson<String>(source),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  SleepSession copyWith({
+    int? id,
+    String? sourceKey,
+    Value<String?> deviceAddress = const Value.absent(),
+    DateTime? startAtUtc,
+    DateTime? endAtUtc,
+    int? wakeDayKey,
+    int? timezoneOffsetMinutes,
+    String? autoKind,
+    Value<String?> userKind = const Value.absent(),
+    Value<double?> confidence = const Value.absent(),
+    String? source,
+    DateTime? updatedAt,
+  }) => SleepSession(
+    id: id ?? this.id,
+    sourceKey: sourceKey ?? this.sourceKey,
+    deviceAddress: deviceAddress.present
+        ? deviceAddress.value
+        : this.deviceAddress,
+    startAtUtc: startAtUtc ?? this.startAtUtc,
+    endAtUtc: endAtUtc ?? this.endAtUtc,
+    wakeDayKey: wakeDayKey ?? this.wakeDayKey,
+    timezoneOffsetMinutes: timezoneOffsetMinutes ?? this.timezoneOffsetMinutes,
+    autoKind: autoKind ?? this.autoKind,
+    userKind: userKind.present ? userKind.value : this.userKind,
+    confidence: confidence.present ? confidence.value : this.confidence,
+    source: source ?? this.source,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  SleepSession copyWithCompanion(SleepSessionsCompanion data) {
+    return SleepSession(
+      id: data.id.present ? data.id.value : this.id,
+      sourceKey: data.sourceKey.present ? data.sourceKey.value : this.sourceKey,
+      deviceAddress: data.deviceAddress.present
+          ? data.deviceAddress.value
+          : this.deviceAddress,
+      startAtUtc: data.startAtUtc.present
+          ? data.startAtUtc.value
+          : this.startAtUtc,
+      endAtUtc: data.endAtUtc.present ? data.endAtUtc.value : this.endAtUtc,
+      wakeDayKey: data.wakeDayKey.present
+          ? data.wakeDayKey.value
+          : this.wakeDayKey,
+      timezoneOffsetMinutes: data.timezoneOffsetMinutes.present
+          ? data.timezoneOffsetMinutes.value
+          : this.timezoneOffsetMinutes,
+      autoKind: data.autoKind.present ? data.autoKind.value : this.autoKind,
+      userKind: data.userKind.present ? data.userKind.value : this.userKind,
+      confidence: data.confidence.present
+          ? data.confidence.value
+          : this.confidence,
+      source: data.source.present ? data.source.value : this.source,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SleepSession(')
+          ..write('id: $id, ')
+          ..write('sourceKey: $sourceKey, ')
+          ..write('deviceAddress: $deviceAddress, ')
+          ..write('startAtUtc: $startAtUtc, ')
+          ..write('endAtUtc: $endAtUtc, ')
+          ..write('wakeDayKey: $wakeDayKey, ')
+          ..write('timezoneOffsetMinutes: $timezoneOffsetMinutes, ')
+          ..write('autoKind: $autoKind, ')
+          ..write('userKind: $userKind, ')
+          ..write('confidence: $confidence, ')
+          ..write('source: $source, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    sourceKey,
+    deviceAddress,
+    startAtUtc,
+    endAtUtc,
+    wakeDayKey,
+    timezoneOffsetMinutes,
+    autoKind,
+    userKind,
+    confidence,
+    source,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SleepSession &&
+          other.id == this.id &&
+          other.sourceKey == this.sourceKey &&
+          other.deviceAddress == this.deviceAddress &&
+          other.startAtUtc == this.startAtUtc &&
+          other.endAtUtc == this.endAtUtc &&
+          other.wakeDayKey == this.wakeDayKey &&
+          other.timezoneOffsetMinutes == this.timezoneOffsetMinutes &&
+          other.autoKind == this.autoKind &&
+          other.userKind == this.userKind &&
+          other.confidence == this.confidence &&
+          other.source == this.source &&
+          other.updatedAt == this.updatedAt);
+}
+
+class SleepSessionsCompanion extends UpdateCompanion<SleepSession> {
+  final Value<int> id;
+  final Value<String> sourceKey;
+  final Value<String?> deviceAddress;
+  final Value<DateTime> startAtUtc;
+  final Value<DateTime> endAtUtc;
+  final Value<int> wakeDayKey;
+  final Value<int> timezoneOffsetMinutes;
+  final Value<String> autoKind;
+  final Value<String?> userKind;
+  final Value<double?> confidence;
+  final Value<String> source;
+  final Value<DateTime> updatedAt;
+  const SleepSessionsCompanion({
+    this.id = const Value.absent(),
+    this.sourceKey = const Value.absent(),
+    this.deviceAddress = const Value.absent(),
+    this.startAtUtc = const Value.absent(),
+    this.endAtUtc = const Value.absent(),
+    this.wakeDayKey = const Value.absent(),
+    this.timezoneOffsetMinutes = const Value.absent(),
+    this.autoKind = const Value.absent(),
+    this.userKind = const Value.absent(),
+    this.confidence = const Value.absent(),
+    this.source = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  SleepSessionsCompanion.insert({
+    this.id = const Value.absent(),
+    required String sourceKey,
+    this.deviceAddress = const Value.absent(),
+    required DateTime startAtUtc,
+    required DateTime endAtUtc,
+    required int wakeDayKey,
+    required int timezoneOffsetMinutes,
+    required String autoKind,
+    this.userKind = const Value.absent(),
+    this.confidence = const Value.absent(),
+    this.source = const Value.absent(),
+    required DateTime updatedAt,
+  }) : sourceKey = Value(sourceKey),
+       startAtUtc = Value(startAtUtc),
+       endAtUtc = Value(endAtUtc),
+       wakeDayKey = Value(wakeDayKey),
+       timezoneOffsetMinutes = Value(timezoneOffsetMinutes),
+       autoKind = Value(autoKind),
+       updatedAt = Value(updatedAt);
+  static Insertable<SleepSession> custom({
+    Expression<int>? id,
+    Expression<String>? sourceKey,
+    Expression<String>? deviceAddress,
+    Expression<DateTime>? startAtUtc,
+    Expression<DateTime>? endAtUtc,
+    Expression<int>? wakeDayKey,
+    Expression<int>? timezoneOffsetMinutes,
+    Expression<String>? autoKind,
+    Expression<String>? userKind,
+    Expression<double>? confidence,
+    Expression<String>? source,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (sourceKey != null) 'source_key': sourceKey,
+      if (deviceAddress != null) 'device_address': deviceAddress,
+      if (startAtUtc != null) 'start_at_utc': startAtUtc,
+      if (endAtUtc != null) 'end_at_utc': endAtUtc,
+      if (wakeDayKey != null) 'wake_day_key': wakeDayKey,
+      if (timezoneOffsetMinutes != null)
+        'timezone_offset_minutes': timezoneOffsetMinutes,
+      if (autoKind != null) 'auto_kind': autoKind,
+      if (userKind != null) 'user_kind': userKind,
+      if (confidence != null) 'confidence': confidence,
+      if (source != null) 'source': source,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  SleepSessionsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? sourceKey,
+    Value<String?>? deviceAddress,
+    Value<DateTime>? startAtUtc,
+    Value<DateTime>? endAtUtc,
+    Value<int>? wakeDayKey,
+    Value<int>? timezoneOffsetMinutes,
+    Value<String>? autoKind,
+    Value<String?>? userKind,
+    Value<double?>? confidence,
+    Value<String>? source,
+    Value<DateTime>? updatedAt,
+  }) {
+    return SleepSessionsCompanion(
+      id: id ?? this.id,
+      sourceKey: sourceKey ?? this.sourceKey,
+      deviceAddress: deviceAddress ?? this.deviceAddress,
+      startAtUtc: startAtUtc ?? this.startAtUtc,
+      endAtUtc: endAtUtc ?? this.endAtUtc,
+      wakeDayKey: wakeDayKey ?? this.wakeDayKey,
+      timezoneOffsetMinutes:
+          timezoneOffsetMinutes ?? this.timezoneOffsetMinutes,
+      autoKind: autoKind ?? this.autoKind,
+      userKind: userKind ?? this.userKind,
+      confidence: confidence ?? this.confidence,
+      source: source ?? this.source,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (sourceKey.present) {
+      map['source_key'] = Variable<String>(sourceKey.value);
+    }
+    if (deviceAddress.present) {
+      map['device_address'] = Variable<String>(deviceAddress.value);
+    }
+    if (startAtUtc.present) {
+      map['start_at_utc'] = Variable<DateTime>(startAtUtc.value);
+    }
+    if (endAtUtc.present) {
+      map['end_at_utc'] = Variable<DateTime>(endAtUtc.value);
+    }
+    if (wakeDayKey.present) {
+      map['wake_day_key'] = Variable<int>(wakeDayKey.value);
+    }
+    if (timezoneOffsetMinutes.present) {
+      map['timezone_offset_minutes'] = Variable<int>(
+        timezoneOffsetMinutes.value,
+      );
+    }
+    if (autoKind.present) {
+      map['auto_kind'] = Variable<String>(autoKind.value);
+    }
+    if (userKind.present) {
+      map['user_kind'] = Variable<String>(userKind.value);
+    }
+    if (confidence.present) {
+      map['confidence'] = Variable<double>(confidence.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SleepSessionsCompanion(')
+          ..write('id: $id, ')
+          ..write('sourceKey: $sourceKey, ')
+          ..write('deviceAddress: $deviceAddress, ')
+          ..write('startAtUtc: $startAtUtc, ')
+          ..write('endAtUtc: $endAtUtc, ')
+          ..write('wakeDayKey: $wakeDayKey, ')
+          ..write('timezoneOffsetMinutes: $timezoneOffsetMinutes, ')
+          ..write('autoKind: $autoKind, ')
+          ..write('userKind: $userKind, ')
+          ..write('confidence: $confidence, ')
+          ..write('source: $source, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SleepDetailsTable extends SleepDetails
     with TableInfo<$SleepDetailsTable, SleepDetail> {
   @override
@@ -59,8 +793,22 @@ class $SleepDetailsTable extends SleepDetails
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _sessionIdMeta = const VerificationMeta(
+    'sessionId',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, date, start, end, type];
+  late final GeneratedColumn<int> sessionId = GeneratedColumn<int>(
+    'session_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES sleep_sessions (id)',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, date, start, end, type, sessionId];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -108,6 +856,12 @@ class $SleepDetailsTable extends SleepDetails
     } else if (isInserting) {
       context.missing(_typeMeta);
     }
+    if (data.containsKey('session_id')) {
+      context.handle(
+        _sessionIdMeta,
+        sessionId.isAcceptableOrUnknown(data['session_id']!, _sessionIdMeta),
+      );
+    }
     return context;
   }
 
@@ -141,6 +895,10 @@ class $SleepDetailsTable extends SleepDetails
         DriftSqlType.int,
         data['${effectivePrefix}type'],
       )!,
+      sessionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}session_id'],
+      ),
     );
   }
 
@@ -156,12 +914,14 @@ class SleepDetail extends DataClass implements Insertable<SleepDetail> {
   final DateTime start;
   final DateTime end;
   final int type;
+  final int? sessionId;
   const SleepDetail({
     required this.id,
     required this.date,
     required this.start,
     required this.end,
     required this.type,
+    this.sessionId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -171,6 +931,9 @@ class SleepDetail extends DataClass implements Insertable<SleepDetail> {
     map['start'] = Variable<DateTime>(start);
     map['end'] = Variable<DateTime>(end);
     map['type'] = Variable<int>(type);
+    if (!nullToAbsent || sessionId != null) {
+      map['session_id'] = Variable<int>(sessionId);
+    }
     return map;
   }
 
@@ -181,6 +944,9 @@ class SleepDetail extends DataClass implements Insertable<SleepDetail> {
       start: Value(start),
       end: Value(end),
       type: Value(type),
+      sessionId: sessionId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sessionId),
     );
   }
 
@@ -195,6 +961,7 @@ class SleepDetail extends DataClass implements Insertable<SleepDetail> {
       start: serializer.fromJson<DateTime>(json['start']),
       end: serializer.fromJson<DateTime>(json['end']),
       type: serializer.fromJson<int>(json['type']),
+      sessionId: serializer.fromJson<int?>(json['sessionId']),
     );
   }
   @override
@@ -206,6 +973,7 @@ class SleepDetail extends DataClass implements Insertable<SleepDetail> {
       'start': serializer.toJson<DateTime>(start),
       'end': serializer.toJson<DateTime>(end),
       'type': serializer.toJson<int>(type),
+      'sessionId': serializer.toJson<int?>(sessionId),
     };
   }
 
@@ -215,12 +983,14 @@ class SleepDetail extends DataClass implements Insertable<SleepDetail> {
     DateTime? start,
     DateTime? end,
     int? type,
+    Value<int?> sessionId = const Value.absent(),
   }) => SleepDetail(
     id: id ?? this.id,
     date: date ?? this.date,
     start: start ?? this.start,
     end: end ?? this.end,
     type: type ?? this.type,
+    sessionId: sessionId.present ? sessionId.value : this.sessionId,
   );
   SleepDetail copyWithCompanion(SleepDetailsCompanion data) {
     return SleepDetail(
@@ -229,6 +999,7 @@ class SleepDetail extends DataClass implements Insertable<SleepDetail> {
       start: data.start.present ? data.start.value : this.start,
       end: data.end.present ? data.end.value : this.end,
       type: data.type.present ? data.type.value : this.type,
+      sessionId: data.sessionId.present ? data.sessionId.value : this.sessionId,
     );
   }
 
@@ -239,13 +1010,14 @@ class SleepDetail extends DataClass implements Insertable<SleepDetail> {
           ..write('date: $date, ')
           ..write('start: $start, ')
           ..write('end: $end, ')
-          ..write('type: $type')
+          ..write('type: $type, ')
+          ..write('sessionId: $sessionId')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, date, start, end, type);
+  int get hashCode => Object.hash(id, date, start, end, type, sessionId);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -254,7 +1026,8 @@ class SleepDetail extends DataClass implements Insertable<SleepDetail> {
           other.date == this.date &&
           other.start == this.start &&
           other.end == this.end &&
-          other.type == this.type);
+          other.type == this.type &&
+          other.sessionId == this.sessionId);
 }
 
 class SleepDetailsCompanion extends UpdateCompanion<SleepDetail> {
@@ -263,12 +1036,14 @@ class SleepDetailsCompanion extends UpdateCompanion<SleepDetail> {
   final Value<DateTime> start;
   final Value<DateTime> end;
   final Value<int> type;
+  final Value<int?> sessionId;
   const SleepDetailsCompanion({
     this.id = const Value.absent(),
     this.date = const Value.absent(),
     this.start = const Value.absent(),
     this.end = const Value.absent(),
     this.type = const Value.absent(),
+    this.sessionId = const Value.absent(),
   });
   SleepDetailsCompanion.insert({
     this.id = const Value.absent(),
@@ -276,6 +1051,7 @@ class SleepDetailsCompanion extends UpdateCompanion<SleepDetail> {
     required DateTime start,
     required DateTime end,
     required int type,
+    this.sessionId = const Value.absent(),
   }) : date = Value(date),
        start = Value(start),
        end = Value(end),
@@ -286,6 +1062,7 @@ class SleepDetailsCompanion extends UpdateCompanion<SleepDetail> {
     Expression<DateTime>? start,
     Expression<DateTime>? end,
     Expression<int>? type,
+    Expression<int>? sessionId,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -293,6 +1070,7 @@ class SleepDetailsCompanion extends UpdateCompanion<SleepDetail> {
       if (start != null) 'start': start,
       if (end != null) 'end': end,
       if (type != null) 'type': type,
+      if (sessionId != null) 'session_id': sessionId,
     });
   }
 
@@ -302,6 +1080,7 @@ class SleepDetailsCompanion extends UpdateCompanion<SleepDetail> {
     Value<DateTime>? start,
     Value<DateTime>? end,
     Value<int>? type,
+    Value<int?>? sessionId,
   }) {
     return SleepDetailsCompanion(
       id: id ?? this.id,
@@ -309,6 +1088,7 @@ class SleepDetailsCompanion extends UpdateCompanion<SleepDetail> {
       start: start ?? this.start,
       end: end ?? this.end,
       type: type ?? this.type,
+      sessionId: sessionId ?? this.sessionId,
     );
   }
 
@@ -330,6 +1110,9 @@ class SleepDetailsCompanion extends UpdateCompanion<SleepDetail> {
     if (type.present) {
       map['type'] = Variable<int>(type.value);
     }
+    if (sessionId.present) {
+      map['session_id'] = Variable<int>(sessionId.value);
+    }
     return map;
   }
 
@@ -340,7 +1123,8 @@ class SleepDetailsCompanion extends UpdateCompanion<SleepDetail> {
           ..write('date: $date, ')
           ..write('start: $start, ')
           ..write('end: $end, ')
-          ..write('type: $type')
+          ..write('type: $type, ')
+          ..write('sessionId: $sessionId')
           ..write(')'))
         .toString();
   }
@@ -2334,6 +3118,7 @@ class RosarySessionsCompanion extends UpdateCompanion<RosarySession> {
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
+  late final $SleepSessionsTable sleepSessions = $SleepSessionsTable(this);
   late final $SleepDetailsTable sleepDetails = $SleepDetailsTable(this);
   late final $HeartDetailsTable heartDetails = $HeartDetailsTable(this);
   late final $StressDetailsTable stressDetails = $StressDetailsTable(this);
@@ -2346,6 +3131,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
   List<DatabaseSchemaEntity> get allSchemaEntities => [
+    sleepSessions,
     sleepDetails,
     heartDetails,
     stressDetails,
@@ -2355,6 +3141,451 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   ];
 }
 
+typedef $$SleepSessionsTableCreateCompanionBuilder =
+    SleepSessionsCompanion Function({
+      Value<int> id,
+      required String sourceKey,
+      Value<String?> deviceAddress,
+      required DateTime startAtUtc,
+      required DateTime endAtUtc,
+      required int wakeDayKey,
+      required int timezoneOffsetMinutes,
+      required String autoKind,
+      Value<String?> userKind,
+      Value<double?> confidence,
+      Value<String> source,
+      required DateTime updatedAt,
+    });
+typedef $$SleepSessionsTableUpdateCompanionBuilder =
+    SleepSessionsCompanion Function({
+      Value<int> id,
+      Value<String> sourceKey,
+      Value<String?> deviceAddress,
+      Value<DateTime> startAtUtc,
+      Value<DateTime> endAtUtc,
+      Value<int> wakeDayKey,
+      Value<int> timezoneOffsetMinutes,
+      Value<String> autoKind,
+      Value<String?> userKind,
+      Value<double?> confidence,
+      Value<String> source,
+      Value<DateTime> updatedAt,
+    });
+
+final class $$SleepSessionsTableReferences
+    extends BaseReferences<_$AppDatabase, $SleepSessionsTable, SleepSession> {
+  $$SleepSessionsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static MultiTypedResultKey<$SleepDetailsTable, List<SleepDetail>>
+  _sleepDetailsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.sleepDetails,
+    aliasName: $_aliasNameGenerator(
+      db.sleepSessions.id,
+      db.sleepDetails.sessionId,
+    ),
+  );
+
+  $$SleepDetailsTableProcessedTableManager get sleepDetailsRefs {
+    final manager = $$SleepDetailsTableTableManager(
+      $_db,
+      $_db.sleepDetails,
+    ).filter((f) => f.sessionId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_sleepDetailsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$SleepSessionsTableFilterComposer
+    extends Composer<_$AppDatabase, $SleepSessionsTable> {
+  $$SleepSessionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceKey => $composableBuilder(
+    column: $table.sourceKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceAddress => $composableBuilder(
+    column: $table.deviceAddress,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get startAtUtc => $composableBuilder(
+    column: $table.startAtUtc,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get endAtUtc => $composableBuilder(
+    column: $table.endAtUtc,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get wakeDayKey => $composableBuilder(
+    column: $table.wakeDayKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get timezoneOffsetMinutes => $composableBuilder(
+    column: $table.timezoneOffsetMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get autoKind => $composableBuilder(
+    column: $table.autoKind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userKind => $composableBuilder(
+    column: $table.userKind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get confidence => $composableBuilder(
+    column: $table.confidence,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> sleepDetailsRefs(
+    Expression<bool> Function($$SleepDetailsTableFilterComposer f) f,
+  ) {
+    final $$SleepDetailsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sleepDetails,
+      getReferencedColumn: (t) => t.sessionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SleepDetailsTableFilterComposer(
+            $db: $db,
+            $table: $db.sleepDetails,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$SleepSessionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SleepSessionsTable> {
+  $$SleepSessionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceKey => $composableBuilder(
+    column: $table.sourceKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceAddress => $composableBuilder(
+    column: $table.deviceAddress,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get startAtUtc => $composableBuilder(
+    column: $table.startAtUtc,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get endAtUtc => $composableBuilder(
+    column: $table.endAtUtc,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get wakeDayKey => $composableBuilder(
+    column: $table.wakeDayKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get timezoneOffsetMinutes => $composableBuilder(
+    column: $table.timezoneOffsetMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get autoKind => $composableBuilder(
+    column: $table.autoKind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userKind => $composableBuilder(
+    column: $table.userKind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get confidence => $composableBuilder(
+    column: $table.confidence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SleepSessionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SleepSessionsTable> {
+  $$SleepSessionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceKey =>
+      $composableBuilder(column: $table.sourceKey, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceAddress => $composableBuilder(
+    column: $table.deviceAddress,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get startAtUtc => $composableBuilder(
+    column: $table.startAtUtc,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get endAtUtc =>
+      $composableBuilder(column: $table.endAtUtc, builder: (column) => column);
+
+  GeneratedColumn<int> get wakeDayKey => $composableBuilder(
+    column: $table.wakeDayKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get timezoneOffsetMinutes => $composableBuilder(
+    column: $table.timezoneOffsetMinutes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get autoKind =>
+      $composableBuilder(column: $table.autoKind, builder: (column) => column);
+
+  GeneratedColumn<String> get userKind =>
+      $composableBuilder(column: $table.userKind, builder: (column) => column);
+
+  GeneratedColumn<double> get confidence => $composableBuilder(
+    column: $table.confidence,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  Expression<T> sleepDetailsRefs<T extends Object>(
+    Expression<T> Function($$SleepDetailsTableAnnotationComposer a) f,
+  ) {
+    final $$SleepDetailsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sleepDetails,
+      getReferencedColumn: (t) => t.sessionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SleepDetailsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.sleepDetails,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$SleepSessionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SleepSessionsTable,
+          SleepSession,
+          $$SleepSessionsTableFilterComposer,
+          $$SleepSessionsTableOrderingComposer,
+          $$SleepSessionsTableAnnotationComposer,
+          $$SleepSessionsTableCreateCompanionBuilder,
+          $$SleepSessionsTableUpdateCompanionBuilder,
+          (SleepSession, $$SleepSessionsTableReferences),
+          SleepSession,
+          PrefetchHooks Function({bool sleepDetailsRefs})
+        > {
+  $$SleepSessionsTableTableManager(_$AppDatabase db, $SleepSessionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SleepSessionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SleepSessionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SleepSessionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> sourceKey = const Value.absent(),
+                Value<String?> deviceAddress = const Value.absent(),
+                Value<DateTime> startAtUtc = const Value.absent(),
+                Value<DateTime> endAtUtc = const Value.absent(),
+                Value<int> wakeDayKey = const Value.absent(),
+                Value<int> timezoneOffsetMinutes = const Value.absent(),
+                Value<String> autoKind = const Value.absent(),
+                Value<String?> userKind = const Value.absent(),
+                Value<double?> confidence = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => SleepSessionsCompanion(
+                id: id,
+                sourceKey: sourceKey,
+                deviceAddress: deviceAddress,
+                startAtUtc: startAtUtc,
+                endAtUtc: endAtUtc,
+                wakeDayKey: wakeDayKey,
+                timezoneOffsetMinutes: timezoneOffsetMinutes,
+                autoKind: autoKind,
+                userKind: userKind,
+                confidence: confidence,
+                source: source,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String sourceKey,
+                Value<String?> deviceAddress = const Value.absent(),
+                required DateTime startAtUtc,
+                required DateTime endAtUtc,
+                required int wakeDayKey,
+                required int timezoneOffsetMinutes,
+                required String autoKind,
+                Value<String?> userKind = const Value.absent(),
+                Value<double?> confidence = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                required DateTime updatedAt,
+              }) => SleepSessionsCompanion.insert(
+                id: id,
+                sourceKey: sourceKey,
+                deviceAddress: deviceAddress,
+                startAtUtc: startAtUtc,
+                endAtUtc: endAtUtc,
+                wakeDayKey: wakeDayKey,
+                timezoneOffsetMinutes: timezoneOffsetMinutes,
+                autoKind: autoKind,
+                userKind: userKind,
+                confidence: confidence,
+                source: source,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$SleepSessionsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({sleepDetailsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [if (sleepDetailsRefs) db.sleepDetails],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (sleepDetailsRefs)
+                    await $_getPrefetchedData<
+                      SleepSession,
+                      $SleepSessionsTable,
+                      SleepDetail
+                    >(
+                      currentTable: table,
+                      referencedTable: $$SleepSessionsTableReferences
+                          ._sleepDetailsRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$SleepSessionsTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).sleepDetailsRefs,
+                      referencedItemsForCurrentItem: (item, referencedItems) =>
+                          referencedItems.where((e) => e.sessionId == item.id),
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SleepSessionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SleepSessionsTable,
+      SleepSession,
+      $$SleepSessionsTableFilterComposer,
+      $$SleepSessionsTableOrderingComposer,
+      $$SleepSessionsTableAnnotationComposer,
+      $$SleepSessionsTableCreateCompanionBuilder,
+      $$SleepSessionsTableUpdateCompanionBuilder,
+      (SleepSession, $$SleepSessionsTableReferences),
+      SleepSession,
+      PrefetchHooks Function({bool sleepDetailsRefs})
+    >;
 typedef $$SleepDetailsTableCreateCompanionBuilder =
     SleepDetailsCompanion Function({
       Value<int> id,
@@ -2362,6 +3593,7 @@ typedef $$SleepDetailsTableCreateCompanionBuilder =
       required DateTime start,
       required DateTime end,
       required int type,
+      Value<int?> sessionId,
     });
 typedef $$SleepDetailsTableUpdateCompanionBuilder =
     SleepDetailsCompanion Function({
@@ -2370,7 +3602,32 @@ typedef $$SleepDetailsTableUpdateCompanionBuilder =
       Value<DateTime> start,
       Value<DateTime> end,
       Value<int> type,
+      Value<int?> sessionId,
     });
+
+final class $$SleepDetailsTableReferences
+    extends BaseReferences<_$AppDatabase, $SleepDetailsTable, SleepDetail> {
+  $$SleepDetailsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $SleepSessionsTable _sessionIdTable(_$AppDatabase db) =>
+      db.sleepSessions.createAlias(
+        $_aliasNameGenerator(db.sleepDetails.sessionId, db.sleepSessions.id),
+      );
+
+  $$SleepSessionsTableProcessedTableManager? get sessionId {
+    final $_column = $_itemColumn<int>('session_id');
+    if ($_column == null) return null;
+    final manager = $$SleepSessionsTableTableManager(
+      $_db,
+      $_db.sleepSessions,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sessionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
 
 class $$SleepDetailsTableFilterComposer
     extends Composer<_$AppDatabase, $SleepDetailsTable> {
@@ -2405,6 +3662,29 @@ class $$SleepDetailsTableFilterComposer
     column: $table.type,
     builder: (column) => ColumnFilters(column),
   );
+
+  $$SleepSessionsTableFilterComposer get sessionId {
+    final $$SleepSessionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sessionId,
+      referencedTable: $db.sleepSessions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SleepSessionsTableFilterComposer(
+            $db: $db,
+            $table: $db.sleepSessions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$SleepDetailsTableOrderingComposer
@@ -2440,6 +3720,29 @@ class $$SleepDetailsTableOrderingComposer
     column: $table.type,
     builder: (column) => ColumnOrderings(column),
   );
+
+  $$SleepSessionsTableOrderingComposer get sessionId {
+    final $$SleepSessionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sessionId,
+      referencedTable: $db.sleepSessions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SleepSessionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.sleepSessions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$SleepDetailsTableAnnotationComposer
@@ -2465,6 +3768,29 @@ class $$SleepDetailsTableAnnotationComposer
 
   GeneratedColumn<int> get type =>
       $composableBuilder(column: $table.type, builder: (column) => column);
+
+  $$SleepSessionsTableAnnotationComposer get sessionId {
+    final $$SleepSessionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sessionId,
+      referencedTable: $db.sleepSessions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SleepSessionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.sleepSessions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$SleepDetailsTableTableManager
@@ -2478,12 +3804,9 @@ class $$SleepDetailsTableTableManager
           $$SleepDetailsTableAnnotationComposer,
           $$SleepDetailsTableCreateCompanionBuilder,
           $$SleepDetailsTableUpdateCompanionBuilder,
-          (
-            SleepDetail,
-            BaseReferences<_$AppDatabase, $SleepDetailsTable, SleepDetail>,
-          ),
+          (SleepDetail, $$SleepDetailsTableReferences),
           SleepDetail,
-          PrefetchHooks Function()
+          PrefetchHooks Function({bool sessionId})
         > {
   $$SleepDetailsTableTableManager(_$AppDatabase db, $SleepDetailsTable table)
     : super(
@@ -2503,12 +3826,14 @@ class $$SleepDetailsTableTableManager
                 Value<DateTime> start = const Value.absent(),
                 Value<DateTime> end = const Value.absent(),
                 Value<int> type = const Value.absent(),
+                Value<int?> sessionId = const Value.absent(),
               }) => SleepDetailsCompanion(
                 id: id,
                 date: date,
                 start: start,
                 end: end,
                 type: type,
+                sessionId: sessionId,
               ),
           createCompanionCallback:
               ({
@@ -2517,17 +3842,64 @@ class $$SleepDetailsTableTableManager
                 required DateTime start,
                 required DateTime end,
                 required int type,
+                Value<int?> sessionId = const Value.absent(),
               }) => SleepDetailsCompanion.insert(
                 id: id,
                 date: date,
                 start: start,
                 end: end,
                 type: type,
+                sessionId: sessionId,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$SleepDetailsTableReferences(db, table, e),
+                ),
+              )
               .toList(),
-          prefetchHooksCallback: null,
+          prefetchHooksCallback: ({sessionId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (sessionId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.sessionId,
+                                referencedTable: $$SleepDetailsTableReferences
+                                    ._sessionIdTable(db),
+                                referencedColumn: $$SleepDetailsTableReferences
+                                    ._sessionIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
         ),
       );
 }
@@ -2542,12 +3914,9 @@ typedef $$SleepDetailsTableProcessedTableManager =
       $$SleepDetailsTableAnnotationComposer,
       $$SleepDetailsTableCreateCompanionBuilder,
       $$SleepDetailsTableUpdateCompanionBuilder,
-      (
-        SleepDetail,
-        BaseReferences<_$AppDatabase, $SleepDetailsTable, SleepDetail>,
-      ),
+      (SleepDetail, $$SleepDetailsTableReferences),
       SleepDetail,
-      PrefetchHooks Function()
+      PrefetchHooks Function({bool sessionId})
     >;
 typedef $$HeartDetailsTableCreateCompanionBuilder =
     HeartDetailsCompanion Function({
@@ -3635,6 +5004,8 @@ typedef $$RosarySessionsTableProcessedTableManager =
 class $AppDatabaseManager {
   final _$AppDatabase _db;
   $AppDatabaseManager(this._db);
+  $$SleepSessionsTableTableManager get sleepSessions =>
+      $$SleepSessionsTableTableManager(_db, _db.sleepSessions);
   $$SleepDetailsTableTableManager get sleepDetails =>
       $$SleepDetailsTableTableManager(_db, _db.sleepDetails);
   $$HeartDetailsTableTableManager get heartDetails =>

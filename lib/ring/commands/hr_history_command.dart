@@ -1,8 +1,11 @@
 // Source: colmi_r02_client/colmi_r02_client/hr.py HeartRateLogParser (MIT)
 // Source: Gadgetbridge YawellRingDeviceSupport HR sync (AGPL-3.0)
 
+import 'package:flutter/foundation.dart';
+
 import '../codec/packet_codec.dart';
 import '../ring_protocol_constants.dart';
+import '../time/ring_clock_codec.dart';
 import '../transport/ring_command_queue.dart';
 
 class HeartRateSample {
@@ -39,28 +42,45 @@ class HeartRateNoData extends HeartRateLogResult {
 }
 
 class HrHistoryCommand {
-  HrHistoryCommand(this._queue);
+  HrHistoryCommand(this._queue, {Clock clock = const SystemClock()})
+      : _clock = clock;
 
   final RingCommandQueue _queue;
+  final Clock _clock;
 
-  /// Fetch HR log for [day] (midnight UTC).
-  Future<HeartRateLogResult> fetchDay(DateTime day) async {
-    final midnight = DateTime.utc(day.year, day.month, day.day);
-    final epochSec = midnight.millisecondsSinceEpoch ~/ 1000;
+  /// Fetch HR log for [localDay] — a **local** calendar day.
+  ///
+  /// The 0x15 request epoch is the ring's wall-clock epoch (local Y/M/D in a
+  /// UTC constructor, see [RingClockCodec.encodeLocalWallClockEpoch]); sample
+  /// timestamps are anchored to the same local midnight so request and result
+  /// share one day policy.
+  Future<HeartRateLogResult> fetchDay(DateTime localDay) async {
+    final dayStart = RingClockCodec.localDayStart(localDay);
+    final epochSec = RingClockCodec.encodeLocalMidnightWallClockEpoch(dayStart);
+    debugPrint(
+      '[RING_CLOCK] 0x15 request localDay=${RingClockCodec.localDayKey(dayStart)} '
+      'wallEpoch=$epochSec',
+    );
     final subData = PacketCodec.packUint32Le(epochSec);
     final packet = PacketCodec.makePacket(
       RingProtocolConstants.cmdSyncHeartRate,
       subData,
     );
-    final packetsFuture = _queue.collectPackets(
+    final collection = await _queue.transactCollect(
       RingProtocolConstants.cmdSyncHeartRate,
+      packet,
       timeout: const Duration(seconds: 15),
       done: (p, all) => _isHrComplete(p, all),
     );
-    await _queue.writePacket(packet, timeout: const Duration(seconds: 5));
-    final packets = await packetsFuture;
-
-    return _parse(packets, midnight);
+    if (!collection.complete) {
+      // HR rows upsert per-slot (no day replace), so partial data is usable —
+      // but log it so a stuck sync is visible.
+      debugPrint(
+        '[RING][hr] partial 0x15 day=${RingClockCodec.localDayKey(dayStart)} '
+        'packets=${collection.receivedPackets}',
+      );
+    }
+    return _parse(collection.packets, dayStart);
   }
 
   Future<HeartRateLog?> fetchDayLog(DateTime day) async {
@@ -123,7 +143,7 @@ class HrHistoryCommand {
       hr.add(0);
     }
 
-    final now = DateTime.now().toUtc();
+    final now = _clock.now();
     if (_isSameDay(dayStart, now)) {
       final slots = (now.hour * 60 + now.minute) ~/ interval;
       for (var i = slots; i < hr.length; i++) {

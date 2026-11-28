@@ -32,9 +32,9 @@ class HealthSleepTimelineChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (data.sleep.isEmpty) {
-      return const SizedBox(
-        height: HealthChartTheme.chartHeight,
-        child: HealthChartEmpty(message: '수면 데이터 없음'),
+      return SizedBox(
+        height: HealthChartTheme.chartHeightFor(context),
+        child: const HealthChartEmpty(message: '수면 데이터 없음'),
       );
     }
 
@@ -57,9 +57,9 @@ class HealthSleepTimelineChart extends StatelessWidget {
     }
 
     if (bars.isEmpty) {
-      return const SizedBox(
-        height: HealthChartTheme.chartHeight,
-        child: HealthChartEmpty(message: '수면 데이터 없음'),
+      return SizedBox(
+        height: HealthChartTheme.chartHeightFor(context),
+        child: const HealthChartEmpty(message: '수면 데이터 없음'),
       );
     }
 
@@ -73,7 +73,7 @@ class HealthSleepTimelineChart extends StatelessWidget {
     return Semantics(
       label: 'Sleep timeline chart',
       child: SizedBox(
-        height: HealthChartTheme.chartHeight,
+        height: HealthChartTheme.chartHeightFor(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

@@ -16,6 +16,7 @@ class MainActivity : FlutterActivity() {
         const val BLE_CHANNEL = "com.example.picnique_ring/ble"
         const val FOREGROUND_CHANNEL = "com.example.picnique_ring/foreground_service_channel"
         const val BACKGROUND_CHANNEL = "com.example.picnique_ring/background_keepalive"
+        const val CHARGING_LIVE_CHANNEL = "com.example.picnique_ring/charging_live_activity"
     }
 
     private var selectedBackend: String? = null
@@ -55,6 +56,8 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
                 when (call.method) {
                     "startService" -> {
+                        // Ambient always-on FGS deprecated for BLE sync.
+                        // Prefer Companion Device / scheduled sync; only start if explicitly requested.
                         val intent = Intent(this, MyForegroundService::class.java)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             startForegroundService(intent)
@@ -72,25 +75,60 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHARGING_LIVE_CHANNEL)
+            .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
+                when (call.method) {
+                    "syncChargingActivity" -> {
+                        val isCharging = call.argument<Boolean>("isCharging") ?: false
+                        val battery = call.argument<Int>("battery") ?: 0
+                        val isConnected = call.argument<Boolean>("isConnected") ?: true
+                        val ringName = call.argument<String>("ringName") ?: "스마트링"
+                        val measurementLabel = call.argument<String>("measurementLabel")
+                        val abnormalValue = call.argument<String>("abnormalValue")
+                        val showStopMeasurement =
+                            call.argument<Boolean>("showStopMeasurement") ?: false
+
+                        if (!isCharging && measurementLabel.isNullOrBlank()) {
+                            ChargingStatusNotifier.end(this)
+                        } else {
+                            ChargingStatusNotifier.sync(
+                                this,
+                                ChargingStatusNotifier.Status(
+                                    battery = battery,
+                                    isCharging = isCharging,
+                                    isConnected = isConnected,
+                                    ringName = ringName,
+                                    measurementLabel = measurementLabel,
+                                    abnormalValue = abnormalValue,
+                                    showStopMeasurement = showStopMeasurement,
+                                ),
+                            )
+                        }
+                        result.success(true)
+                    }
+                    "endChargingActivity" -> {
+                        ChargingStatusNotifier.end(this)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BACKGROUND_CHANNEL)
             .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
                 when (call.method) {
                     "startBackgroundKeepalive" -> {
+                        // Keepalive prefs only — do NOT auto-start always-on FGS.
+                        // Charging / measurement use ChargingForegroundService instead.
                         val address = call.argument<String>("address")
                         val name = call.argument<String>("name")
                         RingBackgroundPrefs.setKeepalive(this, true, address, name)
-                        val intent = Intent(this, MyForegroundService::class.java)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            startForegroundService(intent)
-                        } else {
-                            startService(intent)
-                        }
                         result.success(true)
                     }
                     "stopBackgroundKeepalive" -> {
                         RingBackgroundPrefs.setKeepalive(this, false, null, null)
-                        val intent = Intent(this, MyForegroundService::class.java)
-                        stopService(intent)
+                        stopService(Intent(this, MyForegroundService::class.java))
+                        ChargingStatusNotifier.end(this)
                         result.success(true)
                     }
                     "fetchPendingHealthRecords" -> {

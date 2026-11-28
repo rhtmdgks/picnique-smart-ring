@@ -13,7 +13,9 @@ import 'package:picnique_rosary_healthcare_smartring/services/ring_background_im
 import 'package:picnique_rosary_healthcare_smartring/services/ring_background_keepalive.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_background_sync.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_connection_service.dart';
+import 'package:picnique_rosary_healthcare_smartring/services/ring_day_boundary_coordinator.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_live_activity.dart';
+import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_live_metrics.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_health_accumulation.dart';
@@ -91,11 +93,76 @@ class RingConnectionCoordinator with WidgetsBindingObserver {
     _disconnectSub = RingRepository.instance.disconnectEvents.listen((_) {
       _handleDisconnected();
     });
+    // Stage-3 queue recovery: repeated same-session timeouts escalate here.
+    // This coordinator is the ONLY reconnect owner (repository backoff removed).
+    RingRepository.instance.bindReconnectHandler(
+      () => unawaited(_onQueueRecoveryNeeded()),
+    );
     await RingPendingImport.importAll(
       ring: _ring,
       refreshNotifier: _healthRefresh,
     );
+    _bindDayBoundary();
     unawaited(_tryReconnect(trigger: 'startup'));
+  }
+
+  /// Production hooks for the midnight rollover. The day-boundary coordinator
+  /// owns "when"; this wiring owns "what".
+  void _bindDayBoundary() {
+    final boundary = RingDayBoundaryCoordinator.instance;
+    boundary.bindHooks(RingDayBoundaryHooks(
+      isRingReady: () {
+        final ring = _ring;
+        return ring != null &&
+            ring.isConnected &&
+            ring.sdkReady &&
+            RingRepository.instance.isDiscoveryComplete;
+      },
+      flushPendingImports: () => RingPendingImport.importAll(
+        ring: _ring,
+        refreshNotifier: _healthRefresh,
+      ),
+      resyncRingClock: () async {
+        final ok = await RingConnectionService.syncTimeAfterConnect();
+        if (!ok) throw StateError('ring clock resync failed');
+      },
+      catchUpDay: (day) async {
+        await DbManager.I.open();
+        final now = DateTime.now();
+        final offset = DateTime(now.year, now.month, now.day)
+            .difference(DateTime(day.year, day.month, day.day))
+            .inDays;
+        if (offset <= 0) return;
+        await syncAndSaveSportDetails(
+          BleCommandQueue.channel,
+          DbManager.I.appDB,
+          dayOffset: offset,
+        );
+      },
+      pullToday: () async {
+        await DbManager.I.open();
+        await syncAndSaveSportDetails(
+          BleCommandQueue.channel,
+          DbManager.I.appDB,
+          dayOffset: 0,
+        );
+        await RingHealthAccumulation.flushConnectedToApp(
+          ring: _ring,
+          refreshNotifier: _healthRefresh,
+          force: true,
+        );
+      },
+      switchUiDay: (newDayKey) async {
+        await _liveActivity?.refresh();
+        _healthRefresh?.notifyChanged(DataType.Steps);
+        _healthRefresh?.notifyChanged(DataType.HeartRate);
+      },
+      restoreMonitoring: () async {
+        await enableRingAutoMonitoring();
+      },
+      pullSleepSummary: () => RingSleepSyncService.instance.syncSummary(),
+    ));
+    boundary.primeToToday();
   }
 
   Future<void> stop() async {
@@ -144,7 +211,13 @@ class RingConnectionCoordinator with WidgetsBindingObserver {
 
   Future<void> _onAppResumed() async {
     await _tryReconnect(trigger: 'resume');
+    // Local midnight may have rolled while backgrounded — the boundary
+    // coordinator runs catch-up + today init exactly once if so.
+    await RingDayBoundaryCoordinator.instance.checkNow(trigger: 'resume');
     await _flushHealthIfConnected();
+    if (_ring?.isConnected == true) {
+      unawaited(_liveActivity?.refresh());
+    }
     await RingSleepSyncService.instance.syncSummaryIfMorningStale();
   }
 
@@ -171,6 +244,17 @@ class RingConnectionCoordinator with WidgetsBindingObserver {
       refreshNotifier: _healthRefresh,
       force: true,
     ));
+  }
+
+  /// GATT session unusable after soft recovery — drop the link and reconnect.
+  Future<void> _onQueueRecoveryNeeded() async {
+    debugPrint('[BLE][coordinator] queue escalated — disconnect + reconnect');
+    try {
+      await RingRepository.instance.disconnect(manual: false);
+    } catch (e) {
+      debugPrint('[BLE][coordinator] recovery disconnect failed: $e');
+    }
+    _scheduleReconnect(trigger: 'queue-recovery');
   }
 
   void _handleDisconnected() {
@@ -286,30 +370,43 @@ class RingConnectionCoordinator with WidgetsBindingObserver {
     final ring = _ring;
     if (ring == null) return;
 
+    // Order: setTime → sdkReady → await day-boundary → post-connect.
+    // checkNow before setTime deferred BLE catch-up forever when sdkReady=false.
     if (Platform.isIOS) {
       await Future<void>.delayed(const Duration(seconds: 2));
     }
 
-    var sdkReady = await RingConnectionService.syncTimeAfterConnect();
-    if (!sdkReady && Platform.isIOS) {
+    var setTimeOk = await RingConnectionService.syncTimeAfterConnect();
+    if (!setTimeOk && Platform.isIOS) {
       await Future<void>.delayed(const Duration(seconds: 2));
-      sdkReady = await RingConnectionService.syncTimeAfterConnect();
+      setTimeOk = await RingConnectionService.syncTimeAfterConnect();
     }
-    // 이미 ready 였다면 유지 — syncTime 은 큐 대기 포함 15초 타임아웃이라
-    // 자동 측정이 큐를 점유 중이면 거짓 실패한다. 여기서 강등하면
-    // 자동 측정·SleepGate 가 연쇄로 죽는다(도돌이표 원인).
-    if (!sdkReady && ring.sdkReady) {
-      debugPrint('[CONNECT] syncTime timed out but SDK already ready — keep');
+    // GATT up이면 setTime 타임아웃만으로 post-connect 전체를 죽이지 않는다.
+    // (큐 점유로 거짓 실패해도 monitoring/keepalive/flush/sleep 은 진행)
+    final gattUp =
+        ring.isConnected && RingRepository.instance.isDiscoveryComplete;
+    var sdkReady = setTimeOk || gattUp;
+    if (!setTimeOk && gattUp) {
+      debugPrint(
+        '[CONNECT] syncTime timed out but GATT up — keep sdkReady',
+      );
+    }
+    if (ring.sdkReady && !sdkReady) {
       sdkReady = true;
+      debugPrint('[CONNECT] syncTime failed but SDK already ready — keep');
     }
     ring.setSdkReady(sdkReady);
     RingBackgroundImportScheduler.instance.onRingStateChanged();
     RingAutoMeasurementService.instance.onRingStateChanged();
 
-    if (!sdkReady) {
-      debugPrint('[CONNECT] SDK not ready — skip post-connect setup');
+    // GATT dead only — do not skip post-connect on setTime-only failure.
+    if (!ring.isConnected) {
+      debugPrint('[CONNECT] not connected — skip post-connect setup');
       return;
     }
+
+    // Day-boundary BLE catch-up runs after setTime so isRingReady can be true.
+    await RingDayBoundaryCoordinator.instance.checkNow(trigger: 'connect');
 
     final live = _liveActivity;
     if (live != null) {
@@ -347,7 +444,9 @@ class RingConnectionCoordinator with WidgetsBindingObserver {
     }
 
     try {
-      await _fg.invokeMethod('startService');
+      // Ambient always-on FGS removed — BLE sync uses Companion Device /
+      // scheduled import. Charging uses ChargingForegroundService / Live Update.
+      await _fg.invokeMethod('stopService');
     } catch (_) {}
 
     await RingBackgroundKeepalive.start(address: address, name: name);

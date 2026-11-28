@@ -84,6 +84,8 @@ class Ring with ChangeNotifier {
     BatteryNotificationService.onChargingState(
       isCharging: charging,
       battery: _battery,
+      isConnected: _isConnected,
+      ringName: _name,
     );
   }
 
@@ -124,9 +126,15 @@ class Ring with ChangeNotifier {
       BatteryNotificationService.onChargingState(
         isCharging: _isCharging,
         battery: _battery,
+        isConnected: _isConnected,
+        ringName: _name,
       );
     } else if (_isCharging && normalized != null && normalized != prevBattery) {
-      BatteryNotificationService.onChargingProgress(_battery);
+      BatteryNotificationService.onChargingProgress(
+        _battery,
+        isConnected: _isConnected,
+        ringName: _name,
+      );
     }
 
     if (normalized != null && !_isCharging) {

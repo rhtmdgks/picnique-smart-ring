@@ -75,6 +75,35 @@ private final class RingHealthEventStreamHandler: NSObject, FlutterStreamHandler
       }
     }
 
+    // Charging Live Activity — Dart BLE path does not create IosBleBridge,
+    // so register this channel on the Flutter engine directly.
+    let chargingChannel = FlutterMethodChannel(
+      name: "com.example.picnique_ring/charging_live_activity",
+      binaryMessenger: messenger
+    )
+    chargingChannel.setMethodCallHandler { call, result in
+      guard call.method == "syncChargingActivity" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let args = call.arguments as? [String: Any]
+      let isCharging = args?["isCharging"] as? Bool ?? false
+      let battery = args?["battery"] as? Int ?? 0
+      let isConnected = args?["isConnected"] as? Bool ?? true
+      let ringName = args?["ringName"] as? String ?? "스마트링"
+      if #available(iOS 16.2, *) {
+        RingChargingLiveActivityManager.sync(
+          isCharging: isCharging,
+          battery: battery,
+          isConnected: isConnected,
+          ringName: ringName
+        )
+        result(true)
+      } else {
+        result(false)
+      }
+    }
+
     let healthEvents = FlutterEventChannel(
       name: "com.example.picnique_ring/health_events",
       binaryMessenger: messenger

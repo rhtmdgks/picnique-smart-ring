@@ -33,6 +33,38 @@ class LiveActivitySnapshot {
   final int distanceMeters;
 }
 
+/// `syncSportDetail`-shaped rows + completeness flag for safe DB replace.
+class ActivityDetailMapsResult {
+  const ActivityDetailMapsResult({
+    required this.details,
+    required this.complete,
+  });
+
+  final List<Map<String, dynamic>> details;
+  final bool complete;
+}
+
+/// Multi-packet 0x43 result — [complete] distinguishes a finished day sync
+/// from a timeout that only delivered some slots. Partial results must never
+/// replace an existing day in the DB.
+class ActivityHistoryResult {
+  const ActivityHistoryResult({
+    required this.samples,
+    required this.complete,
+    required this.noData,
+    required this.receivedPackets,
+    this.expectedPackets,
+  });
+
+  final List<ActivitySample> samples;
+  final bool complete;
+
+  /// Ring answered with the 0xff "no data" marker (complete, but empty).
+  final bool noData;
+  final int? expectedPackets;
+  final int receivedPackets;
+}
+
 class ActivityCommand {
   ActivityCommand(this._queue);
 
@@ -44,13 +76,14 @@ class ActivityCommand {
   /// - first `0xf0` = header (calorie protocol flag) — keep collecting
   /// - first `0xff` = no data — done
   /// - data slots until `packet[5] == packet[6] - 1` (last index)
-  Future<List<ActivitySample>> fetchHistory({int daysAgo = 0}) async {
+  Future<ActivityHistoryResult> fetchHistory({int daysAgo = 0}) async {
     final packet = PacketCodec.makePacket(
       RingProtocolConstants.cmdSyncActivity,
       [daysAgo, 0x0f, 0x00, 0x5f, 0x01],
     );
-    final packetsFuture = _queue.collectPackets(
+    final collection = await _queue.transactCollect(
       RingProtocolConstants.cmdSyncActivity,
+      packet,
       timeout: const Duration(seconds: 15),
       done: (p, all) {
         final nr = p[1] & 0xff;
@@ -62,11 +95,24 @@ class ActivityCommand {
         // Last data chunk: index == total-1
         return (p[5] & 0xff) == (p[6] & 0xff) - 1;
       },
+      expectedCount: (all) {
+        for (final p in all) {
+          final nr = p[1] & 0xff;
+          if (nr != 0xf0 && nr != 0xff && p.length >= 7) return p[6] & 0xff;
+        }
+        return null;
+      },
     );
-    await _queue.writePacket(packet);
-    final packets = await packetsFuture;
 
-    return parseHistoryPackets(packets);
+    final noData = collection.packets.isNotEmpty &&
+        (collection.packets.first[1] & 0xff) == 0xff;
+    return ActivityHistoryResult(
+      samples: parseHistoryPackets(collection.packets),
+      complete: collection.complete,
+      noData: noData,
+      receivedPackets: collection.receivedPackets,
+      expectedPackets: collection.expectedPackets,
+    );
   }
 
   /// Visible for tests — colmi_r02_client SportDetailParser.
@@ -115,9 +161,12 @@ class ActivityCommand {
   }
 
   /// Native `syncSportDetail` shape for DB upsert.
-  Future<List<Map<String, dynamic>>> fetchDetailMaps({int daysAgo = 0}) async {
-    final samples = await fetchHistory(daysAgo: daysAgo);
-    return samples
+  ///
+  /// Only returns rows when the multi-packet response completed — a partial
+  /// day must not overwrite existing slots downstream.
+  Future<ActivityDetailMapsResult> fetchDetailMaps({int daysAgo = 0}) async {
+    final result = await fetchHistory(daysAgo: daysAgo);
+    final details = result.samples
         .map(
           (s) => <String, dynamic>{
             'year': s.timestamp.year,
@@ -132,6 +181,7 @@ class ActivityCommand {
           },
         )
         .toList();
+    return ActivityDetailMapsResult(details: details, complete: result.complete);
   }
 
   /// colmi_r06_fbp parseNotifStepsCaloriesDistanceData — 0x73/0x12 push

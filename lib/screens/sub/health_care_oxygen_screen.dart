@@ -276,7 +276,7 @@ class _OxygenChartLegend extends StatelessWidget {
         children: [
           item(AppColors.StressRed, '80% 미만 · 주의'),
           item(AppColors.StressOrange, '80–89%'),
-          item(const Color(0xFF5AC8FA), '90% 이상'),
+          item(AppColors.lightPurple, '90% 이상'),
         ],
       ),
     );
