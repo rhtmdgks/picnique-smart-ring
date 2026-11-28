@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -12,74 +14,216 @@ import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/metric_i
 import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
 
 void main() {
+  late AppDatabase db;
+  final anchor = DateTime(2026, 3, 18);
+  const earlier = [-1, -3, -6, -9, -12];
+  setUp(() => db = AppDatabase.forTesting(NativeDatabase.memory()));
+  tearDown(() => db.close());
+  Future<void> record(
+    DataType metric,
+    int offset,
+    int hour,
+    int value, {
+    int minute = 15,
+    String source = 'firmwareAuto',
+  }) async {
+    final at = DateTime(
+      anchor.year,
+      anchor.month,
+      anchor.day + offset,
+      hour,
+      minute,
+    );
+    switch (metric) {
+      case DataType.HeartRate:
+        await db.insertHeartDetail(
+          HeartDetailsCompanion.insert(
+            date: at,
+            bpm: value,
+            source: Value(source),
+          ),
+        );
+      case DataType.Oxygen:
+        await db.insertSpO2(
+          BloodOxygenDetailsCompanion.insert(
+            date: at,
+            spo2: value,
+            source: Value(source),
+          ),
+        );
+      case DataType.Stress:
+        await db.insertStress(
+          StressDetailsCompanion.insert(
+            date: at,
+            stress: value,
+            source: Value(source),
+          ),
+        );
+      default:
+        fail(metric.name);
+    }
+  }
+
+  Future<void> slot(
+    DataType metric,
+    int day,
+    int hour,
+    int value, {
+    String source = 'firmwareAuto',
+  }) async {
+    await record(metric, day, hour, value, source: source);
+    await record(metric, day, hour + 1, value, source: source);
+  }
+
+  Future<VitalHistory> load(
+    DataType metric, [
+    ToggleRange range = ToggleRange.day,
+  ]) => VitalHistory.load(db, metric, VitalWindow(range, anchor));
+
+  test(
+    'coverage requires five earlier dates with the same stored source and clock slot; excludes future, out-of-window, and clustered readings',
+    () async {
+      const m = DataType.HeartRate;
+      for (final d in earlier.take(4)) {
+        await slot(m, d, 8, 65);
+      }
+      await slot(m, -29, 8, 65);
+      await slot(m, 1, 8, 65);
+      await slot(m, -5, 6, 65);
+      await slot(m, -5, 8, 65, source: 'appManual');
+      for (var i = 0; i < 30; i++) {
+        await record(m, -5, 8, 65, minute: 59);
+        await record(m, -5, 9, 65, minute: 0);
+      }
+      await slot(m, 0, 8, 80);
+      expect((await load(m)).finding, isNull);
+      await slot(m, -12, 8, 65);
+      final f = (await load(m)).finding! as BaselineFinding;
+      expect(
+        (f.days, f.hour, f.observations, f.currentCount, f.difference),
+        (5, 8, 10, 2, 15),
+      );
+      expect(f.from, DateTime(2026, 3, 6));
+      expect(f.to, DateTime(2026, 3, 17));
+    },
+  );
+
+  test(
+    'bursts and repeated packets do not outweigh another hour or day',
+    () async {
+      const m = DataType.HeartRate;
+      for (final d in earlier) {
+        await slot(m, d, 8, 64);
+      }
+      await record(m, 0, 8, 80);
+      await record(m, 0, 9, 70);
+      for (var i = 0; i < 50; i++) {
+        await record(m, 0, 8, 80);
+      }
+      for (var i = 16; i < 26; i++) {
+        await record(m, 0, 8, 80, minute: i);
+      }
+      final h = await load(m), f = h.finding! as BaselineFinding;
+      expect(h.count, 62);
+      expect(
+        (f.currentCount, f.currentMean, f.baseline, f.difference),
+        (12, 75, 64, 11),
+      );
+    },
+  );
+
+  test(
+    'personal variation and contradictory paired days suppress apparent changes',
+    () async {
+      const m = DataType.HeartRate;
+      for (final (i, d) in earlier.indexed) {
+        await slot(m, d, 8, [45, 48, 60, 72, 77][i]);
+        await slot(m, d, 18, [65, 68, 80, 50, 55][i]);
+      }
+      await slot(m, 0, 8, 71);
+      expect((await load(m)).finding, isNull);
+      expect((await load(m, ToggleRange.month)).finding, isNull);
+    },
+  );
+
+  test(
+    'recurrences use pairs from the same date and source, not unrelated day totals',
+    () async {
+      const m = DataType.Stress;
+      for (final d in earlier) {
+        await slot(m, d, 8, 37);
+        await slot(m, d, 18, 55, source: 'appManual');
+        await slot(m, d - 14, 18, 55);
+      }
+      expect((await load(m, ToggleRange.month)).finding, isNull);
+      for (final d in earlier) {
+        await slot(m, d, 18, d == -12 ? 36 : 55);
+      }
+      final f = (await load(m, ToggleRange.month)).finding! as RepeatedFinding;
+      expect(
+        (f.days, f.matching, f.observations, f.difference),
+        (5, 4, 20, 18),
+      );
+    },
+  );
+
+  test(
+    'an unavailable comparison leaves selected chart readings and aggregates intact',
+    () async {
+      const m = DataType.HeartRate;
+      await slot(m, 0, 8, 72);
+      await db.customStatement(
+        'ALTER TABLE heart_details RENAME COLUMN source TO legacy_source',
+      );
+      for (final range in [ToggleRange.day, ToggleRange.week]) {
+        final h = await load(m, range);
+        expect(
+          (h.finding, h.count, h.low, h.high, h.average),
+          (null, 2, 72, 72, 72),
+        );
+      }
+    },
+  );
+
   for (final metric in [DataType.HeartRate, DataType.Oxygen, DataType.Stress]) {
     testWidgets(
-      '${metric.name} distinguishes absent, sparse, small and comparable observations in all five locales',
+      '${metric.name}: five locales at 320px and 200% present evidence only for a qualifying change',
       (t) async {
-        final db = AppDatabase.forTesting(NativeDatabase.memory());
-        final day = DateTime(2026, 3, 18);
-        final w = VitalWindow(ToggleRange.day, day);
-        final first = metric == DataType.Oxygen ? 94 : 60;
-        Future<void> record(int hour, int value) async {
-          final at = day.add(Duration(hours: hour));
-          switch (metric) {
-            case DataType.HeartRate:
-              await db.insertHeartDetail(
-                HeartDetailsCompanion.insert(date: at, bpm: value),
-              );
-            case DataType.Oxygen:
-              await db.insertSpO2(
-                BloodOxygenDetailsCompanion.insert(date: at, spo2: value),
-              );
-            case DataType.Stress:
-              await db.insertStress(
-                StressDetailsCompanion.insert(date: at, stress: value),
-              );
-            default:
-              fail(metric.name);
+        final baseline = metric == DataType.Oxygen ? 98 : 60;
+        final change = metric == DataType.Oxygen ? -4 : 14;
+        final histories = (await t.runAsync(() async {
+          final empty = await load(metric);
+          for (final d in earlier) {
+            await slot(metric, d, 8, baseline);
+            await slot(metric, d, 18, baseline + change);
           }
-        }
-
-        final cases = (await t.runAsync(() async {
-          try {
-            Future<VitalHistory> read() => VitalHistory.load(db, metric, w);
-            final empty = await read();
-            await record(8, first);
-            final single = await read();
-            await record(14, first + 2);
-            final sparse = await read();
-            for (final hour in [9, 10, 15, 16]) {
-              await record(hour, first);
-            }
-            final small = await read();
-            for (final hour in [17, 18, 19]) {
-              await record(hour, metric == DataType.Oxygen ? 100 : first + 12);
-            }
-            return [
-              empty,
-              single,
-              sparse,
-              small,
-              await read(),
-              await VitalHistory.load(
-                db,
-                metric,
-                VitalWindow(ToggleRange.week, day),
-              ),
-            ];
-          } finally {
-            await db.close();
-          }
+          await slot(
+            metric,
+            0,
+            8,
+            baseline + (metric == DataType.Oxygen ? -1 : 1),
+          );
+          final trivial = await load(metric);
+          await slot(metric, 0, 18, baseline);
+          return [
+            empty,
+            trivial,
+            await load(metric),
+            await load(metric, ToggleRange.month),
+          ];
         }))!;
-        expect(cases.map((h) => h.count), [0, 1, 2, 6, 9, 9]);
-        expect(cases[2].evidence!.comparable, isFalse);
-        expect(cases[3].evidence!.comparable, isTrue);
+        expect(histories.map((h) => h.finding?.runtimeType), [
+          null,
+          null,
+          BaselineFinding,
+          RepeatedFinding,
+        ]);
         t.view.devicePixelRatio = 1;
         t.view.physicalSize = const Size(320, 780);
         addTearDown(t.view.resetPhysicalSize);
         addTearDown(t.view.resetDevicePixelRatio);
         for (final locale in PicniqueLanguage.supportedLocales) {
-          for (var i = 0; i < cases.length; i++) {
+          for (final (i, h) in histories.indexed) {
             await t.pumpWidget(
               sh.ShadcnApp(
                 locale: locale,
@@ -96,72 +240,54 @@ void main() {
                       context,
                     ).copyWith(textScaler: TextScaler.linear(2)),
                     child: SingleChildScrollView(
-                      child: MetricInsight(history: cases[i], metric: metric),
+                      child: MetricInsight(history: h, metric: metric),
                     ),
                   ),
                 ),
               ),
             );
             await t.pumpAndSettle();
-            final card = find.byType(MetricInsight);
             final words = t
                 .widgetList<Text>(
-                  find.descendant(of: card, matching: find.byType(Text)),
-                )
-                .map((v) => v.data ?? '')
-                .join('\n');
-            final tr = PicniqueStrings(locale).translate;
-            final lead = t
-                .widget<Text>(
-                  find.byWidgetPredicate(
-                    (v) =>
-                        v is Text && v.key.toString().contains('insight-lead'),
+                  find.descendant(
+                    of: find.byType(MetricInsight),
+                    matching: find.byType(Text),
                   ),
                 )
-                .data!;
+                .map((v) => v.data ?? '')
+                .join(' ');
+            if (i < 2) {
+              expect(words, isEmpty);
+              continue;
+            }
             if (locale.languageCode != 'ko') {
               expect(words, isNot(matches(RegExp('[가-힣]'))));
             }
-            expect(words, contains(tr('개인 기록을 위한 정보이며 진단용이 아닙니다.')));
+            expect(words, isNot(contains('{')));
+            expect(words, isNot(contains('diagnos')));
+            final tr = PicniqueStrings(locale).translate;
+            final unit = metric == DataType.Oxygen
+                ? tr('%p')
+                : metric == DataType.Stress
+                ? tr('점')
+                : 'bpm';
+            expect(words, contains(unit));
             if (metric == DataType.Stress) {
-              expect(words, contains(tr('링이 추정한 점수예요. 측정할 때 하던 일을 메모해 보세요.')));
+              expect(words, contains(tr('링 추정 스트레스 점수')));
             }
-            switch (i) {
-              case 0:
-                expect(
-                  lead,
-                  tr(switch (metric) {
-                    DataType.HeartRate => '이 기간에 기록된 심박수가 없어요.',
-                    DataType.Oxygen => '이 기간에 기록된 산소포화도가 없어요.',
-                    _ => '이 기간에 기록된 스트레스 점수가 없어요.',
-                  }),
-                );
-              case 1:
-                expect(lead, contains('$first'));
-              case 2:
-              case 5:
-                expect(lead.replaceAll('\u2060', ''), contains('$first–'));
-                expect(
-                  words,
-                  contains(tr('측정 {n}회').replaceAll('{n}', i == 2 ? '2' : '9')),
-                );
-              case 3:
-                expect(lead, tr('오전과 오후 평균이 비슷했어요.'));
-                expect(words, contains(tr('측정 {n}회').replaceAll('{n}', '3')));
-              case 4:
-                expect(
-                  lead,
-                  contains(
-                    metric == DataType.Oxygen
-                        ? tr('%p')
-                        : metric == DataType.Stress
-                        ? tr('점')
-                        : 'bpm',
-                  ),
-                );
-                expect(words, contains(tr('측정 {n}회').replaceAll('{n}', '6')));
+            if (locale.languageCode == 'ko') {
+              expect(words, isNot(contains('링 자동 측정')));
+              expect(words, isNot(contains('진단용')));
             }
-            expect(t.takeException(), isNull, reason: '$metric $locale $i');
+            expect(
+              words,
+              contains(
+                DateFormat.Hm(
+                  locale.toLanguageTag(),
+                ).format(DateTime(2000, 1, 1, i == 2 ? 18 : 8)),
+              ),
+            );
+            expect(t.takeException(), isNull, reason: '$locale $metric');
           }
         }
       },

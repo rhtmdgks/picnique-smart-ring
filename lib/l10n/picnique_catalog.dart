@@ -29,31 +29,24 @@ const _messages = r'''
 최근 측정|Latest reading|Última medición|Última medição|Ultima misurazione
 심박 인사이트|Heart insight|Perspectiva cardíaca|Análise cardíaca|Lettura del battito
 혈중산소 인사이트|Blood oxygen insight|Tus registros de oxígeno|Seus registros de oxigênio|I tuoi dati sull’ossigeno
-스트레스 점수 인사이트|Stress score insight|Tu puntuación de estrés|Sua pontuação de estresse|Il tuo punteggio di stress
 점|points|puntos|pontos|punti
-1점|1 point|1 punto|1 ponto|1 punto
-1%p|1 percentage point|1 punto porcentual|1 ponto percentual|1 punto percentuale
 %p|percentage points|puntos porcentuales|pontos percentuais|punti percentuali
 링 추정 점수|Ring-estimated score|Puntuación estimada por el anillo|Pontuação estimada pelo anel|Punteggio stimato dall’anello
-이 기간에 기록된 산소포화도가 없어요.|No blood oxygen readings were recorded in this period.|No hay mediciones de saturación de oxígeno en este periodo.|Não há medições de saturação de oxigênio neste período.|Non ci sono misurazioni della saturazione di ossigeno in questo periodo.
-이 기간에 기록된 스트레스 점수가 없어요.|The ring recorded no stress scores in this period.|El anillo no registró puntuaciones de estrés en este periodo.|O anel não registrou pontuações de estresse neste período.|L’anello non ha registrato punteggi di stress in questo periodo.
-한 번 기록한 값은 {value}입니다.|The only reading was {value}.|La única medición fue de {value}.|A única medição foi de {value}.|L’unica misurazione è stata di {value}.
-오전과 오후 평균이 비슷했어요.|Your averages before and after noon were similar.|Las medias antes y después del mediodía fueron parecidas.|As médias antes e depois do meio-dia foram parecidas.|Le medie prima e dopo mezzogiorno erano simili.
-오전 평균|Average before noon|Media antes del mediodía|Média antes do meio-dia|Media prima di mezzogiorno
-오후 평균|Average after noon|Media desde el mediodía|Média a partir do meio-dia|Media da mezzogiorno
-오후 평균이 오전보다 {difference} 높았어요.|The average after noon was {difference} higher than before noon.|La media desde el mediodía fue {difference} mayor que la de la mañana.|A média a partir do meio-dia foi {difference} maior que a da manhã.|Da mezzogiorno in poi la media è stata più alta di {difference} rispetto al mattino.
-오후 평균이 오전보다 {difference} 낮았어요.|The average after noon was {difference} lower than before noon.|La media desde el mediodía fue {difference} menor que la de la mañana.|A média a partir do meio-dia foi {difference} menor que a da manhã.|Da mezzogiorno in poi la media è stata più bassa di {difference} rispetto al mattino.
-기록된 값은 모두 {value}입니다.|Every reading was {value}.|Todas las mediciones fueron de {value}.|Todas as medições foram de {value}.|Tutte le misurazioni sono state di {value}.
-측정 범위는 {value}입니다.|Your recorded range was {value}.|Tus mediciones estuvieron en el intervalo de {value}.|Suas medições ficaram na faixa de {value}.|Le tue misurazioni rientrano nell’intervallo {value}.
-기록한 날: {n}일|Days with readings: {n}|Días con mediciones: {n}|Dias com medições: {n}|Giorni con misurazioni: {n}
-다음에는 같은 시간대의 심박을 비교해 보세요.|Next time, compare heart rate readings taken at similar times of day.|La próxima vez, compara mediciones de frecuencia cardíaca tomadas a horas parecidas.|Da próxima vez, compare medições de frequência cardíaca feitas em horários parecidos.|La prossima volta, confronta le misurazioni del battito effettuate a orari simili.
-비슷한 시간과 조건에서 잰 기록을 비교해 보세요.|Compare readings taken at similar times and under similar conditions.|Compara mediciones tomadas a horas parecidas y en condiciones similares.|Compare medições feitas em horários e condições semelhantes.|Confronta misurazioni effettuate a orari simili e nelle stesse condizioni.
-링이 추정한 점수예요. 측정할 때 하던 일을 메모해 보세요.|The ring estimates this score. Try noting what you were doing when it was recorded.|El anillo estima esta puntuación. Puedes anotar qué hacías cuando se registró.|O anel estima essa pontuação. Experimente anotar o que você fazia no momento da medição.|L’anello stima questo punteggio. Puoi annotare cosa stavi facendo al momento della misurazione.
-개인 기록을 위한 정보이며 진단용이 아닙니다.|These personal records are for reflection and have no diagnostic purpose.|Estos datos sirven para revisar tus registros y no tienen fines diagnósticos.|Estes dados servem para acompanhar seus registros e não têm finalidade diagnóstica.|Questi dati servono a rileggere le tue misurazioni e non hanno scopo diagnostico.
+링 추정 스트레스 점수|Ring-estimated stress score|Puntuación de estrés estimada por el anillo|Pontuação de estresse estimada pelo anel|Punteggio di stress stimato dall’anello
+{slot} 평균이 내 이전 기록보다 {diff} 높았어요.|Your {slot} average was {diff} above your baseline for those hours.|Tu media de {slot} fue {diff} mayor que tu valor de referencia para esas horas.|Sua média das {slot} ficou {diff} acima da sua referência para esse horário.|La tua media nella fascia {slot} ha superato di {diff} il tuo riferimento per quelle ore.
+{slot} 평균이 내 이전 기록보다 {diff} 낮았어요.|Your {slot} average was {diff} below your baseline for those hours.|Tu media de {slot} fue {diff} menor que tu valor de referencia para esas horas.|Sua média das {slot} ficou {diff} abaixo da sua referência para esse horário.|La tua media nella fascia {slot} è stata inferiore di {diff} al tuo riferimento per quelle ore.
+선택일 평균 {value} · 측정 {n}회|Selected day: {value} average · {n} readings|Día seleccionado: media de {value} · {n} mediciones|Dia selecionado: média de {value} · {n} medições|Giorno selezionato: media di {value} · {n} misurazioni
+같은 시간대 {days}일의 중앙값 {value} · 측정 {n}회|Median of {days} earlier daily averages: {value} · {n} readings|Mediana de las medias de {days} días anteriores: {value} · {n} mediciones|Mediana das médias de {days} dias anteriores: {value} · {n} medições|Mediana delle medie di {days} giorni precedenti: {value} · {n} misurazioni
+기록한 {days}일 모두 {late} 평균이 더 높았어요.|The {late} average was higher on all {days} paired days.|La media de {late} fue mayor en los {days} días comparados.|A média das {late} foi maior em todos os {days} dias comparados.|La media nella fascia {late} è stata più alta in tutti i {days} giorni confrontati.
+기록한 {days}일 모두 {late} 평균이 더 낮았어요.|The {late} average was lower on all {days} paired days.|La media de {late} fue menor en los {days} días comparados.|A média das {late} foi menor em todos os {days} dias comparados.|La media nella fascia {late} è stata più bassa in tutti i {days} giorni confrontati.
+{days}일 중 {n}일, {late} 평균이 더 높았어요.|The {late} average was higher on {n} of {days} paired days.|En {n} de {days} días comparados, la media de {late} fue mayor.|Em {n} dos {days} dias comparados, a média das {late} foi maior.|In {n} giorni su {days}, la media nella fascia {late} è stata più alta.
+{days}일 중 {n}일, {late} 평균이 더 낮았어요.|The {late} average was lower on {n} of {days} paired days.|En {n} de {days} días comparados, la media de {late} fue menor.|Em {n} dos {days} dias comparados, a média das {late} foi menor.|In {n} giorni su {days}, la media nella fascia {late} è stata più bassa.
+날짜별 차이의 중앙값 {diff} · 측정 {n}회|Median gap on paired days: {diff} · {n} readings|Mediana de las diferencias diarias: {diff} · {n} mediciones|Mediana das diferenças diárias: {diff} · {n} medições|Mediana delle differenze giornaliere: {diff} · {n} misurazioni
+비교 기록 {dates}|Compared readings: {dates}|Registros comparados: {dates}|Registros comparados: {dates}|Misurazioni confrontate: {dates}
+앱 자동 측정|Automatic app readings|Mediciones automáticas de la app|Medições automáticas do app|Misurazioni automatiche dell’app
+직접 측정|Manual readings|Mediciones manuales|Medições manuais|Misurazioni manuali
 오전|AM|Mañana|Manhã|Mattina
 오후|PM|Tarde|Tarde|Pomeriggio
-이 기간에 기록된 심박수가 없어요.|There are no heart rate readings for this period.|No hay registros de frecuencia cardíaca en este periodo.|Não há registros de frequência cardíaca neste período.|Non ci sono misurazioni del battito per questo periodo.
-기록이 쌓이면 측정 시간대별 차이를 볼 수 있어요.|As readings accumulate, you can compare different parts of the period.|Con más registros podrás comparar distintos momentos del periodo.|Com mais registros, você poderá comparar diferentes momentos do período.|Con più misurazioni potrai confrontare momenti diversi del periodo.
 측정 {n}회|Readings: {n}|Mediciones: {n}|Medições: {n}|Misurazioni: {n}
 이 기간의 측정 {n}회로 계산했어요.|Calculated from {n} readings in this period.|Se calculó con {n} mediciones de este periodo.|Calculada com {n} medições deste período.|Calcolata su {n} misurazioni del periodo.
 처음 관측된 시각|First observed|Primer registro|Primeiro registro|Prima rilevazione

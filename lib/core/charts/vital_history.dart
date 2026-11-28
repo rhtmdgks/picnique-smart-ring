@@ -4,6 +4,8 @@ import '../../db/app_db.dart';
 import '../enum/data_type.dart';
 import '../enum/toggle_range.dart';
 
+part 'personal_finding.dart';
+
 DateTime _day(DateTime d, [int offset = 0]) =>
     DateTime(d.year, d.month, d.day + offset);
 int _days(DateTime a, DateTime b) => DateTime.utc(
@@ -43,50 +45,9 @@ class VitalMark {
   double center(VitalWindow w) => (w.position(start) + w.position(end)) / 2;
 }
 
-/// Counts independent observation times (days in aggregate views) separately
-/// from readings so a single repeated timestamp cannot support a comparison.
-class ObservationEvidence {
-  ObservationEvidence(VitalWindow window)
-    : split = window.range == ToggleRange.day
-          ? DateTime(
-              window.start.year,
-              window.start.month,
-              window.start.day,
-              12,
-            )
-          : window.dateAt(window.days ~/ 2),
-      minimumTimes = window.range == ToggleRange.day ? 3 : 2;
-  final DateTime split;
-  final int minimumTimes;
-  final _first = _ObservationGroup(), _second = _ObservationGroup();
-  int get firstCount => _first.count;
-  int get secondCount => _second.count;
-  double get firstMean => _first.sum / _first.count;
-  double get secondMean => _second.sum / _second.count;
-  bool get comparable =>
-      _first.times >= minimumTimes && _second.times >= minimumTimes;
-  int get timeCount => _first.times + _second.times;
-  DateTime? get start => _first.first ?? _second.first;
-  DateTime? get end => _second.last ?? _first.last;
-
-  void _record(DateTime at, int sum, int count) {
-    final group = at.isBefore(split) ? _first : _second;
-    group.first ??= at;
-    if (group.last != at) group.times++;
-    group.last = at;
-    group.count += count;
-    group.sum += sum;
-  }
-}
-
-class _ObservationGroup {
-  DateTime? first, last;
-  int times = 0, count = 0, sum = 0;
-}
-
 class VitalHistory {
-  VitalHistory(this.window, this.marks, {required this.total, this.evidence});
-  final ObservationEvidence? evidence;
+  VitalHistory(this.window, this.marks, {required this.total, this.finding});
+  final PersonalFinding? finding;
   final int total;
   int? get average => marks.isEmpty ? null : (total / count).round();
   final VitalWindow window;
@@ -101,7 +62,7 @@ class VitalHistory {
     AppDatabase db,
     DataType metric,
     VitalWindow window,
-  ) async {
+  ) => db.transaction(() async {
     final (table, value) = switch (metric) {
       DataType.HeartRate => ('heart_details', 'bpm'),
       DataType.Stress => ('stress_details', 'stress'),
@@ -114,7 +75,23 @@ class VitalHistory {
       Variable.withDateTime(window.start),
       Variable.withDateTime(window.end),
     ];
-    final evidence = ObservationEvidence(window);
+    Future<PersonalFinding?> finding() async {
+      // An unavailable optional comparison cannot invalidate the chart query.
+      try {
+        return await _loadPersonalFinding(
+          db,
+          metric,
+          window.start,
+          window.end,
+          singleDay: window.range == ToggleRange.day,
+          where: where,
+          column: value,
+        );
+      } on Exception {
+        return null;
+      }
+    }
+
     if (window.range == ToggleRange.day) {
       final rows = await db
           .customSelect(
@@ -129,9 +106,13 @@ class VitalHistory {
         final reading = row.read<int>('value');
         marks.add(VitalMark(time, time, reading, reading, 1));
         total += reading;
-        evidence._record(time, reading, 1);
       }
-      return VitalHistory(window, marks, total: total, evidence: evidence);
+      return VitalHistory(
+        window,
+        marks,
+        total: total,
+        finding: marks.isEmpty ? null : await finding(),
+      );
     }
     final rows = await db
         .customSelect(
@@ -145,7 +126,6 @@ class VitalHistory {
       final groupSum = row.read<int>('total');
       final day = DateTime.parse(row.read<String>('day'));
       total += groupSum;
-      evidence._record(day, groupSum, row.read<int>('n'));
       var start = day, end = _day(day, 1);
       if (window.range == ToggleRange.halfYear) {
         final monday = _day(day, 1 - day.weekday);
@@ -172,6 +152,11 @@ class VitalHistory {
       }
       marks.add(mark);
     }
-    return VitalHistory(window, marks, total: total, evidence: evidence);
-  }
+    return VitalHistory(
+      window,
+      marks,
+      total: total,
+      finding: marks.isEmpty ? null : await finding(),
+    );
+  });
 }

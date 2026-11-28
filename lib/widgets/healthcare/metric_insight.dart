@@ -16,93 +16,106 @@ class MetricInsight extends StatelessWidget {
   Widget build(BuildContext context) {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final tr = PicniqueStrings.of(context).translate;
-    final fmt = DateFormat.MMMd(locale), clock = DateFormat.jm(locale);
-    final digits = NumberFormat.decimalPattern(locale);
-    final mean = NumberFormat('0.#', locale);
+    final fmt = DateFormat.MMMd(locale);
+    final clock = DateFormat.Hm(locale);
+    final number = NumberFormat('0.#', locale);
     final w = history.window, day = w.range == ToggleRange.day;
-    final e = history.evidence!;
-    final (id, title, icon, unit, empty, cue) = switch (metric) {
+    final finding = history.finding;
+    if (finding == null) return const SizedBox.shrink();
+    final (id, title, icon, unit) = switch (metric) {
       DataType.HeartRate => (
         'heart',
         '심박 인사이트',
         sh.LucideIcons.heartPulse,
         'bpm',
-        '이 기간에 기록된 심박수가 없어요.',
-        '다음에는 같은 시간대의 심박을 비교해 보세요.',
       ),
-      DataType.Oxygen => (
-        'oxygen',
-        '혈중산소 인사이트',
-        sh.LucideIcons.droplets,
-        '%',
-        '이 기간에 기록된 산소포화도가 없어요.',
-        '비슷한 시간과 조건에서 잰 기록을 비교해 보세요.',
-      ),
+      DataType.Oxygen => ('oxygen', '혈중산소 인사이트', sh.LucideIcons.droplets, '%'),
       DataType.Stress => (
         'stress',
-        '스트레스 점수 인사이트',
+        '링 추정 스트레스 점수',
         sh.LucideIcons.activity,
         tr('점'),
-        '이 기간에 기록된 스트레스 점수가 없어요.',
-        '링이 추정한 점수예요. 측정할 때 하던 일을 메모해 보세요.',
       ),
-      _ => throw ArgumentError.value(metric, 'metric'),
+      _ => throw ArgumentError.value(metric),
     };
-    String count(int n) => tr('측정 {n}회').replaceAll('{n}', digits.format(n));
-    String value(num n) => metric == DataType.Stress && n == 1
-        ? tr('1점')
-        : '${mean.format(n)}${locale == 'ko' && metric != DataType.HeartRate ? '' : '\u00a0'}$unit';
-    final support = <String>[];
-    String lead;
-    if (history.count == 0) {
-      lead = tr(empty);
-      support.add(tr('기록이 쌓이면 측정 시간대별 차이를 볼 수 있어요.'));
-    } else if (history.count == 1) {
-      lead = tr(
-        '한 번 기록한 값은 {value}입니다.',
-      ).replaceAll('{value}', value(history.low));
-      support.add(day ? clock.format(e.start!) : fmt.format(e.start!));
-    } else if (day && e.comparable) {
-      final delta = e.secondMean - e.firstMean;
-      // Describe the two means as similar for small displayed differences. This is an editorial
-      // choice about emphasis, never a threshold for interpreting a reading.
-      if (delta.abs() < (metric == DataType.Oxygen ? 1 : 3)) {
-        lead = tr('오전과 오후 평균이 비슷했어요.');
-      } else {
-        final magnitude = mean.format(delta.abs());
-        final difference = metric != DataType.Oxygen
-            ? value(delta.abs())
-            : magnitude == digits.format(1)
-            ? tr('1%p')
-            : '$magnitude\u00a0${tr('%p')}';
-        lead = tr(
-          delta > 0
-              ? '오후 평균이 오전보다 {difference} 높았어요.'
-              : '오후 평균이 오전보다 {difference} 낮았어요.',
-        ).replaceAll('{difference}', difference);
+    String fill(String template, Map<String, String> args) {
+      var result = tr(template);
+      for (final entry in args.entries) {
+        result = result.replaceAll('{${entry.key}}', entry.value);
       }
-      String group(String label, double average, int n) =>
-          '${tr(label)}  ${value(average)} · ${count(n)}';
-      support.addAll([
-        group('오전 평균', e.firstMean, e.firstCount),
-        group('오후 평균', e.secondMean, e.secondCount),
-      ]);
-    } else {
-      final span = history.low == history.high
-          ? value(history.low)
-          : '${digits.format(history.low)}\u2060–\u2060${value(history.high)}';
-      lead = tr(
-        history.low == history.high
-            ? '기록된 값은 모두 {value}입니다.'
-            : '측정 범위는 {value}입니다.',
-      ).replaceAll('{value}', span);
-      final coverage = day
-          ? (e.timeCount == 1
-                ? clock.format(e.start!)
-                : '${clock.format(e.start!)} – ${clock.format(e.end!)}')
-          : tr('기록한 날: {n}일').replaceAll('{n}', digits.format(e.timeCount));
-      support.add('$coverage · ${count(history.count)}');
+      return result;
     }
+
+    String slot(int h) {
+      final start = DateTime(2000, 1, 1, h);
+      return '${clock.format(start)}–${clock.format(start.add(const Duration(hours: 2)))}';
+    }
+
+    String value(double n, String unit) =>
+        '${number.format(n)}${locale == 'ko' && unit != 'bpm' ? '' : '\u00a0'}$unit';
+    final delta = value(
+      finding.difference.abs(),
+      metric == DataType.Oxygen ? tr('%p') : unit,
+    );
+    // Migrated records can inherit firmwareAuto without a verified method.
+    final method = switch (finding.source) {
+      'appManual' => tr('직접 측정'),
+      'appTimerFallback' => tr('앱 자동 측정'),
+      _ => null,
+    };
+    final support = <String>[];
+    final String lead;
+    switch (finding) {
+      case BaselineFinding f:
+        lead = fill(
+          f.difference > 0
+              ? '{slot} 평균이 내 이전 기록보다 {diff} 높았어요.'
+              : '{slot} 평균이 내 이전 기록보다 {diff} 낮았어요.',
+          {'slot': slot(f.hour), 'diff': delta},
+        );
+        support.add(
+          fill('선택일 평균 {value} · 측정 {n}회', {
+            'value': value(f.currentMean, unit),
+            'n': number.format(f.currentCount),
+          }),
+        );
+        support.add(
+          fill('같은 시간대 {days}일의 중앙값 {value} · 측정 {n}회', {
+            'days': number.format(f.days),
+            'value': value(f.baseline, unit),
+            'n': number.format(f.observations),
+          }),
+        );
+      case RepeatedFinding f:
+        lead = fill(
+          switch ((f.matching == f.days, f.difference > 0)) {
+            (true, true) => '기록한 {days}일 모두 {late} 평균이 더 높았어요.',
+            (true, false) => '기록한 {days}일 모두 {late} 평균이 더 낮았어요.',
+            (false, true) => '{days}일 중 {n}일, {late} 평균이 더 높았어요.',
+            (false, false) => '{days}일 중 {n}일, {late} 평균이 더 낮았어요.',
+          },
+          {
+            'days': number.format(f.days),
+            'n': number.format(f.matching),
+            'late': slot(f.lastHour),
+          },
+        );
+        support.add('${slot(f.firstHour)} → ${slot(f.lastHour)}');
+        support.add(
+          fill('날짜별 차이의 중앙값 {diff} · 측정 {n}회', {
+            'diff': delta,
+            'n': number.format(f.observations),
+          }),
+        );
+    }
+    final refFmt =
+        finding.from.year == w.lastDay.year && finding.to.year == w.lastDay.year
+        ? fmt
+        : DateFormat.yMMMd(locale);
+    final dates = fill('비교 기록 {dates}', {
+      'dates': '${refFmt.format(finding.from)} – ${refFmt.format(finding.to)}',
+    });
+    support.add(method == null ? dates : '$dates · $method');
     final large = MediaQuery.textScalerOf(context).scale(16) >= 24;
     final first = (large ? DateFormat.yMd(locale) : DateFormat.yMMMd(locale))
         .format(w.start);
@@ -160,15 +173,6 @@ class MetricInsight extends StatelessWidget {
                   style: detailStyle.copyWith(color: mutedPlum),
                 ),
               ),
-            if (history.count > 0 || metric == DataType.Stress) ...[
-              const SizedBox(height: 10),
-              Text(tr(cue), style: detailStyle.copyWith(color: plumInk)),
-            ],
-            const SizedBox(height: 10),
-            LocalText(
-              '개인 기록을 위한 정보이며 진단용이 아닙니다.',
-              style: detailStyle.copyWith(color: mutedPlum, fontSize: 14),
-            ),
           ],
         ),
       ),

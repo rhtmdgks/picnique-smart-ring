@@ -641,6 +641,119 @@ void main() {
         (await db.select(db.heartDetails).get()).map((sample) => sample.bpm),
         containsAll([68, 71, 81]),
       );
+      // Historical fixtures keep the comparison independent of the test clock,
+      // including when this test starts just after local midnight.
+      final target = DateTime(now.year, now.month, now.day - 1);
+      for (final daysBack in [1, 4, 5, 6, 9, 11, 14, 18]) {
+        final selected = daysBack == 1;
+        for (final hour in [10, 11, 16, 17]) {
+          final at = DateTime(
+            now.year,
+            now.month,
+            now.day - daysBack,
+            hour,
+            20,
+          );
+          if (hour < 12) {
+            await db.insertHeartDetail(
+              HeartDetailsCompanion.insert(date: at, bpm: selected ? 82 : 70),
+            );
+            await db.insertSpO2(
+              BloodOxygenDetailsCompanion.insert(
+                date: at,
+                spo2: selected ? 94 : 98,
+              ),
+            );
+          }
+          await db.insertStress(
+            StressDetailsCompanion.insert(
+              date: at,
+              stress: (selected ? 52 : 38) + (hour >= 16 ? 15 : 0),
+            ),
+          );
+        }
+      }
+      final range = find.byType(RangeToggle);
+      Future<void> chooseDay(DateTime from, DateTime to) async {
+        await reveal(range);
+        await tap(find.bySemanticsLabel(RegExp('날짜 선택')).first);
+        if (from.day == now.day &&
+            from.month == now.month &&
+            t.view.physicalSize.width == 390) {
+          await page('calendar', full: false);
+        }
+        if (from.month != to.month || from.year != to.year) {
+          await tap(find.bySemanticsLabel(to.isBefore(from) ? '이전 달' : '다음 달'));
+        }
+        final full = DateFormat.yMMMMEEEEd('ko').format(to);
+        final short = DateFormat.MMMMEEEEd('ko').format(to);
+        final date = find.byWidgetPredicate(
+          (w) =>
+              w is Semantics && w.properties.label == full ||
+              w is Text && w.data == short,
+        );
+        if (date.evaluate().isEmpty) {
+          final list = find.byKey(ValueKey(DateTime(to.year, to.month)));
+          await t.scrollUntilVisible(
+            date,
+            280,
+            scrollable: find.descendant(
+              of: list,
+              matching: find.byType(Scrollable),
+            ),
+          );
+        }
+        await tap(date);
+      }
+
+      Future<void> checkLocalizedFinding(String id, String title) async {
+        final size = t.view.physicalSize, scale = dispatcher.textScaleFactor;
+        final card = find.byKey(ValueKey('$id-insight'));
+        t.view.physicalSize = const Size(320, 780);
+        dispatcher.textScaleFactorTestValue = 2;
+        for (final code in PicniqueLanguage.names.keys) {
+          await language.select(code);
+          await t.pumpAndSettle();
+          await reveal(card, alignment: .05);
+          final words = t
+              .widgetList<Text>(
+                find.descendant(of: card, matching: find.byType(Text)),
+              )
+              .map((w) => w.data ?? '')
+              .join(' ');
+          expect(
+            words,
+            contains(PicniqueStrings(Locale(code)).translate(title)),
+            reason: id,
+          );
+          if (code != 'ko') {
+            expect(words, isNot(matches(RegExp('[가-힣]'))));
+          }
+          expect(t.getRect(card).right, lessThanOrEqualTo(320));
+          if (code == 'ko') await capture(t, 'signal-$id-200');
+          expect(t.takeException(), isNull, reason: '$id $code');
+        }
+        await language.select('ko');
+        t.view.physicalSize = size;
+        dispatcher.textScaleFactorTestValue = scale;
+        await t.pumpAndSettle();
+      }
+
+      Future<void> captureSuppressed(String id) async {
+        final quiet = DateTime(now.year, now.month, now.day - 4),
+            empty = DateTime(now.year, now.month, now.day + 1);
+        final card = find.byKey(ValueKey('$id-insight'));
+        await chooseDay(target, quiet);
+        expect(card, findsNothing);
+        await reveal(range, alignment: .12);
+        await capture(t, '$id-trivial');
+        await chooseDay(quiet, empty);
+        expect(card, findsNothing);
+        await reveal(range, alignment: .12);
+        await capture(t, '$id-empty');
+        await chooseDay(empty, target);
+      }
+
       await tap(find.text('심박수'));
       await tap(find.text('측정하기'));
       expect(calls, contains('controlHealthData'));
@@ -658,6 +771,9 @@ void main() {
       heartScroll.jumpTo(heartScroll.minScrollExtent);
       await t.pumpAndSettle();
       checkMeasureAlignment();
+      await chooseDay(now, target);
+      heartScroll.jumpTo(heartScroll.minScrollExtent);
+      await t.pumpAndSettle();
       final insight = find.byKey(const ValueKey('heart-insight'));
       final measure = find.byKey(const ValueKey('heart-measure-button'));
       expect(t.getRect(measure).bottom, lessThan(t.getRect(insight).top));
@@ -681,13 +797,13 @@ void main() {
       await capture(t, 'insight-heart');
       readOrder(t.getSemantics(insight));
       expect(words.first, contains('심박 인사이트'));
-      expect(words[1], contains(DateFormat.yMMMd('ko').format(now)));
+      expect(words[1], contains(DateFormat.yMMMd('ko').format(target)));
+      expect(words[2], contains('12\u00a0bpm'));
       expect(
         words[2],
         t.widget<Text>(find.byKey(const ValueKey('heart-insight-lead'))).data,
       );
       expect(words.length, greaterThan(3));
-      final range = find.byType(RangeToggle);
       await reveal(range);
       expect(
         t
@@ -697,6 +813,8 @@ void main() {
             .length,
         greaterThan(1),
       );
+      await checkLocalizedFinding('heart', '심박 인사이트');
+      await reveal(range);
       await capture(t, 'chart-heart-day');
       await captureFullPage(t, range, 'heart-full-day');
       final averageRow = find.byKey(const ValueKey('heart-stat-average'));
@@ -728,26 +846,9 @@ void main() {
       await capture(t, 'chart-heart-quarter');
       await captureFullPage(t, range, 'heart-full-quarter');
       await tap(find.text('1일'));
-      Future<void> chooseDay(DateTime from, DateTime to) async {
-        await reveal(range);
-        await tap(find.bySemanticsLabel(RegExp('날짜 선택')).first);
-        if (from.day == now.day && from.month == now.month) {
-          await page('calendar', full: false);
-        }
-        if (from.month != to.month || from.year != to.year) {
-          await tap(find.bySemanticsLabel(to.isBefore(from) ? '이전 달' : '다음 달'));
-        }
-        await tap(
-          find.bySemanticsLabel(DateFormat.yMMMMEEEEd('ko').format(to)),
-        );
-      }
-
       final past = DateTime(now.year, now.month, now.day - 2);
-      await chooseDay(now, past);
-      expect(
-        t.widget<Text>(find.byKey(const ValueKey('heart-insight-period'))).data,
-        DateFormat.yMMMd('ko').format(past),
-      );
+      await chooseDay(target, past);
+      expect(insight, findsNothing);
       for (final name in ['평균', '최소', '최대']) {
         await reveal(find.text(name));
         expect(
@@ -755,10 +856,17 @@ void main() {
           findsOneWidget,
         );
       }
+      final quietDay = DateTime(now.year, now.month, now.day - 4);
+      await chooseDay(past, quietDay);
+      expect(insight, findsNothing);
+      await reveal(range, alignment: .12);
+      await capture(t, 'insight-trivial');
       final empty = DateTime(now.year, now.month, now.day + 1);
-      await chooseDay(past, empty);
+      await chooseDay(quietDay, empty);
       expect(averageRow, findsNothing);
-      expect(find.text('이 기간에 기록된 심박수가 없어요.'), findsOneWidget);
+      expect(insight, findsNothing);
+      await reveal(range, alignment: .12);
+      await capture(t, 'insight-empty');
       expect(find.text('측정 데이터 없음'), findsOneWidget);
       await back();
       expect(find.textContaining('73', findRichText: true), findsWidgets);
@@ -769,6 +877,11 @@ void main() {
       await reveal(find.text('건강 요약'));
       await capture(t, 'health-modules');
       await tap(find.text('혈중산소포화도'));
+      await chooseDay(now, target);
+      expect(
+        t.widget<Text>(find.byKey(const ValueKey('oxygen-insight-lead'))).data,
+        contains('4%p'),
+      );
       await reveal(
         find.byKey(const ValueKey('oxygen-insight')),
         alignment: .08,
@@ -778,6 +891,9 @@ void main() {
       await reveal(range);
       await capture(t, 'chart-oxygen-day');
       await page('oxygen');
+      await checkLocalizedFinding('oxygen', '혈중산소 인사이트');
+      await captureSuppressed('oxygen');
+      await reveal(range);
       await tap(find.text('1주'));
       await reveal(range);
       await capture(t, 'chart-oxygen-week');
@@ -841,6 +957,15 @@ void main() {
             expect(find.textContaining('Bad state'), findsNothing);
           }
           if (name == 'stress') {
+            await chooseDay(now, target);
+            expect(
+              t
+                  .widget<Text>(
+                    find.byKey(const ValueKey('stress-insight-lead')),
+                  )
+                  .data,
+              contains('14점'),
+            );
             await reveal(
               find.byKey(const ValueKey('stress-insight')),
               alignment: .08,
@@ -848,6 +973,23 @@ void main() {
             await capture(t, 'insight-stress');
           }
           await page(name, full: full);
+          if (name == 'stress') {
+            await checkLocalizedFinding('stress', '링 추정 스트레스 점수');
+            await captureSuppressed('stress');
+            await reveal(range);
+            await tap(find.text('1개월'));
+            final signal = find.byKey(const ValueKey('stress-insight'));
+            await reveal(signal, alignment: .08);
+            expect(
+              t
+                  .widget<Text>(
+                    find.byKey(const ValueKey('stress-insight-lead')),
+                  )
+                  .data,
+              contains('16:00–18:00'),
+            );
+            await capture(t, 'insight-recurring');
+          }
           await back();
         }
 
@@ -944,6 +1086,7 @@ void main() {
       await capture(t, 'stress-200');
       await tap(find.text('스트레스'));
       expect(find.byType(HealthCareStressScreen), findsOneWidget);
+      await chooseDay(now, target);
       expect(find.byKey(const ValueKey('stress-insight')), findsOneWidget);
       expect(find.text('주의'), findsNothing);
       await back();
@@ -957,6 +1100,7 @@ void main() {
       await expectLater(t, meetsGuideline(androidTapTargetGuideline));
       await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
       await tap(find.text('심박수'));
+      await chooseDay(now, target);
       await capture(t, 'heart-200');
       await reveal(range);
       await reveal(find.byKey(const ValueKey('vital-plot')), alignment: .8);

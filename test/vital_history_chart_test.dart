@@ -85,33 +85,6 @@ void main() {
       ]);
     },
   );
-  test(
-    'heart insight compares only observed groups and does not infer from coincident samples',
-    () async {
-      DateTime at(int h, int m) => DateTime(day.year, day.month, day.day, h, m);
-      for (final h in [8, 9, 10]) {
-        await hr(at(h, 0), 60);
-      }
-      for (final n in [80, 90, 100]) {
-        await hr(at(14, 0), n);
-      }
-      var e = (await series(ToggleRange.day)).evidence!;
-      expect(e.comparable, isFalse);
-      await hr(at(12, 0), 82);
-      await hr(at(15, 0), 98);
-      e = (await series(ToggleRange.day)).evidence!;
-      expect(e.comparable, isTrue);
-      expect((e.firstCount, e.secondCount), (3, 5));
-      expect((e.firstMean, e.secondMean), (60, 90));
-      expect((await series(ToggleRange.month)).evidence!.comparable, isFalse);
-      for (final d in [4, 5, 22, 24]) {
-        await hr(DateTime(day.year, day.month, day.day - d), 72);
-      }
-      final m = (await series(ToggleRange.month)).evidence!;
-      expect(m.comparable, isTrue);
-      expect(m.timeCount, 5);
-    },
-  );
   testWidgets(
     'touch selects the actual bucket, gaps clear it and step controls visit only recorded entries',
     (t) async {

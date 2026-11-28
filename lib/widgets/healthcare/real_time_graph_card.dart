@@ -445,9 +445,19 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
           );
           break;
       }
-      final history = widget.insightBuilder == null
-          ? null
-          : await VitalHistory.load(DbManager.I.appDB, widget.dataType, window);
+      VitalHistory? history;
+      if (widget.insightBuilder != null) {
+        try {
+          history = await VitalHistory.load(
+            DbManager.I.appDB,
+            widget.dataType,
+            window,
+          );
+        } on Exception {
+          // Bar aggregates can be available even when the detail query fails.
+          history = null;
+        }
+      }
       if (!mounted || request != _vitalRequest) return;
       setState(() {
         barData = bars;
@@ -779,7 +789,10 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (insight != null) ...[insight(history), const SizedBox(height: 24)],
+        if (insight != null && history.finding != null) ...[
+          insight(history),
+          const SizedBox(height: 24),
+        ],
         chart,
         if (summary != null && history.marks.isNotEmpty) ...[
           const SizedBox(height: 24),
