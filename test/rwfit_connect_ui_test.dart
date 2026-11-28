@@ -1,3 +1,5 @@
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
+import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -48,7 +50,8 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<Ring>.value(
           value: ring,
-          child: MaterialApp(
+          child: sh.ShadcnApp(
+            theme: picniqueTheme,
             home: Consumer<Ring>(
               builder: (context, _, child) => ValueListenableBuilder<bool>(
                 valueListenable: showScan,

@@ -1,3 +1,4 @@
+import '../widgets/picnique_ui.dart';
 import '../integrations/rwfit/ring_backend.dart';
 import '../integrations/rwfit/rwfit_session.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
@@ -26,7 +27,11 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
   @override
   void initState() {
     super.initState();
-    if (RingBackend.isRwfit) _loadRwfit();
+    if (RingBackend.isRwfit) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadRwfit();
+      });
+    }
   }
 
   Future<void> _loadRwfit() async {
@@ -91,60 +96,85 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
 
   Widget _rwfitSettings() {
     final heartRate = _rwSettings['hr'];
-    return Scaffold(
-      appBar: AppBar(title: const LocalText('건강 모니터링 설정')),
+    return PicPage(
+      header: const PicHeading('건강 모니터링 설정'),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: pageInsets,
         children: [
-          if (_rwBusy) const LinearProgressIndicator(),
-          if (_rwError != null) LocalText(_rwError!),
-          for (final item in const {
-            'hr': '심박수',
-            'bo': '혈중산소',
-            'pressure': '스트레스',
-          }.entries)
-            SwitchListTile(
-              title: LocalText(item.value),
-              subtitle: LocalText(
-                _rwSettings[item.key] != null
-                    ? '자동 측정 간격: ${_rwSettings[item.key]!.duration}분'
-                    : item.key == 'hr'
-                    ? '기본 60분 (장치 확인 전)'
-                    : '60분 고정 (장치 확인 전)',
-              ),
-              value: _rwSettings[item.key]?.isOpen ?? false,
-              onChanged: _rwBusy || !_rwSettings.containsKey(item.key)
-                  ? null
-                  : (v) => _setRwfit(item.key, v),
+          if (_rwBusy)
+            Semantics(
+              liveRegion: true,
+              child: const LocalText('대기 중', style: detailStyle),
             ),
-          ListTile(
-            title: const LocalText('심박수 자동 측정 간격'),
-            subtitle: const LocalText('기본값 60분'),
-            trailing: DropdownButton<int>(
-              key: const Key('rwfit-heart-rate-interval'),
-              value:
-                  heartRate?.duration ?? RwfitSession.defaultMonitoringMinutes,
-              items: [
-                for (final minutes in RwfitSession.heartRateIntervals)
-                  DropdownMenuItem(value: minutes, child: LocalText('$minutes분')),
+          if (_rwError != null)
+            Semantics(
+              liveRegion: true,
+              child: LocalText(_rwError!, style: bodyStyle),
+            ),
+          PicPanel(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              children: [
+                for (final item in const {
+                  'hr': '심박수',
+                  'bo': '혈중산소',
+                  'pressure': '스트레스',
+                }.entries)
+                  PicToggleRow(
+                    item.value,
+                    value: _rwSettings[item.key]?.isOpen ?? false,
+                    subtitle: _rwSettings[item.key] != null
+                        ? '자동 측정 간격: ${_rwSettings[item.key]!.duration}분'
+                        : item.key == 'hr'
+                        ? '기본 60분 (장치 확인 전)'
+                        : '60분 고정 (장치 확인 전)',
+                    onChanged: _rwBusy || !_rwSettings.containsKey(item.key)
+                        ? null
+                        : (v) => _setRwfit(item.key, v),
+                  ),
               ],
-              onChanged: _rwBusy || heartRate == null
-                  ? null
-                  : (minutes) {
-                      if (minutes != null && minutes != heartRate.duration) {
-                        _setHeartRateInterval(minutes);
-                      }
-                    },
             ),
           ),
-          const ListTile(
-            title: LocalText('걸음수 · 수면 · 활동'),
-            subtitle: LocalText('제공 SDK의 해당 항목 켜기/끄기 설정 명세가 없어 변경하지 않습니다.'),
+          const SizedBox(height: 14),
+          PicPanel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const LocalText('심박수 자동 측정 간격', style: titleStyle),
+                const LocalText('기본값 60분', style: detailStyle),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    for (final minutes in RwfitSession.heartRateIntervals)
+                      Semantics(
+                        selected: heartRate?.duration == minutes,
+                        child: PicAction(
+                          '$minutes분',
+                          key: ValueKey('rwfit-interval-$minutes'),
+                          primary: heartRate?.duration == minutes,
+                          onPressed: _rwBusy || heartRate == null
+                              ? null
+                              : () {
+                                  if (heartRate.duration != minutes)
+                                    _setHeartRateInterval(minutes);
+                                },
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
-          OutlinedButton(
-            onPressed: _rwBusy ? null : _loadRwfit,
-            child: const LocalText('장치 설정 다시 읽기'),
+          const SizedBox(height: 14),
+          const LocalText('걸음수 · 수면 · 활동', style: titleStyle),
+          const LocalText(
+            '제공 SDK의 해당 항목 켜기/끄기 설정 명세가 없어 변경하지 않습니다.',
+            style: detailStyle,
           ),
+          const SizedBox(height: 14),
+          PicAction('장치 설정 다시 읽기', onPressed: _rwBusy ? null : _loadRwfit),
         ],
       ),
     );

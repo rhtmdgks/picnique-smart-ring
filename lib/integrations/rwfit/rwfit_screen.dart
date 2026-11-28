@@ -1,14 +1,12 @@
+import '../../widgets/picnique_ui.dart';
+import '../../widgets/setting/ring_figure.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 
-import '../../screens/layouts/background_layout.dart';
 import '../../l10n/picnique_locale.dart';
-import '../../widgets/setting/ring_connect_list_card.dart';
-import '../../widgets/setting/ring_connect_status_card.dart';
-import '../../widgets/setting/ring_connecting_overlay.dart';
-import '../../widgets/sub_app_bar.dart';
 import 'rwfit_session.dart';
 
 /// The existing ring connection layout, fed only by RWFit scan results.
@@ -39,8 +37,9 @@ class _RwfitScreenState extends State<RwfitScreen> {
     // Leaving the screen stops discovery, never a successful connection.
     final session = widget.session;
     // Provider can rebuild only after Flutter finishes unmounting this route.
-    unawaited(Future<void>.microtask(session.stopDiscovery)
-        .catchError((Object _) {}));
+    unawaited(
+      Future<void>.microtask(session.stopDiscovery).catchError((Object _) {}),
+    );
     super.dispose();
   }
 
@@ -110,56 +109,89 @@ class _RwfitScreenState extends State<RwfitScreen> {
       if (saved != null) rows.putIfAbsent(session.identity(saved), () => saved);
       final scanning = _starting || session.scanning;
       final connecting = _pendingName != null || session.connecting;
-      return BackgroundLayout(
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: const SubAppBar(title: '스마트링 연결'),
-          body: Stack(
-            children: [
-              AbsorbPointer(
-                absorbing: connecting,
-                child: ListView(
-                  padding: const EdgeInsets.all(12),
-                  children: [
-                    RingConnectStatusCard(
-                      isScanning: scanning,
-                      isConnecting: connecting,
-                      discoveredCount: session.devices.length,
-                      startScan: _scan,
-                    ),
-                    if (_failure != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: LocalText(_failure!),
+      final status = connecting
+          ? '스마트링 연결 중'
+          : scanning
+          ? '스마트링 검색 중'
+          : session.devices.isNotEmpty
+          ? '스마트링을 찾았어요'
+          : '탐색을 마쳤어요';
+      return PicPage(
+        header: const PicHeading('스마트링 연결'),
+        body: ListView(
+          padding: pageInsets,
+          children: [
+            PicPanel(
+              padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Center(child: RingFigure(width: 152)),
+                  const SizedBox(height: 24),
+                  Semantics(
+                    liveRegion: true,
+                    child: LocalText(
+                      status,
+                      style: titleStyle.copyWith(
+                        fontSize: 24,
+                        letterSpacing: -.4,
                       ),
-                    const SizedBox(height: 16),
-                    RingConnectListCard(
-                      isScanning: scanning,
-                      connectList: [
-                        for (final entry in rows.entries)
-                          {
-                            'name': _name(entry.value),
-                            'address': entry.key,
-                            'subtitle': identical(entry.value, saved)
-                                ? '최근 연결한 기기'
-                                : '${entry.value.rssi} dBm',
-                          },
-                      ],
-                      onConnect: (key) async {
-                        final device = rows[key];
-                        if (device == null) return;
-                        await _connect(
-                          device,
-                          saved: !session.devices.contains(device),
-                        );
-                      },
                     ),
-                  ],
-                ),
+                  ),
+                  if (connecting && _pendingName != null)
+                    Text(_pendingName!, style: detailStyle),
+                  if (_failure != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: LocalText(_failure!, style: bodyStyle),
+                      ),
+                    ),
+                ],
               ),
-              if (connecting) RingConnectingOverlay(deviceName: _pendingName),
-            ],
-          ),
+            ),
+            const SizedBox(height: 24),
+            if (rows.isEmpty)
+              LocalText(
+                scanning ? '주변 스마트링을 찾고 있어요' : '아직 발견된 스마트링이 없어요',
+                style: detailStyle,
+              )
+            else
+              Column(
+                children: [
+                  for (final device in rows.values)
+                    PicRow(
+                      _name(device),
+                      inset: 0,
+                      icon: sh.LucideIcons.bluetooth,
+                      subtitle:
+                          saved != null &&
+                              session.identity(saved) ==
+                                  session.identity(device)
+                          ? '최근 연결한 기기'
+                          : '${device.rssi} dBm',
+                      onPressed: connecting || _starting
+                          ? null
+                          : () => _connect(
+                              device,
+                              saved: !session.devices.contains(device),
+                            ),
+                    ),
+                ],
+              ),
+            const sh.Divider(),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: PicAction(
+                '다시 탐색',
+                quiet: true,
+                icon: sh.LucideIcons.refreshCw,
+                onPressed: scanning || connecting ? null : _scan,
+              ),
+            ),
+          ],
         ),
       );
     },

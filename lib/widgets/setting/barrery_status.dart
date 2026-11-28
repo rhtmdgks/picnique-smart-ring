@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import '../picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
@@ -10,9 +11,11 @@ class BatteryStatus extends StatelessWidget {
     required this.battery,
     this.isCharging = false,
     this.isLoading = false,
+    this.darkInk = false,
   });
 
   final int? battery;
+  final bool darkInk;
   final bool isCharging;
   final bool isLoading;
 
@@ -32,8 +35,8 @@ class BatteryStatus extends StatelessWidget {
       return LocalText(
         '배터리 조회 중…',
         style: TextStyle(
-          color: AppColors.lightGray,
-          fontSize: 12,
+          color: darkInk ? mutedPlum : AppColors.lightGray,
+          fontSize: 17,
           fontWeight: AppFontWeight.light,
         ),
       );
@@ -43,8 +46,8 @@ class BatteryStatus extends StatelessWidget {
       return LocalText(
         '배터리 —',
         style: TextStyle(
-          color: AppColors.lightGray,
-          fontSize: 12,
+          color: darkInk ? mutedPlum : AppColors.lightGray,
+          fontSize: 17,
           fontWeight: AppFontWeight.light,
         ),
       );
@@ -57,10 +60,12 @@ class BatteryStatus extends StatelessWidget {
       children: [
         SvgPicture.asset(
           'assets/icons/$_iconName.svg',
-          width: 16,
-          height: 16,
+          width: opticalSize(context, 19),
+          height: opticalSize(context, 19),
           colorFilter: ColorFilter.mode(
-            isCharging ? AppColors.lightPurple : AppColors.lightGray,
+            darkInk
+                ? plumInk
+                : (isCharging ? AppColors.lightPurple : AppColors.lightGray),
             BlendMode.srcIn,
           ),
         ),
@@ -68,8 +73,10 @@ class BatteryStatus extends StatelessWidget {
         LocalText(
           label,
           style: TextStyle(
-            color: isCharging ? AppColors.lightPurple : AppColors.lightGray,
-            fontSize: 12,
+            color: darkInk
+                ? plumInk
+                : (isCharging ? AppColors.lightPurple : AppColors.lightGray),
+            fontSize: 17,
             fontWeight: AppFontWeight.medium,
           ),
         ),

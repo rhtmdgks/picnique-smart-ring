@@ -1,11 +1,10 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 
 import '../ring/firmware_update_check.dart';
 import '../ring/repository/ring_repository.dart';
-import '../widgets/sub_app_bar.dart';
-import 'layouts/background_layout.dart';
+import '../widgets/picnique_ui.dart';
 
 class FirmwareUpdateScreen extends StatefulWidget {
   const FirmwareUpdateScreen({
@@ -75,64 +74,58 @@ class _FirmwareUpdateScreenState extends State<FirmwareUpdateScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => BackgroundLayout(
-    child: Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: const SubAppBar(title: '펌웨어 업데이트'),
-      body: ValueListenableBuilder<Object?>(
-        valueListenable: widget.session,
-        builder: (context, session, _) {
-          final result = _result;
-          final stale =
-              result?.session != null && !identical(result!.session, session);
-          final state = stale
-              ? FirmwareCheckState.connectionChanged
-              : result?.state;
-          final canCheck = widget.checker.supported;
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              LocalText(widget.backendLabel),
-              const SizedBox(height: 12),
-              LocalText(
+  Widget build(BuildContext context) => PicPage(
+    header: const PicHeading('펌웨어 업데이트'),
+    body: ValueListenableBuilder<Object?>(
+      valueListenable: widget.session,
+      builder: (context, session, _) {
+        final result = _result;
+        final stale =
+            result?.session != null && !identical(result!.session, session);
+        final state = stale
+            ? FirmwareCheckState.connectionChanged
+            : result?.state;
+        final canCheck = widget.checker.supported;
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            LocalText(widget.backendLabel, style: titleStyle),
+            const SizedBox(height: 12),
+            Semantics(
+              liveRegion: true,
+              child: LocalText(
                 _checking
                     ? '연결된 반지의 버전을 확인하는 중입니다.'
                     : _status(canCheck, session, state),
+                style: bodyStyle,
                 key: const Key('firmware-check-status'),
               ),
-              if (_checking) ...[
-                const SizedBox(height: 12),
-                LinearProgressIndicator(semanticsLabel: picniqueTr(context, '반지 버전 확인 중')),
-              ],
-              if (!stale && result?.firmware != null)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const LocalText('현재 펌웨어'),
-                  subtitle: LocalText(result!.firmware!),
-                ),
-              if (!stale && result?.hardware != null)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const LocalText('하드웨어 리비전'),
-                  subtitle: LocalText(result!.hardware!),
-                ),
-              const SizedBox(height: 16),
-              if (canCheck)
-                OutlinedButton(
-                  onPressed: _checking || session == null ? null : _check,
-                  child: const LocalText('업데이트 가능 여부 확인'),
-                ),
-              const FilledButton(onPressed: null, child: LocalText('업데이트 설치')),
-              if (canCheck && session == null)
-                TextButton(
-                  onPressed: () =>
-                      Navigator.of(context).pushNamed('/connect-ring-setting'),
-                  child: const LocalText('반지 연결 설정'),
-                ),
+            ),
+            if (!stale && result?.firmware != null) ...[
+              const LocalText('현재 펌웨어', style: detailStyle),
+              LocalText(result!.firmware!, style: titleStyle),
             ],
-          );
-        },
-      ),
+            if (!stale && result?.hardware != null) ...[
+              const LocalText('하드웨어 리비전', style: detailStyle),
+              LocalText(result!.hardware!, style: titleStyle),
+            ],
+            const SizedBox(height: 16),
+            if (canCheck)
+              PicAction(
+                '업데이트 가능 여부 확인',
+                onPressed: _checking || session == null ? null : _check,
+              ),
+            const SizedBox(height: 8),
+            const PicAction('업데이트 설치', onPressed: null),
+            if (canCheck && session == null)
+              PicAction(
+                '반지 연결 설정',
+                onPressed: () =>
+                    Navigator.of(context).pushNamed('/connect-ring-setting'),
+              ),
+          ],
+        );
+      },
     ),
   );
 

@@ -1,3 +1,5 @@
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
+import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,7 +18,8 @@ void main() {
       readVersions: () => pending.future,
     );
     await tester.pumpWidget(
-      MaterialApp(
+      sh.ShadcnApp(
+        theme: picniqueTheme,
         home: FirmwareUpdateScreen(
           checker: checker,
           session: session,
@@ -24,17 +27,17 @@ void main() {
         ),
       ),
     );
-    final install = find.widgetWithText(FilledButton, '업데이트 설치');
-    expect(tester.widget<FilledButton>(install).onPressed, isNull);
+    final install = find.widgetWithText(PicAction, '업데이트 설치');
+    expect(tester.widget<PicAction>(install).onPressed, isNull);
     await tester.tap(find.text('업데이트 가능 여부 확인'));
     await tester.pump();
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('연결된 반지의 버전을 확인하는 중입니다.'), findsOneWidget);
     pending.complete(
       const FirmwareVersionReport(hardware: 'R03-v2', firmware: '1.0.2'),
     );
     await tester.pumpAndSettle();
     expect(find.text('1.0.2'), findsOneWidget);
-    expect(tester.widget<FilledButton>(install).onPressed, isNull);
+    expect(tester.widget<PicAction>(install).onPressed, isNull);
     session.value = Object();
     await tester.pumpAndSettle();
     expect(find.text('1.0.2'), findsNothing);
@@ -45,14 +48,12 @@ void main() {
 
   testWidgets('RWFit has no check or enabled install', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
+      sh.ShadcnApp(
+        theme: picniqueTheme,
         home: FirmwareUpdateScreen.forBackend(isRwfit: true, isIOS: true),
       ),
     );
     expect(find.text('업데이트 가능 여부 확인'), findsNothing);
-    expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNull,
-    );
+    expect(tester.widget<PicAction>(find.byType(PicAction)).onPressed, isNull);
   });
 }

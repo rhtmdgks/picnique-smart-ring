@@ -1,3 +1,5 @@
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
+import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -72,7 +74,10 @@ void main() {
       await paired;
 
       await tester.pumpWidget(
-        const MaterialApp(home: MonitoringSettingScreen()),
+        sh.ShadcnApp(
+          theme: picniqueTheme,
+          home: const MonitoringSettingScreen(),
+        ),
       );
       await tester.pumpAndSettle();
       expect(configs.values.map((c) => c.duration), everyElement(60));
@@ -81,13 +86,13 @@ void main() {
       expect(configs['BloodOxygen']!.isOpen, isFalse);
       expect(configs['Stress']!.startMin, 12);
 
-      final dropdown = find.byKey(const Key('rwfit-heart-rate-interval'));
-      expect(tester.widget<DropdownButton<int>>(dropdown).value, 60);
-      await tester.tap(dropdown);
+      final halfHour = find.byKey(const Key('rwfit-interval-30'));
+      final hour = find.byKey(const Key('rwfit-interval-60'));
+      expect(tester.widget<PicAction>(hour).primary, isTrue);
+      await tester.ensureVisible(halfHour);
+      await tester.tap(halfHour);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('30분').last);
-      await tester.pumpAndSettle();
-      expect(tester.widget<DropdownButton<int>>(dropdown).value, 30);
+      expect(tester.widget<PicAction>(halfHour).primary, isTrue);
       expect(configs['HeartRate']!.duration, 30);
       expect(configs['BloodOxygen']!.duration, 60);
       expect(configs['Stress']!.duration, 60);

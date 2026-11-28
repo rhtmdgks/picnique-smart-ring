@@ -1,13 +1,11 @@
+import '../picnique_ui.dart';
+import 'ring_figure.dart';
 import '../../integrations/rwfit/ring_backend.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'dart:io' show Platform;
-import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
-import 'package:picnique_rosary_healthcare_smartring/providers/user_setting.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/button.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/setting/barrery_status.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -35,12 +33,14 @@ class RingStatusCard extends StatelessWidget {
 
   Future<void> _disconnect(BuildContext context, Ring ringProvider) async {
     if (RingBackend.isRwfit) {
-      try { await RingBackend.rwfit!.disconnect(); }
-      catch (e) {
-        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: LocalText('연결 해제 실패: $e')));
+      try {
+        await RingBackend.rwfit!.disconnect();
+      } catch (e) {
+        if (context.mounted) picMessage(context, '연결 해제 실패: $e');
       }
       return;
     }
+    final liveActivity = context.read<RingLiveActivity>();
     String? deviceAddress(BluetoothDevice d) {
       try {
         // ignore: deprecated_member_use
@@ -60,8 +60,7 @@ class RingStatusCard extends StatelessWidget {
 
       if (Platform.isAndroid) {
         await FlutterBluePlus.stopScan();
-        final targetAddr =
-            ringProvider.address ?? ringProvider.savedAddress;
+        final targetAddr = ringProvider.address ?? ringProvider.savedAddress;
         if (targetAddr != null && targetAddr.isNotEmpty) {
           final connected = FlutterBluePlus.connectedDevices;
           for (final d in connected) {
@@ -86,7 +85,7 @@ class RingStatusCard extends StatelessWidget {
       } catch (_) {}
       await RingBackgroundKeepalive.stop();
       try {
-        await context.read<RingLiveActivity>().stop();
+        await liveActivity.stop();
       } catch (_) {}
       try {
         await BleRealtimeLogger.stop();
@@ -96,29 +95,25 @@ class RingStatusCard extends StatelessWidget {
       await ringProvider.clearPersist();
 
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: LocalText('스마트링 연결을 끊었습니다.')));
+      picMessage(context, '스마트링 연결을 끊었습니다.');
     } on PlatformException catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: LocalText('연결 해제 실패: ${e.code} ${e.message ?? ''}')),
-      );
+      picMessage(context, '연결 해제 실패: ${e.code} ${e.message ?? ''}');
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: LocalText('연결 해제 중 오류가 발생했습니다: $e')));
+      picMessage(context, '연결 해제 중 오류가 발생했습니다: $e');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Consumer2<Ring, UserSetting>(
-      builder: (context, ringProvider, userSettingProvider, child) {
-        final isConnected = ringProvider.isConnected &&
+    return Consumer<Ring>(
+      builder: (context, ringProvider, child) {
+        final isConnected =
+            ringProvider.isConnected &&
             (ringProvider.address?.isNotEmpty ?? false);
-        final isReconnecting = ringProvider.isReconnecting &&
+        final isReconnecting =
+            ringProvider.isReconnecting &&
             !isConnected &&
             ringProvider.hasSavedDevice;
         final showPaired = isConnected || isReconnecting;
@@ -136,107 +131,70 @@ class RingStatusCard extends StatelessWidget {
             ? (ringProvider.address ?? '')
             : (ringProvider.savedAddress ?? '');
 
-        return Container(
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.6),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  decoration: showPaired
-                      ? BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.1),
-                              width: 1,
-                            ),
-                          ),
-                        )
-                      : null,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: LocalText(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: showPaired
-                                  ? (isReconnecting
-                                      ? AppColors.lightGray
-                                      : AppColors.lightPurple)
-                                  : AppColors.lightGray,
-                              fontSize: 14,
-                              fontWeight: showPaired
-                                  ? AppFontWeight.semiBold
-                                  : AppFontWeight.regular,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        if (showPaired)
-                          Button(
-                            onTap: () => _disconnect(context, ringProvider),
-                            text: '연결 끊기',
-                          )
-                        else
-                          Button(
-                            onTap: () {
-                              Navigator.pushNamed(
-                                context,
-                                '/connect-ring-setting',
-                              );
-                            },
-                            text: '연결하기',
-                          ),
-                      ],
+        return PicPanel(
+          color: porcelain,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: LocalText(
+                      '스마트링',
+                      style: detailStyle.copyWith(
+                        color: mutedPlum,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
+                  const RingFigure(width: 92),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Semantics(
+                liveRegion: true,
+                child: LocalText(
+                  title,
+                  style: titleStyle.copyWith(
+                    fontSize: 24,
+                    color: plumInk,
+                    letterSpacing: -.5,
+                  ),
                 ),
-                showPaired
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: LocalText(
-                                _formatAddress(displayAddress),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: AppColors.lightGray,
-                                  fontSize: 12,
-                                  fontWeight: AppFontWeight.light,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            if (isConnected)
-                              BatteryStatus(
-                                battery: ringProvider.battery ?? 30,
-                                isCharging: ringProvider.isCharging,
-                              )
-                            else if (isReconnecting)
-                              LocalText(
-                                '자동 재연결 대기',
-                                style: TextStyle(
-                                  color: AppColors.lightGray,
-                                  fontSize: 12,
-                                  fontWeight: AppFontWeight.light,
-                                ),
-                              ),
-                          ],
-                        ),
-                      )
-                    : const SizedBox.shrink(),
+              ),
+              if (showPaired) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _formatAddress(displayAddress),
+                  style: detailStyle.copyWith(color: mutedPlum),
+                ),
+                if (isConnected)
+                  BatteryStatus(
+                    darkInk: true,
+                    battery: ringProvider.battery,
+                    isCharging: ringProvider.isCharging,
+                  )
+                else
+                  LocalText(
+                    '자동 재연결 대기',
+                    style: detailStyle.copyWith(color: mutedPlum),
+                  ),
               ],
-            ),
+              const SizedBox(height: 20),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: PicAction(
+                  showPaired ? '연결 끊기' : '연결하기',
+                  primary: false,
+                  onPressed: showPaired
+                      ? () => _disconnect(context, ringProvider)
+                      : () => Navigator.pushNamed(
+                          context,
+                          '/connect-ring-setting',
+                        ),
+                ),
+              ),
+            ],
           ),
         );
       },
