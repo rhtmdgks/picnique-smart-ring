@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSliverRefreshControl;
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import '../widgets/picnique_ui.dart';
+import '../widgets/health_refresh_action.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/BLEUtil.dart';
 import 'package:provider/provider.dart'; // deviceAddress를 Provider에서 가져오는 경우
@@ -268,16 +269,13 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                     header: true,
                     child: const LocalText('건강 지표', style: titleStyle),
                   );
-                  final refresh = Semantics(
-                    liveRegion: true,
-                    child: PicAction(
-                      syncing || _refreshing ? '불러오는 중' : '새로고침',
-                      quiet: true,
-                      icon: sh.LucideIcons.refreshCw,
-                      onPressed: syncing || _loading || _refreshing
-                          ? null
-                          : _refreshFromUser,
-                    ),
+                  final refresh = HealthRefreshAction(
+                    key: const ValueKey('health-refresh-action'),
+                    label: syncing || _refreshing ? '불러오는 중' : '새로고침',
+                    busy: syncing,
+                    onPressed: syncing || _loading || _refreshing
+                        ? null
+                        : _refreshFromUser,
                   );
                   if (MediaQuery.textScalerOf(context).scale(16) >= 24 ||
                       box.maxWidth < 258) {
