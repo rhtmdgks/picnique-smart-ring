@@ -130,7 +130,14 @@ void main() {
       expect(controller.tapCount, 1);
       await controller.stop();
 
+      session.enterPicker();
       await emit('connectState', {'state': 'disconnected', 'uuid': ring.uuid});
+      await tester.pump(const Duration(seconds: 3));
+      expect(
+        commands.where((call) => call.method == 'reconnectDevice'),
+        isEmpty,
+      );
+      session.leavePicker();
       expect(session.connected, isFalse);
       await tester.pump(const Duration(seconds: 2));
       expect(

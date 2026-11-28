@@ -36,6 +36,21 @@ class RwfitSession extends ChangeNotifier {
   int _scanCallbacks = 0;
   bool get connecting => _connecting;
   bool scanCompleted = false;
+  bool get scanInProgress => _scanStarting || scanning;
+  String? scanError;
+  int _pickerDepth = 0;
+
+  void enterPicker() {
+    _pickerDepth++;
+    _recoveryTimer?.cancel();
+    _recoveryTimer = null;
+  }
+
+  void leavePicker() {
+    if (_pickerDepth > 0) _pickerDepth--;
+    if (_pickerDepth == 0 && !connected) _scheduleRecovery();
+  }
+
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   Future<void>? _initializing;
   FunctionMenu? capabilities;
@@ -85,13 +100,13 @@ class RwfitSession extends ChangeNotifier {
       if (!scanning) return;
       _scanCallbacks++;
       if (_discovery.offer(d)) _changed();
-    }, onError: _recordError));
+    }, onError: _scanStreamError));
     _subscriptions.add(_sdk.onScanFinish.listen((_) {
       if (scanning) {
         debugPrint("[RWFIT_SCAN] finished; callbacks=$_scanCallbacks, visible=${devices.length}");
         _finishScan();
       }
-    }, onError: _recordError));
+    }, onError: _scanStreamError));
     _subscriptions.add(_sdk.onConnectState.listen((event) {
       final target = device;
       final eventUuid = event.uuid;
@@ -185,6 +200,17 @@ class RwfitSession extends ChangeNotifier {
   }
   void _recordError(Object e) { error = e.toString(); _changed(); }
 
+  void _scanStreamError(Object failure) {
+    if (!scanning) return;
+    _scanStarting = true;
+    scanError = '스마트링 검색을 시작하지 못했어요. 블루투스 상태를 확인해 주세요.';
+    _finishScan(completed: false);
+    unawaited(_sdk.stopScan().catchError((Object _) {}).whenComplete(() {
+      _scanStarting = false;
+      _changed();
+    }));
+  }
+
   void _finishScan({bool completed = true}) {
     _scanDeadline?.cancel();
     _scanDeadline = null;
@@ -243,11 +269,15 @@ class RwfitSession extends ChangeNotifier {
   }
 
   Future<void> scan() async {
-    if (busy || _connecting || _scanStarting || scanning || connected) return;
+    if (_scanStarting || scanning) return;
+    if (busy || _connecting || connected) {
+      throw StateError('스마트링 연결을 확인하거나 다른 작업이 끝난 뒤 다시 시도해 주세요.');
+    }
     _scanStarting = true;
     final generation = ++_scanGeneration;
     _scanCallbacks = 0;
     error = null;
+    scanError = null;
     scanCompleted = false;
     _discovery.clear();
     _changed();
@@ -266,6 +296,7 @@ class RwfitSession extends ChangeNotifier {
         // callback is lost, but do not let a second scan overlap cleanup.
         _scanDeadline = Timer(const Duration(seconds: 13), () async {
           _scanStarting = true;
+          scanning = false; // ignore a finish event caused by our forced stop
           try {
             await _sdk.stopScan();
           } catch (e) {
@@ -274,13 +305,16 @@ class RwfitSession extends ChangeNotifier {
             _scanStarting = false;
             if (generation == _scanGeneration) {
               debugPrint("[RWFIT_SCAN] fallback stop; callbacks=$_scanCallbacks, visible=${devices.length}");
-              _finishScan();
+              scanError = '스마트링 검색이 끝났는지 확인하지 못했어요. 다시 탐색해 주세요.';
+              _finishScan(completed: false);
             }
           }
         });
       }
     } catch (e) {
       if (generation != _scanGeneration) return;
+      scanError = e is StateError ? e.message :
+        '스마트링 검색을 시작하지 못했어요. 블루투스 상태를 확인해 주세요.';
       _finishScan(completed: false);
       _recordError(e);
       rethrow;
@@ -302,10 +336,10 @@ class RwfitSession extends ChangeNotifier {
 
   void _scheduleRecovery() {
     if (_disposed || !_appForeground || !_recoverEnabled || _recovering ||
-        _recoverySpent || _recoveryTimer != null || savedDevice == null) return;
+        _recoverySpent || _pickerDepth > 0 || _recoveryTimer != null || savedDevice == null) return;
     _recoveryTimer = Timer(const Duration(seconds: 2), () {
       _recoveryTimer = null;
-      if (_disposed || !_appForeground || !_recoverEnabled || connected) return;
+      if (_disposed || _pickerDepth > 0 || !_appForeground || !_recoverEnabled || connected) return;
       if (busy || _connecting || scanning || _scanStarting ||
           !RingSessionArbiter.instance.backgroundOpsAllowed) {
         // Do not retry forever while another feature owns the transport.
@@ -325,7 +359,7 @@ class RwfitSession extends ChangeNotifier {
     _changed();
     try {
       // The SDK may already have recovered on its own.
-      if (!await _sdk.isConnected() && _recoverEnabled && _appForeground && !_disposed) {
+      if (!await _sdk.isConnected() && _pickerDepth == 0 && _recoverEnabled && _appForeground && !_disposed) {
         debugPrint('[RWFIT_LINK] one foreground recovery attempt');
         await _connect(saved, reconnect: true);
       }

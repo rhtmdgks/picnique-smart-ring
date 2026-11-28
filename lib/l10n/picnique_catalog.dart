@@ -67,6 +67,9 @@ const _messages = r'''
 차트|Chart|Gráfico|Gráfico|Grafico
 뒤로|Back|Atrás|Voltar|Indietro
 저장된 기록을 불러오지 못했어요.|Couldn’t load the saved readings.|No se pudieron cargar los registros guardados.|Não foi possível carregar os registros salvos.|Impossibile caricare le misurazioni salvate.
+기록된 현지 시각|Recorded local time|Hora local del registro|Horário local do registro|Ora locale della registrazione
+이 날짜에 기록된 활동이 없어요.|No activity was recorded on this date.|No hay actividad registrada en esta fecha.|Não há atividade registrada nesta data.|Nessuna attività registrata in questa data.
+이 날짜의 시간대별 활동 기록이 없어요.|No activity by time was recorded on this date.|No hay registros de actividad por hora en esta fecha.|Não há registros de atividade por horário nesta data.|Non ci sono registrazioni di attività per orario in questa data.
 불러오는 중|Loading|Cargando|Carregando|Caricamento
 새로고침|Refresh|Actualizar|Atualizar|Aggiorna
 기도 기록을 저장하지 못했습니다.|Couldn’t save the prayer session.|No se pudo guardar la oración.|Não foi possível salvar a oração.|Impossibile salvare la preghiera.
@@ -83,6 +86,12 @@ const _messages = r'''
 스마트링을 찾았어요|Ring found|Anillo localizado|Anel encontrado|Anello trovato
 탐색을 마쳤어요|Search complete|Búsqueda finalizada|Busca concluída|Ricerca completata
 주변 기기 탐색|Nearby devices|Dispositivos cercanos|Dispositivos próximos|Dispositivi vicini
+스마트링 검색 오류|Ring scan error|Error de búsqueda del anillo|Erro na busca do anel|Errore nella ricerca dell’anello
+스마트링 검색이 끝났는지 확인하지 못했어요. 다시 탐색해 주세요.|The scan did not confirm completion. Scan again.|No se pudo confirmar el fin de la búsqueda. Vuelve a buscar.|Não foi possível confirmar o fim da busca. Busque novamente.|Non è stato possibile confermare la fine della ricerca. Riprova.
+주변 기기 UUID|Peripheral UUID|UUID del periférico|UUID do periférico|UUID della periferica
+기기 ID|Device ID|ID del dispositivo|ID do dispositivo|ID del dispositivo
+연결할 스마트링을 선택해 주세요|Choose the ring to connect|Elige el anillo que quieres conectar|Escolha o anel que deseja conectar|Scegli l’anello da collegare
+탐색 중|Scanning|Buscando|Buscando|Ricerca in corso
 다시 탐색|Scan again|Buscar de nuevo|Buscar novamente|Cerca di nuovo
 주변 스마트링을 찾고 있어요|Looking for nearby rings…|Buscando anillos cercanos…|Buscando anéis por perto…|Ricerca di anelli nelle vicinanze…
 아직 발견된 스마트링이 없어요|No rings found yet.|Aún no se han encontrado anillos.|Nenhum anel encontrado ainda.|Non è stato ancora trovato alcun anello.

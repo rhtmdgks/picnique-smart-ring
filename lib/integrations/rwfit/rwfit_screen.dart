@@ -1,4 +1,7 @@
 import '../../widgets/picnique_ui.dart';
+import '../../widgets/health_refresh_action.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import '../../widgets/setting/ring_figure.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import 'dart:async';
@@ -28,6 +31,7 @@ class _RwfitScreenState extends State<RwfitScreen> {
   @override
   void initState() {
     super.initState();
+    widget.session.enterPicker();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_scan());
     });
@@ -39,13 +43,21 @@ class _RwfitScreenState extends State<RwfitScreen> {
     final session = widget.session;
     // Provider can rebuild only after Flutter finishes unmounting this route.
     unawaited(
-      Future<void>.microtask(session.stopDiscovery).catchError((Object _) {}),
+      Future<void>.microtask(() async {
+        try {
+          await session.stopDiscovery();
+        } finally {
+          session.leavePicker();
+        }
+      }).catchError((Object _) {}),
     );
     super.dispose();
   }
 
   Future<void> _scan() async {
-    if (_starting || _pendingName != null) return;
+    if (_starting || _pendingName != null || widget.session.scanInProgress) {
+      return;
+    }
     setState(() {
       _starting = true;
       _failure = null;
@@ -117,20 +129,36 @@ class _RwfitScreenState extends State<RwfitScreen> {
       };
       final saved = session.savedDevice;
       if (saved != null) rows.putIfAbsent(session.identity(saved), () => saved);
-      final scanning = _starting || session.scanning;
-      final connecting = _pendingName != null || session.connecting;
+      final scanning = _starting || session.scanInProgress;
+      final connecting = _pendingName != null;
+      final scanError = session.scanError;
+      final failure = _failure ?? scanError;
       final status = connecting
           ? '스마트링 연결 중'
           : scanning
           ? '스마트링 검색 중'
-          : session.devices.isNotEmpty
-          ? '스마트링을 찾았어요'
-          : '탐색을 마쳤어요';
+          : scanError != null
+          ? '스마트링 검색 오류'
+          : session.scanCompleted
+          ? '탐색을 마쳤어요'
+          : '연결할 스마트링을 선택해 주세요';
       return PicPage(
         header: const PicHeading('스마트링 연결'),
         body: ListView(
           padding: pageInsets,
           children: [
+            Align(
+              alignment: Alignment.centerRight,
+              child: HealthRefreshAction(
+                key: const ValueKey('rwfit-rescan-action'),
+                label: scanning ? '탐색 중' : '다시 탐색',
+                busy: scanning,
+                onPressed: scanning || connecting || session.connecting
+                    ? null
+                    : _scan,
+              ),
+            ),
+            const SizedBox(height: 8),
             PicPanel(
               padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
               child: Column(
@@ -150,12 +178,12 @@ class _RwfitScreenState extends State<RwfitScreen> {
                   ),
                   if (connecting && _pendingName != null)
                     Text(_pendingName!, style: detailStyle),
-                  if (_failure != null)
+                  if (failure != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Semantics(
                         liveRegion: true,
-                        child: LocalText(_failure!, style: bodyStyle),
+                        child: LocalText(failure, style: bodyStyle),
                       ),
                     ),
                 ],
@@ -171,17 +199,14 @@ class _RwfitScreenState extends State<RwfitScreen> {
               Column(
                 children: [
                   for (final device in rows.values)
-                    PicRow(
-                      _name(device),
-                      inset: 0,
-                      icon: sh.LucideIcons.bluetooth,
-                      subtitle:
+                    _ScanResult(
+                      device: device,
+                      name: _name(device),
+                      identifier: session.identity(device),
+                      saved:
                           saved != null &&
-                              session.identity(saved) ==
-                                  session.identity(device)
-                          ? '최근 연결한 기기'
-                          : '${device.rssi} dBm',
-                      onPressed: connecting || _starting
+                          session.identity(saved) == session.identity(device),
+                      onPressed: connecting || _starting || session.connecting
                           ? null
                           : () => _connect(
                               device,
@@ -191,19 +216,77 @@ class _RwfitScreenState extends State<RwfitScreen> {
                 ],
               ),
             const sh.Divider(),
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: PicAction(
-                '다시 탐색',
-                quiet: true,
-                icon: sh.LucideIcons.refreshCw,
-                onPressed: scanning || connecting ? null : _scan,
-              ),
-            ),
           ],
         ),
       );
     },
   );
+}
+
+class _ScanResult extends StatelessWidget {
+  const _ScanResult({
+    required this.device,
+    required this.name,
+    required this.identifier,
+    required this.saved,
+    required this.onPressed,
+  });
+
+  final BleDevice device;
+  final String name, identifier;
+  final bool saved;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final isPeripheral =
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        device.uuid?.isNotEmpty == true;
+    final idLabel = picniqueTr(context, isPeripheral ? '주변 기기 UUID' : '기기 ID');
+    final displayName = device.name.trim().isEmpty
+        ? picniqueTr(context, name)
+        : device.name;
+    final id = identifier.trim();
+    final status = saved
+        ? picniqueTr(context, '최근 연결한 기기')
+        : '${device.rssi} dBm';
+    return Semantics(
+      button: true,
+      label: id.isEmpty
+          ? '$displayName, $status'
+          : '$displayName, $idLabel, $id, $status',
+      enabled: onPressed != null,
+      onTap: onPressed,
+      excludeSemantics: true,
+      child: sh.GhostButton(
+        onPressed: onPressed,
+        disableTransition: MediaQuery.disableAnimationsOf(context),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                const PicIcon(sh.LucideIcons.bluetooth),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(displayName, style: rowStyle),
+                      if (id.isNotEmpty)
+                        Text('$idLabel: $id', style: detailStyle),
+                      Text(status, style: detailStyle),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const PicIcon(sh.LucideIcons.chevronRight, size: 16),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
