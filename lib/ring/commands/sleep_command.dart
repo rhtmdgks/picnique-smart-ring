@@ -4,6 +4,7 @@
 import '../codec/big_data_codec.dart';
 import '../codec/packet_codec.dart';
 import '../ring_protocol_constants.dart';
+import '../time/ring_clock_codec.dart';
 import '../transport/ring_command_queue.dart';
 
 class SleepStageRaw {
@@ -36,9 +37,11 @@ abstract class SleepDerivedMetrics {
 }
 
 class SleepCommand {
-  SleepCommand(this._queue);
+  SleepCommand(this._queue, {Clock clock = const SystemClock()})
+      : _clock = clock;
 
   final RingCommandQueue _queue;
+  final Clock _clock;
 
   Future<List<SleepSessionRaw>> fetchHistory() async {
     final cmd = BigDataCodec.makeRequest(RingProtocolConstants.bigDataTypeSleep);
@@ -47,11 +50,17 @@ class SleepCommand {
       RingProtocolConstants.bigDataTypeSleep,
       timeout: const Duration(seconds: 30),
     );
-    return parseSleepPacket(packet);
+    return parseSleepPacket(packet, reference: _clock.now());
   }
 
-  /// ring-health-tracker parseSleepPacket
-  static List<SleepSessionRaw> parseSleepPacket(List<int> value) {
+  /// ring-health-tracker parseSleepPacket.
+  ///
+  /// [reference] is the local "now" used to resolve `daysAgo` offsets —
+  /// injectable so tests can pin the midnight boundary.
+  static List<SleepSessionRaw> parseSleepPacket(
+    List<int> value, {
+    DateTime? reference,
+  }) {
     if (value.length < 7) return [];
     if (value[0] != RingProtocolConstants.cmdBigDataV2) return [];
     if (value[1] != RingProtocolConstants.bigDataTypeSleep) return [];
@@ -76,12 +85,9 @@ class SleepCommand {
 
       // ring-health-tracker / Gadgetbridge: local midnight (ring clock = local).
       // UTC midnight shifts KST sleep by -9h → wrong day window / empty UI.
-      final nowLocal = DateTime.now();
-      final dayMidnight = DateTime(
-        nowLocal.year,
-        nowLocal.month,
-        nowLocal.day,
-      ).subtract(Duration(days: daysAgo));
+      final nowLocal = reference ?? DateTime.now();
+      final dayMidnight = RingClockCodec.localDayStart(nowLocal)
+          .subtract(Duration(days: daysAgo));
 
       final DateTime startCal;
       if (sleepStart > sleepEnd) {

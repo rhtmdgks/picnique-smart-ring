@@ -858,7 +858,11 @@ final class IosBleBridge: NSObject {
       ])
       self.maybeNotifyLowBattery(level)
       if #available(iOS 16.2, *) {
-        RingChargingLiveActivityManager.sync(isCharging: charging, battery: level)
+        RingChargingLiveActivityManager.sync(
+          isCharging: charging,
+          battery: level,
+          isConnected: self.connected != nil
+        )
       }
     }, failed: {})
   }
@@ -871,8 +875,13 @@ final class IosBleBridge: NSObject {
     let args = call.arguments as? [String: Any]
     let isCharging = args?["isCharging"] as? Bool ?? false
     let battery = args?["battery"] as? Int ?? 0
+    let isConnected = args?["isConnected"] as? Bool ?? (connected != nil)
     if #available(iOS 16.2, *) {
-      RingChargingLiveActivityManager.sync(isCharging: isCharging, battery: battery)
+      RingChargingLiveActivityManager.sync(
+        isCharging: isCharging,
+        battery: battery,
+        isConnected: isConnected
+      )
       result(true)
     } else {
       result(false)

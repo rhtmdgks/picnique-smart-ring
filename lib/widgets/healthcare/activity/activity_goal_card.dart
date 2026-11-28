@@ -359,7 +359,7 @@ class ActivityGoalCard extends StatelessWidget {
               ),
               _Metric(
                 label: "거리",
-                value: distance.toString(),
+                value: distance.toStringAsFixed(1),
                 goal: "/ $distanceGoal km",
                 color: AppColors.blue,
               ),

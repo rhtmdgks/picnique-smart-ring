@@ -19,6 +19,7 @@ import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/h
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/range_toggle.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
+import 'package:picnique_rosary_healthcare_smartring/services/sleep_session_repository.dart';
 import 'package:provider/provider.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_theme.dart';
 import 'package:drift/drift.dart' hide Column;
@@ -271,6 +272,7 @@ Future<_GraphData> _loadGraphDataFromDb(
   AppDatabase db,
   ToggleRange r, {
   DateTime? anchorDate,
+  SleepSessionKind sleepKind = SleepSessionKind.night,
 }) async {
   final sw = Stopwatch()..start();
   void log(String m) => debugPrint('[SleepGraph] $m');
@@ -317,54 +319,76 @@ Future<_GraphData> _loadGraphDataFromDb(
     'window: ${windowStart.toIso8601String()} ~ ${lastDay0.toIso8601String()} (end < ${endExclusive.toIso8601String()})',
   );
 
-  // 날짜 컬럼 기준으로 [firstDay0, lastDay0] 포함 조회
-  final rows =
-      await (db.select(db.sleepDetails)
-            ..where(
-              (t) =>
-                  t.date.isBiggerOrEqualValue(windowStart) &
-                  t.date.isSmallerThanValue(endExclusive),
-            )
-            ..orderBy([
-              (t) => OrderingTerm(expression: t.date, mode: OrderingMode.asc),
-              (t) => OrderingTerm(expression: t.start, mode: OrderingMode.asc),
-            ]))
-          .get();
+  // 세션 조회. 야간 1일 뷰는 취침일(어제) 기준이므로 wake day 가
+  // 다음날(오늘 기상)인 세션도 포함해야 한다.
+  final fromKey = firstDay0.year * 10000 + firstDay0.month * 100 + firstDay0.day;
+  final toDayForQuery = (sleepKind == SleepSessionKind.night &&
+          r == ToggleRange.day)
+      ? lastDay0.add(const Duration(days: 1))
+      : lastDay0;
+  final toKey =
+      toDayForQuery.year * 10000 + toDayForQuery.month * 100 + toDayForQuery.day;
+  final sessions = await db.fetchSessionsByWakeDayRange(fromKey, toKey);
+  final matched = sessions
+      .where((s) => SleepSessionRepository.effectiveKind(s) == sleepKind)
+      .toList();
+  log('sessions in window: ${sessions.length}, kind=${sleepKind.name} '
+      '→ ${matched.length}');
 
-  log('fetched rows: ${rows.length}');
-  // 타입별 건수
-  final typeCounts = <int, int>{};
-  for (final r in rows) {
-    typeCounts.update(r.type, (v) => v + 1, ifAbsent: () => 1);
-  }
-  log(
-    'type counts: ${typeCounts.entries.map((e) => '${e.key}:${e.value}').join(', ')}',
-  );
-
-  // 날짜별 그룹핑 및 매핑/스킵 통계
   final byDay = <DateTime, List<SleepStage>>{};
   var accepted = 0, skipped = 0;
-  for (final e in rows) {
-    final mapped = _mapDbRowToStage(e);
-    if (mapped == null) {
-      skipped++;
-      continue; // awake 등은 스킵
-    }
-    // 자정 이후까지 걸치는 경우 일자별로 잘라서 저장
-    var segStart = mapped.startTime;
-    final segEnd = mapped.endTime;
-    while (segStart.isBefore(segEnd)) {
-      final dayKey = _day0(segStart);
-      final dayEnd = dayKey.add(const Duration(days: 1));
-      final cutEnd = segEnd.isBefore(dayEnd) ? segEnd : dayEnd;
-      final clipped = SleepStage(
-        startTime: segStart,
-        endTime: cutEnd,
-        sleepType: mapped.sleepType,
+  for (final session in matched) {
+    // 야간 1일 차트: 취침일(지난 밤) 기준으로 귀속.
+    // 주/월은 wake day 유지 — 기상한 날짜 축에 맞춤.
+    final DateTime chartDay;
+    if (sleepKind == SleepSessionKind.night && r == ToggleRange.day) {
+      final startLocal = session.startAtUtc.toLocal();
+      chartDay = DateTime(startLocal.year, startLocal.month, startLocal.day);
+    } else {
+      chartDay = DateTime(
+        session.wakeDayKey ~/ 10000,
+        (session.wakeDayKey ~/ 100) % 100,
+        session.wakeDayKey % 100,
       );
-      (byDay[dayKey] ??= []).add(clipped);
+    }
+    final stageRows = await db.fetchStagesForSession(session.id);
+    for (final e in stageRows) {
+      final mapped = _mapDbRowToStage(e);
+      if (mapped == null) {
+        skipped++;
+        continue; // 미지원 타입 스킵
+      }
+      (byDay[chartDay] ??= []).add(mapped);
       accepted++;
-      segStart = cutEnd;
+    }
+  }
+
+  // 세션이 없는 legacy stage 행 (migration 이전/외부 데이터) — 기존 방식대로
+  // stage 날짜 기준. 야간 필터일 때만 노출해 이중 집계를 피한다.
+  if (sleepKind == SleepSessionKind.night) {
+    final legacyRows =
+        await (db.select(db.sleepDetails)
+              ..where(
+                (t) =>
+                    t.sessionId.isNull() &
+                    t.date.isBiggerOrEqualValue(windowStart) &
+                    t.date.isSmallerThanValue(endExclusive),
+              )
+              ..orderBy([
+                (t) => OrderingTerm(expression: t.date, mode: OrderingMode.asc),
+              ]))
+            .get();
+    for (final e in legacyRows) {
+      final mapped = _mapDbRowToStage(e);
+      if (mapped == null) {
+        skipped++;
+        continue;
+      }
+      (byDay[_day0(e.date)] ??= []).add(mapped);
+      accepted++;
+    }
+    if (legacyRows.isNotEmpty) {
+      log('legacy sessionless rows: ${legacyRows.length}');
     }
   }
   log(
@@ -409,9 +433,9 @@ Future<_GraphData> _loadGraphDataFromDb(
       final mStart = DateTime(d.date.year, d.date.month, 1);
       final key =
           '${mStart.year.toString().padLeft(4, '0')}-${mStart.month.toString().padLeft(2, '0')}';
-      grouped
-          .putIfAbsent(key, () => <SleepStage>[])
-          .addAll(_clipStagesToDay(d.sleep, d.date));
+      // wake-day 귀속 stage 는 자정 이전 구간을 포함한다 — 클리핑하면
+      // 야간 수면 앞부분이 사라지므로 그대로 합산한다.
+      grouped.putIfAbsent(key, () => <SleepStage>[]).addAll(d.sleep);
     }
 
     for (int i = 0; i < monthsCount; i++) {
@@ -450,24 +474,6 @@ SleepStage? _mapDbRowToStage(SleepDetail e) {
   };
   if (type == null) return null;
   return SleepStage(startTime: st, endTime: en, sleepType: type);
-}
-
-/// 자정~자정(+1d) 범위를 넘어가는 구간을 당일로 클리핑
-List<SleepStage> _clipStagesToDay(List<SleepStage> src, DateTime day) {
-  final start0 = _day0(day);
-  final end0 = start0.add(const Duration(days: 1));
-
-  final out = <SleepStage>[];
-  for (final s in src) {
-    final st = s.startTime.isBefore(start0) ? start0 : s.startTime;
-    final en = s.endTime.isAfter(end0) ? end0 : s.endTime;
-    if (en.isAfter(st)) {
-      out.add(SleepStage(startTime: st, endTime: en, sleepType: s.sleepType));
-    }
-  }
-  // 시간 순 정렬
-  out.sort((a, b) => a.startTime.compareTo(b.startTime));
-  return out;
 }
 
 double _calculateAverage(Iterable<double> values, {bool excludeZero = true}) {
@@ -604,6 +610,9 @@ class RealTimeGraphCard extends StatefulWidget {
   final DataType dataType;
   final Widget? widget;
 
+  /// 수면 차트의 세션 종류 필터 — 야간/주간이 서로의 합계를 오염시키지 않는다.
+  final SleepSessionKind sleepKind;
+
   const RealTimeGraphCard({
     super.key,
     required this.unit,
@@ -613,6 +622,7 @@ class RealTimeGraphCard extends StatefulWidget {
     required this.intervalYFunc,
     required this.dataType,
     this.widget,
+    this.sleepKind = SleepSessionKind.night,
   });
 
   @override
@@ -650,9 +660,20 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
 
   HealthDataRefreshNotifier? _healthRefresh;
 
+  /// 수면 1일 뷰 기본 앵커 = 어제.
+  /// 수면은 자고 난 뒤 보므로 "지난 밤" 기록을 기본으로 연다.
+  static DateTime _defaultSleepDayAnchor() {
+    final now = DateTime.now();
+    final yesterday = now.subtract(const Duration(days: 1));
+    return DateTime(yesterday.year, yesterday.month, yesterday.day);
+  }
+
   @override
   void initState() {
     super.initState();
+    if (widget.dataType == DataType.Sleep) {
+      selectedDate = _defaultSleepDayAnchor();
+    }
     _stackedAnchor = selectedDate;
     refreshDB(anchor: selectedDate);
     // [ ]: 하드 코딩 없애기...
@@ -703,7 +724,8 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
   @override
   void didUpdateWidget(covariant RealTimeGraphCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedRange != widget.selectedRange) {
+    if (oldWidget.selectedRange != widget.selectedRange ||
+        oldWidget.sleepKind != widget.sleepKind) {
       refreshDB(anchor: selectedDate);
     }
   }
@@ -1068,6 +1090,7 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
             DbManager.I.heartDB,
             widget.selectedRange,
             anchorDate: dateToLoad,
+            sleepKind: widget.sleepKind,
           );
           int? loadedScore;
           if (widget.selectedRange == ToggleRange.day && dateToLoad != null) {
@@ -1432,7 +1455,7 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
           SizedBox(height: 16),
           Container(
             width: double.infinity,
-            height: HealthChartTheme.chartHeight,
+            height: HealthChartTheme.chartHeightFor(context),
             color: Colors.transparent,
             child: _dbLoading
                 ? const Center(child: CircularProgressIndicator(strokeWidth: 2))

@@ -114,7 +114,8 @@ class RingConnectionService {
       await liveActivity.start();
 
       try {
-        await fgChannel.invokeMethod('startService');
+        // Do not start always-on FGS for BLE sync.
+        await fgChannel.invokeMethod('stopService');
       } catch (_) {}
 
       await RingBackgroundKeepalive.start(address: address, name: deviceName);

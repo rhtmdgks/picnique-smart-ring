@@ -21,6 +21,7 @@ import 'package:picnique_rosary_healthcare_smartring/ring/commands/reboot_comman
 import 'package:picnique_rosary_healthcare_smartring/ring/commands/set_time_command.dart';
 import 'package:picnique_rosary_healthcare_smartring/ring/commands/sleep_command.dart';
 import 'package:picnique_rosary_healthcare_smartring/ring/commands/spo2_command.dart';
+import 'package:picnique_rosary_healthcare_smartring/ring/commands/stress_history_command.dart';
 import 'package:picnique_rosary_healthcare_smartring/ring/ring_protocol_constants.dart';
 import 'package:picnique_rosary_healthcare_smartring/ring/transport/ring_command_queue.dart';
 import 'package:picnique_rosary_healthcare_smartring/ring/transport/ring_permissions.dart';
@@ -36,6 +37,7 @@ export 'package:picnique_rosary_healthcare_smartring/ring/commands/ring_settings
 export 'package:picnique_rosary_healthcare_smartring/ring/commands/set_time_command.dart';
 export 'package:picnique_rosary_healthcare_smartring/ring/commands/sleep_command.dart';
 export 'package:picnique_rosary_healthcare_smartring/ring/commands/spo2_command.dart';
+export 'package:picnique_rosary_healthcare_smartring/ring/commands/stress_history_command.dart';
 export 'package:picnique_rosary_healthcare_smartring/ring/capability/ring_capability_registry.dart';
 export 'package:picnique_rosary_healthcare_smartring/ring/capability/ring_device_matcher.dart';
 export 'package:picnique_rosary_healthcare_smartring/ring/capability/ring_probe_capabilities.dart';
@@ -53,6 +55,7 @@ class RingRepository {
   late final DeviceInfoCommand deviceInfo = DeviceInfoCommand(_transport);
   late final RealtimeHrCommand realtimeHr = RealtimeHrCommand(_queue);
   late final HrHistoryCommand hrHistory = HrHistoryCommand(_queue);
+  late final StressHistoryCommand stressHistory = StressHistoryCommand(_queue);
   late final ActivityCommand activity = ActivityCommand(_queue);
   late final Spo2Command spo2 = Spo2Command(_queue);
   late final SleepCommand sleep = SleepCommand(_queue);
@@ -84,12 +87,40 @@ class RingRepository {
   RingCapabilities? _capabilities;
   RingCapabilities? get capabilities => _capabilities;
 
-  int _reconnectAttempt = 0;
-  Timer? _reconnectTimer;
   String? _savedAddress;
+
+  /// Last explicitly connected address (informational — reconnect policy is
+  /// the coordinator's).
+  String? get savedAddress => _savedAddress;
+
   bool _manualDisconnect = false;
+
+  /// True after a user-initiated [disconnect] — coordinators can consult this
+  /// before deciding to reconnect.
+  bool get wasManualDisconnect => _manualDisconnect;
+
   bool _connectInFlight = false;
+
+  /// True while a connect attempt is running — coordinators can skip
+  /// reconnect scheduling for disconnect events raised by our own teardown.
+  bool get isConnectInFlight => _connectInFlight;
   Future<bool>? _connectFuture;
+
+  /// Reconnect policy lives in RingConnectionCoordinator ONLY — the repository
+  /// just performs connect/disconnect and publishes [disconnectEvents].
+  /// (It used to run its own backoff timer, racing the coordinator's.)
+
+  bool get queueIsIdle => _queue.isIdle;
+
+  Future<bool> waitQueueIdle({Duration timeout = const Duration(seconds: 30)}) =>
+      _queue.waitUntilIdle(timeout: timeout);
+
+  /// Coordinator injects its reconnect entry point; the queue calls it after
+  /// repeated same-session timeouts (stage-3 recovery). Callback injection
+  /// keeps the queue free of upward imports.
+  void bindReconnectHandler(void Function()? onReconnectNeeded) {
+    _queue.onReconnectNeeded = onReconnectNeeded;
+  }
 
   static Future<Stream<List<ScanResult>>> scan({
     Duration timeout = const Duration(seconds: 8),
@@ -131,9 +162,7 @@ class RingRepository {
     final future = action();
     _connectFuture = future;
     try {
-      final ok = await future;
-      if (ok) _reconnectAttempt = 0;
-      return ok;
+      return await future;
     } finally {
       if (identical(_connectFuture, future)) {
         _connectFuture = null;
@@ -148,7 +177,6 @@ class RingRepository {
     if (!await ensurePermissions()) return false;
 
     _connectInFlight = true;
-    _reconnectTimer?.cancel();
 
     _queue.startListening();
     _bindNotificationRouter();
@@ -206,32 +234,15 @@ class RingRepository {
     _connSub?.cancel();
     _connSub = _transport.connectionState.listen((connected) {
       if (!connected) {
+        // Reconnect decision belongs to RingConnectionCoordinator —
+        // repository only reports the event.
         _disconnectController.add(null);
-        if (!_manualDisconnect &&
-            _savedAddress != null &&
-            !_connectInFlight) {
-          _scheduleReconnect();
-        }
       }
-    });
-  }
-
-  void _scheduleReconnect() {
-    _reconnectTimer?.cancel();
-    const backoffMs = [1000, 2000, 4000, 8000, 16000, 32000, 60000];
-    final delay = backoffMs[_reconnectAttempt.clamp(0, backoffMs.length - 1)];
-    _reconnectAttempt++;
-    debugPrint('[RING] reconnect in ${delay}ms attempt=$_reconnectAttempt');
-    _reconnectTimer = Timer(Duration(milliseconds: delay), () async {
-      if (_manualDisconnect || _savedAddress == null) return;
-      if (_transport.isConnected) return;
-      await connectByAddress(_savedAddress!);
     });
   }
 
   Future<void> disconnect({bool manual = true}) async {
     _manualDisconnect = manual;
-    _reconnectTimer?.cancel();
     await _notifSub?.cancel();
     await _connSub?.cancel();
     await _queue.stopListening();

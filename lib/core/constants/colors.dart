@@ -19,7 +19,7 @@ class AppColors {
   static const lightOrange = Color(0xFFE8AFA0);
 
   static const StressBlue = Color(0xFF408CFF);
-  static const StressGreen = Color(0xFF68A84A);
+  static const StressPurple = Color(0xFFA13ACA);
   static const StressYellow = Color(0xFFFFAE2B);
   static const StressOrange = Color(0xFFFF8000);
   static const StressRed = Color(0xFFE21C1C);

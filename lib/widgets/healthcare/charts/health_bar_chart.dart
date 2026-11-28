@@ -16,7 +16,7 @@ class StressZonePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final zones = [
       (0.0, 20.0, AppColors.StressBlue),
-      (20.0, 40.0, AppColors.StressGreen),
+      (20.0, 40.0, AppColors.StressPurple),
       (40.0, 60.0, AppColors.StressYellow),
       (60.0, 80.0, AppColors.StressOrange),
       (80.0, 100.0, AppColors.StressRed),
@@ -66,11 +66,20 @@ class HealthBarChart extends StatelessWidget {
           dataType == DataType.Steps ||
           dataType == DataType.Distance);
 
-  List<double> get _dayXTicks {
+  List<BarChartGroupData> _visibleData() {
+    if (range == ToggleRange.day || data.isEmpty) return data;
+    final window = getWindowX(range, dataType);
+    if (data.length <= window) return data;
+    final sorted = [...data]..sort((a, b) => a.x.compareTo(b.x));
+    return sorted.sublist(sorted.length - window);
+  }
+
+  List<double> _dayXTicks(List<BarChartGroupData> visible) {
     if (!_isHourlyActivityDay) {
+      final xs = visible.map((g) => g.x.toDouble()).toList()..sort();
       return computeSparseXTicks(
-        minX: 0,
-        maxX: (data.length - 1).toDouble(),
+        minX: xs.first,
+        maxX: xs.last,
         range: range,
         dataType: dataType,
       );
@@ -80,14 +89,15 @@ class HealthBarChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (data.isEmpty) {
-      return const SizedBox(
-        height: HealthChartTheme.chartHeight,
-        child: HealthChartEmpty(),
+    final visible = _visibleData();
+    if (visible.isEmpty) {
+      return SizedBox(
+        height: HealthChartTheme.chartHeightFor(context),
+        child: const HealthChartEmpty(),
       );
     }
 
-    final rods = data
+    final rods = visible
         .expand((g) => g.barRods)
         .where((r) => r.toY > 0)
         .map((r) => r.toY)
@@ -100,126 +110,153 @@ class HealthBarChart extends StatelessWidget {
     );
 
     final barWidth = getBarWidth(range, dataType);
-    final xTicks = _dayXTicks;
-    final xInterval = _xTitleInterval(xTicks);
-
-    final chart = BarChart(
-      BarChartData(
-        minY: bounds.minY,
-        maxY: bounds.maxY,
-        gridData: HealthChartTheme.grid(
-          horizontalInterval: bounds.intervalY,
-        ),
-        borderData: HealthChartTheme.border(),
-        extraLinesData: goalLineY != null
-            ? HealthChartTheme.referenceLine(
-                y: goalLineY!,
-                color: AppColors.lightOrange,
-              )
-            : null,
-        alignment: _isHourlyActivityDay
-            ? BarChartAlignment.spaceBetween
-            : BarChartAlignment.spaceAround,
-        groupsSpace: _isHourlyActivityDay ? 6 : 4,
-        titlesData: FlTitlesData(
-          topTitles: const AxisTitles(
-            sideTitles: SideTitles(showTitles: false),
-          ),
-          leftTitles: const AxisTitles(
-            sideTitles: SideTitles(showTitles: false),
-          ),
-          rightTitles: AxisTitles(
-            sideTitles: HealthChartTheme.ySideTitles(
-              bounds: bounds,
-              unit: unit,
-            ),
-          ),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: HealthChartTheme.bottomAxisSize,
-              interval: range == ToggleRange.day ? xInterval : null,
-              getTitlesWidget: (v, meta) {
-                if (range == ToggleRange.day &&
-                    !isNearChartTick(v, xTicks, tolerance: 0.4)) {
-                  return const SizedBox.shrink();
-                }
-                return SideTitleWidget(
-                  axisSide: meta.axisSide,
-                  space: 4,
-                  child: Text(
-                    _bottomLabel(v.toInt()),
-                    style: HealthChartTheme.axisLabelStyle(),
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-        barTouchData: BarTouchData(
-          touchCallback: (event, _) {
-            if (event is FlTapUpEvent) {
-              HapticFeedback.selectionClick();
-            }
-          },
-          touchTooltipData: BarTouchTooltipData(
-            tooltipPadding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 6,
-            ),
-            getTooltipColor: (_) => AppColors.mutePurple,
-            getTooltipItem: (group, groupIndex, rod, rodIndex) {
-              if (rod.toY <= 0) return null;
-              return HealthChartTooltip.barItem(
-                title: _bottomLabel(group.x.toInt()),
-                value: rod.toY.toStringAsFixed(
-                  dataType == DataType.Distance ? 2 : 0,
-                ),
-                unit: unit,
-              );
-            },
-          ),
-        ),
-        barGroups: data.map((g) {
-          if (g.barRods.isEmpty) return g;
-          final rod = g.barRods.first;
-          final isZero = rod.toY <= 0;
-          final color = isZero
-              ? Colors.transparent
-              : dataType == DataType.Stress
-                  ? HealthChartTheme.barColorForStress(rod.toY)
-                  : (rod.color ?? HealthChartTheme.lineColor(dataType));
-          return BarChartGroupData(
-            x: g.x,
-            barRods: [
-              BarChartRodData(
-                toY: isZero ? 0 : rod.toY,
-                fromY: rod.fromY,
-                color: color,
-                width: barWidth,
-                borderRadius: BorderRadius.vertical(
-                  top: Radius.circular(isZero ? 0 : 6),
-                ),
-              ),
-            ],
-          );
-        }).toList(),
-      ),
-      duration: HealthChartTheme.animationDuration,
-    );
+    final chartHeight = HealthChartTheme.chartHeightFor(context);
 
     return Semantics(
       label: '${dataType.name} bar chart',
       child: SizedBox(
-        height: HealthChartTheme.chartHeight,
-        child: Stack(
-          children: [
-            if (showStressZones)
-              Positioned.fill(
-                child: CustomPaint(painter: StressZonePainter()),
+        height: chartHeight,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final chartWidth = constraints.maxWidth;
+            final fontSize = HealthChartTheme.axisFontSizeFor(chartWidth);
+            final tickCap = maxBottomAxisTicks(chartWidth, range);
+            final xs = visible.map((g) => g.x.toDouble()).toList()..sort();
+            final xTicks = _isHourlyActivityDay
+                ? _dayXTicks(visible)
+                : computeSparseXTicks(
+                    minX: xs.first,
+                    maxX: xs.last,
+                    range: range,
+                    dataType: dataType,
+                    maxTicks: tickCap,
+                  );
+            final xInterval = _xTitleInterval(xTicks);
+            final compactWeek = range == ToggleRange.week && tickCap < 6;
+
+            final chart = BarChart(
+              BarChartData(
+                minY: bounds.minY,
+                maxY: bounds.maxY,
+                gridData: HealthChartTheme.grid(
+                  horizontalInterval: bounds.intervalY,
+                ),
+                borderData: HealthChartTheme.border(),
+                extraLinesData: goalLineY != null
+                    ? HealthChartTheme.referenceLine(
+                        y: goalLineY!,
+                        color: AppColors.lightOrange,
+                      )
+                    : null,
+                alignment: _isHourlyActivityDay
+                    ? BarChartAlignment.spaceBetween
+                    : BarChartAlignment.spaceAround,
+                groupsSpace: _isHourlyActivityDay ? 6 : 4,
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  leftTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  rightTitles: AxisTitles(
+                    sideTitles: HealthChartTheme.ySideTitles(
+                      bounds: bounds,
+                      unit: unit,
+                    ),
+                  ),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: HealthChartTheme.bottomAxisSize,
+                      interval: xInterval,
+                      getTitlesWidget: (v, meta) {
+                        if (!isNearChartTick(
+                          v,
+                          xTicks,
+                          tolerance: range == ToggleRange.day ? 0.4 : 0.55,
+                        )) {
+                          return const SizedBox.shrink();
+                        }
+                        return SideTitleWidget(
+                          axisSide: meta.axisSide,
+                          space: 4,
+                          child: Text(
+                            _bottomLabel(v.toInt(), compact: compactWeek),
+                            style: HealthChartTheme.axisLabelStyle(
+                              fontSize: fontSize,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.clip,
+                            softWrap: false,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                barTouchData: BarTouchData(
+                  touchCallback: (event, _) {
+                    if (event is FlTapUpEvent) {
+                      HapticFeedback.selectionClick();
+                    }
+                  },
+                  touchTooltipData: BarTouchTooltipData(
+                    tooltipPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    getTooltipColor: (_) => AppColors.mutePurple,
+                    getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                      if (rod.toY <= 0) return null;
+                      return HealthChartTooltip.barItem(
+                        title: _bottomLabel(group.x.toInt()),
+                        value: rod.toY.toStringAsFixed(
+                          dataType == DataType.Distance ? 2 : 0,
+                        ),
+                        unit: unit,
+                      );
+                    },
+                  ),
+                ),
+                barGroups: visible.map((g) {
+                  if (g.barRods.isEmpty) return g;
+                  final rod = g.barRods.first;
+                  final isZero = rod.toY <= 0;
+                  final color = isZero
+                      ? Colors.transparent
+                      : dataType == DataType.Stress
+                          ? HealthChartTheme.barColorForStress(rod.toY)
+                          : (rod.color ?? HealthChartTheme.lineColor(dataType));
+                  return BarChartGroupData(
+                    x: g.x,
+                    barRods: [
+                      BarChartRodData(
+                        toY: isZero ? 0 : rod.toY,
+                        fromY: rod.fromY,
+                        color: color,
+                        width: barWidth,
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(isZero ? 0 : 6),
+                        ),
+                      ),
+                    ],
+                  );
+                }).toList(),
               ),
-            chart,
-          ],
+              duration: HealthChartTheme.animationDuration,
+            );
+
+            return Stack(
+              children: [
+                if (showStressZones)
+                  Positioned.fill(
+                    child: CustomPaint(painter: StressZonePainter()),
+                  ),
+                chart,
+              ],
+            );
+          },
         ),
       ),
     );
@@ -227,10 +264,15 @@ class HealthBarChart extends StatelessWidget {
 
   double _xTitleInterval(List<double> ticks) {
     if (ticks.length < 2) return 1;
-    return ticks[1] - ticks[0];
+    var minStep = double.infinity;
+    for (var i = 1; i < ticks.length; i++) {
+      final d = ticks[i] - ticks[i - 1];
+      if (d > 0 && d < minStep) minStep = d;
+    }
+    return minStep.isFinite ? minStep : 1;
   }
 
-  String _bottomLabel(int xIndex) {
+  String _bottomLabel(int xIndex, {bool compact = false}) {
     if (range == ToggleRange.day) {
       return formatAxisX(
         xIndex.toDouble(),
@@ -240,11 +282,12 @@ class HealthBarChart extends StatelessWidget {
       );
     }
     try {
-      final dt = getDateTimeFromIndex(xIndex, range, dataType);
-      if (range == ToggleRange.halfYear) {
-        return '${dt.month}월';
-      }
-      return '${dt.month}/${dt.day}';
+      return formatAxisX(
+        xIndex.toDouble(),
+        range,
+        dataType: dataType,
+        compact: compact,
+      );
     } catch (_) {
       return '$xIndex';
     }

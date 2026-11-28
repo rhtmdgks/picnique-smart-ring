@@ -17,6 +17,39 @@ class HealthChartTheme {
   static const bottomAxisSize = 28.0;
   static const gridOpacity = 0.25;
 
+  /// Phone / tablet / landscape adaptive chart height.
+  static double chartHeightFor(BuildContext context, {double scale = 1}) {
+    final size = MediaQuery.sizeOf(context);
+    final shortest = size.shortestSide;
+    final tall = size.longestSide;
+    final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3);
+
+    double base;
+    if (shortest >= 600) {
+      // Tablet
+      base = (tall * 0.30).clamp(300.0, 420.0);
+    } else if (size.width > size.height) {
+      // Phone landscape
+      base = (size.height * 0.55).clamp(180.0, 240.0);
+    } else {
+      // Phone portrait
+      base = (tall * 0.28).clamp(220.0, 300.0);
+    }
+    return base * scale * textScale;
+  }
+
+  static double axisFontSizeFor(double chartWidth) {
+    if (chartWidth < 300) return 9;
+    if (chartWidth < 380) return 10;
+    return 11;
+  }
+
+  static TextStyle axisLabelStyle({double? fontSize}) => TextStyle(
+    color: AppColors.lightGray,
+    fontSize: fontSize ?? 11,
+    fontWeight: AppFontWeight.regular,
+  );
+
   /// SpO₂ 80% 미만은 임상적으로 위험 구간으로 표시한다.
   static const oxygenDangerThreshold = 80.0;
   static const oxygenNormalReference = 95.0;
@@ -28,7 +61,7 @@ class HealthChartTheme {
       case DataType.HeartRate:
         return AppColors.purple;
       case DataType.Oxygen:
-        return const Color(0xFF5AC8FA);
+        return AppColors.lightPurple;
       case DataType.Stress:
         return AppColors.StressOrange;
       default:
@@ -38,7 +71,7 @@ class HealthChartTheme {
 
   static Color barColorForStress(double value) {
     if (value < 20) return AppColors.StressBlue;
-    if (value < 40) return AppColors.StressGreen;
+    if (value < 40) return AppColors.StressPurple;
     if (value < 60) return AppColors.StressYellow;
     if (value < 80) return AppColors.StressOrange;
     return AppColors.StressRed;
@@ -152,12 +185,6 @@ class HealthChartTheme {
     );
   }
 
-  static TextStyle axisLabelStyle() => TextStyle(
-    color: AppColors.lightGray,
-    fontSize: 11,
-    fontWeight: AppFontWeight.regular,
-  );
-
   static List<Color> areaGradientColors(DataType type) {
     final c = lineColor(type);
     return [c.withValues(alpha: 0.12), c.withValues(alpha: 0.0)];
@@ -214,7 +241,7 @@ class HealthChartTheme {
         ),
         HorizontalLine(
           y: oxygenNormalReference,
-          color: const Color(0xFF5AC8FA).withValues(alpha: 0.45),
+          color: AppColors.lightPurple.withValues(alpha: 0.45),
           strokeWidth: 1,
           dashArray: [4, 6],
           label: HorizontalLineLabel(

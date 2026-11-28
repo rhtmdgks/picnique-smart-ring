@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_charging_live_activity.dart';
@@ -175,9 +173,10 @@ class BatteryNotificationService {
   static Future<void> onChargingState({
     required bool isCharging,
     int? battery,
+    bool isConnected = true,
+    String? ringName,
   }) async {
     if (!await isEnabled()) return;
-    if (!await hasNotificationPermission()) return;
 
     final wasCharging = _lastChargingState ?? false;
     _lastChargingState = isCharging;
@@ -185,26 +184,27 @@ class BatteryNotificationService {
     if (isCharging) {
       _fullChargeNotified = false;
       if (!wasCharging) {
-        await _showChargingStarted(battery);
         _lastChargingProgressLevel = battery;
         _lastChargingProgressAt = DateTime.now();
       }
-      if (Platform.isIOS) {
-        await RingChargingLiveActivity.sync(
-          isCharging: true,
-          battery: battery,
-        );
-      }
+      // iOS: Live Activity only (no banner alert).
+      // Android: Live Update (16+) / FGS ongoing (15-).
+      await RingChargingLiveActivity.sync(
+        isCharging: true,
+        battery: battery,
+        isConnected: isConnected,
+        ringName: ringName ?? '스마트링',
+      );
       return;
     }
 
     if (wasCharging) {
-      if (Platform.isIOS) {
-        await RingChargingLiveActivity.sync(isCharging: false, battery: battery);
-      }
+      await RingChargingLiveActivity.end();
       final level = battery ?? _lastChargingProgressLevel ?? 0;
       if (level >= fullChargeThreshold && !_fullChargeNotified) {
-        await _showFullChargeAlert(level);
+        if (await hasNotificationPermission()) {
+          await _showFullChargeAlert(level);
+        }
         _fullChargeNotified = true;
       }
       await _plugin.cancel(_chargingNotificationId);
@@ -213,11 +213,14 @@ class BatteryNotificationService {
     }
   }
 
-  static Future<void> onChargingProgress(int? battery) async {
+  static Future<void> onChargingProgress(
+    int? battery, {
+    bool isConnected = true,
+    String? ringName,
+  }) async {
     if (battery == null) return;
     if (!await isEnabled()) return;
     if (_lastChargingState != true) return;
-    if (!await hasNotificationPermission()) return;
 
     final lastLevel = _lastChargingProgressLevel;
     final lastAt = _lastChargingProgressAt;
@@ -227,18 +230,24 @@ class BatteryNotificationService {
         ? const Duration(hours: 1)
         : now.difference(lastAt);
 
-    if (levelDelta < 5 && timeElapsed.inMinutes < 10) return;
-
-    await _showChargingProgress(battery);
-    _lastChargingProgressLevel = battery;
-    _lastChargingProgressAt = now;
-
-    if (Platform.isIOS) {
-      await RingChargingLiveActivity.sync(isCharging: true, battery: battery);
+    // Live Activity / Live Update: update more frequently than old banners.
+    final shouldUpdateSurface =
+        levelDelta >= 1 || timeElapsed.inMinutes >= 1;
+    if (shouldUpdateSurface) {
+      await RingChargingLiveActivity.sync(
+        isCharging: true,
+        battery: battery,
+        isConnected: isConnected,
+        ringName: ringName ?? '스마트링',
+      );
+      _lastChargingProgressLevel = battery;
+      _lastChargingProgressAt = now;
     }
 
     if (battery >= fullChargeThreshold && !_fullChargeNotified) {
-      await _showFullChargeAlert(battery);
+      if (await hasNotificationPermission()) {
+        await _showFullChargeAlert(battery);
+      }
       _fullChargeNotified = true;
     }
   }
@@ -270,23 +279,6 @@ class BatteryNotificationService {
     }
   }
 
-  static Future<void> _showChargingStarted(int? battery) async {
-    final body = battery != null && battery > 0
-        ? '스마트링 충전을 시작했습니다. ($battery%)'
-        : '스마트링 충전을 시작했습니다.';
-    await _showChargingNotification(
-      title: '스마트링 충전 중',
-      body: body,
-    );
-  }
-
-  static Future<void> _showChargingProgress(int battery) async {
-    await _showChargingNotification(
-      title: '스마트링 충전 중',
-      body: '충전 중 · $battery%',
-    );
-  }
-
   static Future<void> _showFullChargeAlert(int battery) async {
     try {
       await _plugin.show(
@@ -312,37 +304,6 @@ class BatteryNotificationService {
       await _plugin.cancel(_chargingNotificationId);
     } catch (e) {
       debugPrint('[CHARGING_ALERT] full charge show failed: $e');
-    }
-  }
-
-  static Future<void> _showChargingNotification({
-    required String title,
-    required String body,
-  }) async {
-    try {
-      await _plugin.show(
-        _chargingNotificationId,
-        title,
-        body,
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            _chargingChannelId,
-            _chargingChannelName,
-            channelDescription: '스마트링 충전 상태를 알려줍니다.',
-            importance: Importance.defaultImportance,
-            priority: Priority.defaultPriority,
-            icon: '@mipmap/ic_launcher',
-            ongoing: true,
-          ),
-          iOS: DarwinNotificationDetails(
-            presentAlert: true,
-            presentBadge: true,
-            presentSound: false,
-          ),
-        ),
-      );
-    } catch (e) {
-      debugPrint('[CHARGING_ALERT] show failed: $e');
     }
   }
 }

@@ -3,7 +3,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// iOS Dynamic Island / Live Activity 충전 표시 (iOS 16.2+).
+/// Cross-platform charging / measurement status surface.
+///
+/// - iOS 16.2+: ActivityKit Live Activity (Lock Screen + Dynamic Island)
+/// - Android 16+: ProgressStyle Live Update
+/// - Android 15-: ChargingForegroundService + ongoing notification
 class RingChargingLiveActivity {
   RingChargingLiveActivity._();
 
@@ -14,15 +18,41 @@ class RingChargingLiveActivity {
   static Future<void> sync({
     required bool isCharging,
     int? battery,
+    bool isConnected = true,
+    String ringName = '스마트링',
+    String? measurementLabel,
+    String? abnormalValue,
+    bool showStopMeasurement = false,
   }) async {
-    if (!Platform.isIOS) return;
+    if (!Platform.isIOS && !Platform.isAndroid) return;
     try {
       await _channel.invokeMethod('syncChargingActivity', {
         'isCharging': isCharging,
         'battery': battery ?? 0,
+        'isConnected': isConnected,
+        'ringName': ringName,
+        'measurementLabel': measurementLabel,
+        'abnormalValue': abnormalValue,
+        'showStopMeasurement': showStopMeasurement,
       });
     } catch (e) {
       debugPrint('[CHARGING_LIVE_ACTIVITY] sync failed: $e');
+    }
+  }
+
+  static Future<void> end() async {
+    if (!Platform.isIOS && !Platform.isAndroid) return;
+    try {
+      if (Platform.isAndroid) {
+        await _channel.invokeMethod('endChargingActivity');
+      } else {
+        await _channel.invokeMethod('syncChargingActivity', {
+          'isCharging': false,
+          'battery': 0,
+        });
+      }
+    } catch (e) {
+      debugPrint('[CHARGING_LIVE_ACTIVITY] end failed: $e');
     }
   }
 }

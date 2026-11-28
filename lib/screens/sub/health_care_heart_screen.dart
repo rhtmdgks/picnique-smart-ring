@@ -2,7 +2,6 @@ import '../../integrations/rwfit/ring_backend.dart';
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide Column;
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
@@ -145,10 +144,10 @@ class _HealthCareHeartScreenState extends State<HealthCareHeartScreen> {
 
     setState(() => _latestLoading = true);
     try {
-      // iOS: bulk HR sync는 pending import·수동 측정과 BLE 충돌 → DB만 갱신
+      // Dart BLE 직렬 큐 — iOS/Android 모두 0x15 → DB 동기화 가능.
       if (syncFromRing) {
         await RingBackend.refresh(() async {
-          if (!Platform.isIOS) await syncRecent3DaysHeartToDb(BleCommandQueue.channel);
+          await syncRecent3DaysHeartToDb(BleCommandQueue.channel);
         });
       }
       final db = DbManager.I.heartDB;

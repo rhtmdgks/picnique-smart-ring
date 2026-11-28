@@ -7,7 +7,8 @@ plugins {
 
 android {
     namespace = "kr.picnique.smartring.picnique_rosary_healthcare_smartring"
-    compileSdk = flutter.compileSdkVersion
+    // Android 16 Live Updates (ProgressStyle) requires compileSdk 36+.
+    compileSdk = maxOf(flutter.compileSdkVersion, 36)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -26,7 +27,7 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(24, flutter.minSdkVersion)
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = maxOf(flutter.targetSdkVersion, 36)
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -50,4 +51,5 @@ dependencies {
     implementation("androidx.localbroadcastmanager:localbroadcastmanager:1.1.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.13.1")
+    implementation("androidx.core:core-ktx:1.16.0")
 }

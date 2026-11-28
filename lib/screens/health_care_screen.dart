@@ -97,7 +97,8 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
       futures.add(fStress);
 
       Future<(int?, int?)>? fSleep;
-      fSleep = BleRepository.getTodaySleepHM(dayOffset: 0);
+      // 야간 주 수면만 — 낮잠은 합산하지 않는다.
+      fSleep = BleRepository.getTodayNightSleepHM();
       futures.add(fSleep);
 
       final fHr = BleRepository.getLatestHeartRate();

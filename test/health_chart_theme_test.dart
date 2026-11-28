@@ -77,5 +77,56 @@ void main() {
       expect(ticks.length, lessThanOrEqualTo(6));
       expect(ticks.first, 0);
     });
+
+    test('week ticks are integers and respect maxTicks', () {
+      final ticks = computeSparseXTicks(
+        minX: 100,
+        maxX: 106,
+        range: ToggleRange.week,
+        dataType: DataType.HeartRate,
+        maxTicks: 4,
+      );
+      expect(ticks.length, lessThanOrEqualTo(4));
+      expect(ticks.first, 100);
+      expect(ticks.last, 106);
+      for (final t in ticks) {
+        expect(t, t.roundToDouble());
+      }
+    });
+
+    test('month ticks stay sparse on narrow width', () {
+      final cap = maxBottomAxisTicks(280, ToggleRange.month);
+      expect(cap, lessThanOrEqualTo(8));
+      final ticks = computeSparseXTicks(
+        minX: 0,
+        maxX: 29,
+        range: ToggleRange.month,
+        dataType: DataType.Stress,
+        maxTicks: cap,
+      );
+      expect(ticks.length, lessThanOrEqualTo(cap));
+      expect(ticks.first, 0);
+      expect(ticks.last, 29);
+    });
+
+    test('visibleXWindow clips to last N days', () {
+      final w = visibleXWindow(
+        dataMinX: 0,
+        dataMaxX: 90,
+        range: ToggleRange.month,
+        dataType: DataType.HeartRate,
+      );
+      expect(w.maxX - w.minX, 30); // window 31 → span 30
+    });
+
+    test('week compact axis uses day only', () {
+      final label = formatAxisX(
+        0,
+        ToggleRange.week,
+        dataType: DataType.HeartRate,
+        compact: true,
+      );
+      expect(label.contains('/'), isFalse);
+    });
   });
 }

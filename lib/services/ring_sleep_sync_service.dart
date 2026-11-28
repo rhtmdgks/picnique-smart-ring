@@ -1,16 +1,17 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/ring_measurement_policy.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
+import 'package:picnique_rosary_healthcare_smartring/core/enum/sleep.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ble_command_queue.dart';
 import 'package:picnique_rosary_healthcare_smartring/ring/repository/ring_repository.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_session_arbiter.dart';
+import 'package:picnique_rosary_healthcare_smartring/services/sleep_session_classifier.dart';
 
 /// 이벤트 기반 수면 sync — 주기 폴링 대신 다음 시점에만 pull 한다:
 ///
@@ -25,9 +26,11 @@ class RingSleepSyncService {
   RingSleepSyncService._();
   static final RingSleepSyncService instance = RingSleepSyncService._();
 
-  bool _syncing = false;
+  Future<void>? _summaryInFlight;
   DateTime? _lastSummaryAt;
   HealthDataRefreshNotifier? _refreshNotifier;
+
+  static const Duration _dedupeWindow = Duration(minutes: 2);
 
   @visibleForTesting
   DateTime? get lastSummaryAt => _lastSummaryAt;
@@ -37,11 +40,33 @@ class RingSleepSyncService {
   }
 
   /// 최근 수면 요약을 pull 해 SleepDetails 테이블에 저장한다.
+  ///
+  /// Connect + deferred day-boundary 가 동시에 호출해도 in-flight Future 를
+  /// 조인하고, 최근 성공 2분 이내면 스킵한다.
   Future<void> syncSummary({int days = 3}) async {
-    if (_syncing) {
-      debugPrint('[SLEEP_SYNC] skipped — already syncing');
+    final inFlight = _summaryInFlight;
+    if (inFlight != null) {
+      debugPrint('[SLEEP_SYNC] join in-flight summary');
+      await inFlight;
       return;
     }
+    final last = _lastSummaryAt;
+    if (last != null && DateTime.now().difference(last) < _dedupeWindow) {
+      debugPrint('[SLEEP_SYNC] skipped — synced <2m ago');
+      return;
+    }
+    final run = _syncSummaryBody(days: days);
+    _summaryInFlight = run;
+    try {
+      await run;
+    } finally {
+      if (identical(_summaryInFlight, run)) {
+        _summaryInFlight = null;
+      }
+    }
+  }
+
+  Future<void> _syncSummaryBody({required int days}) async {
     if (!await _hasPairedRing()) return;
     if (!RingRepository.instance.isConnected ||
         !RingRepository.instance.isDiscoveryComplete) {
@@ -57,29 +82,32 @@ class RingSleepSyncService {
       debugPrint('[SLEEP_SYNC] skipped — ring session busy');
       return;
     }
-    _syncing = true;
     var savedNights = 0;
-    try {
-      await DbManager.I.open();
-      final nights = await _pullAllNights();
-      if (nights == null) return;
+    await DbManager.I.open();
+    final nights = await _pullAllNights();
+    if (nights == null) return;
 
-      for (final night in nights) {
-        final daysAgo = night.daysAgo;
-        if (daysAgo != null && daysAgo >= days) continue;
-        if (night.segments.isEmpty) continue;
-        await _saveNight(night.segments);
-        savedNights++;
+    for (final night in nights) {
+      final daysAgo = night.daysAgo;
+      if (daysAgo != null && daysAgo >= days) continue;
+      if (night.segments.isEmpty) continue;
+      // 야간 주 수면만 저장 — 주간(낮잠) 후보는 버리기.
+      if (!_isCredibleNight(night.segments)) {
+        debugPrint(
+          '[SLEEP_SYNC] skip non-night session '
+          '(${_describeNight(night.segments)})',
+        );
+        continue;
       }
-      _lastSummaryAt = DateTime.now();
-      if (savedNights > 0) {
-        _refreshNotifier?.notifyChanged(DataType.Sleep);
-        debugPrint('[SLEEP_SYNC] done — $savedNights night(s) saved');
-      } else {
-        debugPrint('[SLEEP_SYNC] done — no nights with stages');
-      }
-    } finally {
-      _syncing = false;
+      await _saveNight(night.segments);
+      savedNights++;
+    }
+    _lastSummaryAt = DateTime.now();
+    if (savedNights > 0) {
+      _refreshNotifier?.notifyChanged(DataType.Sleep);
+      debugPrint('[SLEEP_SYNC] done — $savedNights night(s) saved');
+    } else {
+      debugPrint('[SLEEP_SYNC] done — no nights with stages');
     }
   }
 
@@ -242,9 +270,67 @@ class RingSleepSyncService {
     return segments;
   }
 
-  /// 한 밤 윈도우 저장 — 기존 행과 dedupe:
-  /// 같은 윈도우와 겹치는 기존 행을 지우고 새 세그먼트로 교체한다
-  /// (probe 로 저장된 부분 데이터를 최신 전체 데이터가 대체).
+  /// 펌웨어 저녁 정적 오탐(예: 18~22 light-only)을 DB에 넣지 않는다.
+  static bool _isCredibleNight(List<_SleepSegment> segments) {
+    var sleepSec = 0;
+    var hasDeepOrRem = false;
+    DateTime? windowStart;
+    DateTime? windowEnd;
+    for (final s in segments) {
+      if (s.type == 3 || s.type == 4) hasDeepOrRem = true;
+      if (s.type == 2 || s.type == 3 || s.type == 4) {
+        sleepSec += s.end.difference(s.start).inSeconds;
+      }
+      if (windowStart == null || s.start.isBefore(windowStart)) {
+        windowStart = s.start;
+      }
+      if (windowEnd == null || s.end.isAfter(windowEnd)) {
+        windowEnd = s.end;
+      }
+    }
+    final sleepMin = sleepSec ~/ 60;
+    if (sleepMin < RingMeasurementPolicy.sleepSaveMinTotalMinutes) {
+      return false;
+    }
+    if (!hasDeepOrRem &&
+        sleepMin < RingMeasurementPolicy.sleepSaveMinLightOnlyMinutes) {
+      return false;
+    }
+    // Light-only 저녁 정적: 23시 전에 끝나는 세션은 overnight 수면으로 보지 않음.
+    if (!hasDeepOrRem && windowStart != null && windowEnd != null) {
+      if (windowEnd.hour < 23 &&
+          windowStart.hour >= 17 &&
+          windowStart.day == windowEnd.day) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static String _describeNight(List<_SleepSegment> segments) {
+    var sleepSec = 0;
+    var deepRem = false;
+    DateTime? a;
+    DateTime? b;
+    for (final s in segments) {
+      if (s.type == 3 || s.type == 4) deepRem = true;
+      if (s.type == 2 || s.type == 3 || s.type == 4) {
+        sleepSec += s.end.difference(s.start).inSeconds;
+      }
+      a = a == null || s.start.isBefore(a) ? s.start : a;
+      b = b == null || s.end.isAfter(b) ? s.end : b;
+    }
+    return '${a ?? "?"}~${b ?? "?"} ${sleepSec ~/ 60}m '
+        'deepRem=$deepRem';
+  }
+
+  /// 세션 단위 저장.
+  ///
+  /// - `source_key = {deviceAddress|unknown}|{sessionStartUtcEpochMinute}` 로
+  ///   세션 upsert — 진행 중 수면의 end 연장도 같은 세션에 반영된다.
+  /// - stage 교체는 **해당 session_id 행만** 지운다. 과거 `_saveNight()` 의
+  ///   시간-겹침 삭제는 같은 시간대 다른 낮잠/세션까지 지웠다.
+  /// - 사용자 분류(user_kind)는 upsert 에서 보존된다.
   Future<void> _saveNight(List<_SleepSegment> segments) async {
     final db = DbManager.I.appDB;
 
@@ -255,9 +341,29 @@ class RingSleepSyncService {
       if (s.end.isAfter(windowEnd)) windowEnd = s.end;
     }
 
+    final deviceAddress = RingRepository.instance.deviceAddress;
+    final sourceKey = '${deviceAddress ?? 'unknown'}|'
+        '${windowStart.toUtc().millisecondsSinceEpoch ~/ 60000}';
+
+    final span = SleepSessionSpan(
+      startLocal: windowStart,
+      endLocal: windowEnd,
+    );
+    const classifier = SleepSessionClassifier();
+    final kind = classifier.classify(span);
+    // 이중 방어 — classifier 가 night 가 아니면 DB 에 넣지 않는다.
+    if (kind != SleepSessionKind.night) {
+      debugPrint(
+        '[SLEEP_SYNC] drop non-night classification=${kind.name} '
+        '$windowStart~$windowEnd',
+      );
+      return;
+    }
+
     DateTime day0(DateTime d) => DateTime(d.year, d.month, d.day);
 
     // 자정 경계 분할 — 기존 SleepDetails 스키마(date=일자, start/end/type) 유지.
+    // 세션 정체성은 session_id 로 이어지므로 UI 는 두 날짜로 쪼개지 않는다.
     final inserts = <SleepDetailsCompanion>[];
     for (final seg in segments) {
       var cur = seg.start;
@@ -276,26 +382,21 @@ class RingSleepSyncService {
     }
     if (inserts.isEmpty) return;
 
-    await db.transaction(() async {
-      // 밤 윈도우와 겹치는 기존 행 제거 (start < windowEnd AND end > windowStart)
-      await (db.delete(db.sleepDetails)
-            ..where(
-              (t) =>
-                  t.start.isSmallerThanValue(windowEnd) &
-                  t.end.isBiggerThanValue(windowStart),
-            ))
-          .go();
-      await db.batch(
-        (b) => b.insertAll(
-          db.sleepDetails,
-          inserts,
-          mode: InsertMode.insertOrIgnore,
-        ),
-      );
-    });
+    final sessionId = await db.upsertSleepSession(
+      sourceKey: sourceKey,
+      deviceAddress: deviceAddress,
+      startAtUtc: windowStart.toUtc(),
+      endAtUtc: windowEnd.toUtc(),
+      wakeDayKey: span.wakeDayKey,
+      timezoneOffsetMinutes: windowStart.timeZoneOffset.inMinutes,
+      autoKind: kind,
+      confidence: null,
+    );
+    await db.replaceSessionStages(sessionId, inserts);
+
     debugPrint(
-      '[SLEEP_SYNC] night $windowStart~$windowEnd saved '
-      '(${inserts.length} rows)',
+      '[SLEEP_SYNC] session#$sessionId ($sourceKey, ${kind.name}) '
+      '$windowStart~$windowEnd saved (${inserts.length} rows)',
     );
   }
 

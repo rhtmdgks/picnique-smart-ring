@@ -46,6 +46,7 @@ String formatAxisX(
   ToggleRange range, {
   required DataType dataType,
   DateTime? dayAnchor,
+  bool compact = false,
 }) {
   final dt = _dateTimeFromChartX(
     xIndex,
@@ -61,8 +62,11 @@ String formatAxisX(
       if (h == 23) return '23';
       return '$h';
     case ToggleRange.week:
-      return formatChartMd(dt);
+      // Narrow width: day only; roomy: M/D
+      return compact ? '${dt.day}' : '${dt.month}/${dt.day}';
     case ToggleRange.month:
+      // Month boundary keeps M/D so users know which month.
+      if (dt.day == 1) return '${dt.month}/${dt.day}';
       return '${dt.day}';
     case ToggleRange.halfYear:
       return '${dt.month}월';
@@ -86,12 +90,39 @@ DateTime _dateTimeFromChartX(
   return getDateTimeFromIndex(xIndex.round(), range, dataType);
 }
 
-/// Returns 4–5 tick positions for the x-axis (avoids label overlap).
+/// How many bottom labels fit without overlap for [chartWidth].
+int maxBottomAxisTicks(
+  double chartWidth,
+  ToggleRange range, {
+  double rightAxisReserve = 44,
+}) {
+  final labelMinWidth = switch (range) {
+    ToggleRange.day => 28.0,
+    ToggleRange.week => 40.0,
+    ToggleRange.month => 28.0,
+    ToggleRange.halfYear => 36.0,
+  };
+  final usable = chartWidth - rightAxisReserve - 8;
+  if (usable <= labelMinWidth) return 2;
+  final raw = (usable / labelMinWidth).floor();
+  final cap = switch (range) {
+    ToggleRange.day => 6,
+    ToggleRange.week => 7,
+    ToggleRange.month => 8,
+    ToggleRange.halfYear => 4,
+  };
+  return raw.clamp(2, cap);
+}
+
+/// Returns sparse tick positions for the x-axis (avoids label overlap).
+///
+/// Pass [maxTicks] from [maxBottomAxisTicks] when chart width known.
 List<double> computeSparseXTicks({
   required double minX,
   required double maxX,
   required ToggleRange range,
   required DataType dataType,
+  int? maxTicks,
 }) {
   if (maxX <= minX) return [minX];
 
@@ -106,25 +137,59 @@ List<double> computeSparseXTicks({
       if (ticks.isEmpty || ticks.last < maxX - step / 2) {
         ticks.add(maxX);
       }
+      final cap = maxTicks;
+      if (cap != null && ticks.length > cap) {
+        return _integerTicks(ticks.first, ticks.last, cap);
+      }
       return ticks;
     case ToggleRange.week:
-      return _evenlySpacedTicks(minX, maxX, 4);
+      return _integerTicks(minX, maxX, maxTicks ?? 7);
     case ToggleRange.month:
-      return _evenlySpacedTicks(minX, maxX, 5);
+      return _integerTicks(minX, maxX, maxTicks ?? 5);
     case ToggleRange.halfYear:
-      return _evenlySpacedTicks(minX, maxX, 4);
+      return _integerTicks(minX, maxX, maxTicks ?? 3);
   }
 }
 
-List<double> _evenlySpacedTicks(double minX, double maxX, int count) {
-  if (count <= 1) return [minX];
-  final span = maxX - minX;
-  final step = span / (count - 1);
-  return List.generate(count, (i) => minX + step * i);
+/// Evenly spaced **integer** ticks including endpoints (no fractional day labels).
+List<double> _integerTicks(double minX, double maxX, int maxCount) {
+  final lo = minX.round();
+  final hi = maxX.round();
+  if (hi <= lo) return [lo.toDouble()];
+  final span = hi - lo;
+  if (span + 1 <= maxCount) {
+    return List.generate(span + 1, (i) => (lo + i).toDouble());
+  }
+  final count = maxCount.clamp(2, span + 1);
+  final ticks = <double>{lo.toDouble(), hi.toDouble()};
+  for (var i = 1; i < count - 1; i++) {
+    final t = lo + ((span * i) / (count - 1)).round();
+    ticks.add(t.toDouble());
+  }
+  final sorted = ticks.toList()..sort();
+  return sorted;
 }
 
 bool isNearChartTick(double value, List<double> ticks, {double tolerance = 0.6}) {
   return ticks.any((t) => (value - t).abs() <= tolerance);
+}
+
+/// Clamp chart series to the visible range window (last N points).
+({double minX, double maxX}) visibleXWindow({
+  required double dataMinX,
+  required double dataMaxX,
+  required ToggleRange range,
+  required DataType dataType,
+}) {
+  if (range == ToggleRange.day) {
+    return (minX: dataMinX, maxX: dataMaxX);
+  }
+  final window = getWindowX(range, dataType);
+  final span = window - 1;
+  if (dataMaxX - dataMinX <= span) {
+    return (minX: dataMinX, maxX: dataMaxX);
+  }
+  return (minX: dataMaxX - span, maxX: dataMaxX);
 }
 
 String formatTooltipXLegacy(double xMs, ToggleRange range) {

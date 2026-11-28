@@ -10,6 +10,7 @@ import 'package:picnique_rosary_healthcare_smartring/ring/commands/sleep_command
 import 'package:picnique_rosary_healthcare_smartring/ring/repository/ring_repository.dart';
 import 'package:picnique_rosary_healthcare_smartring/ring/transport/ring_command_queue.dart'
     as ring_queue;
+import 'package:picnique_rosary_healthcare_smartring/services/ring_firmware_history_sync.dart';
 
 enum BleOpPriority { connection, manual, uiFresh, backgroundSync }
 
@@ -54,11 +55,8 @@ class BleCommandQueue {
   static Future<void> waitUntilQueueIdle({
     Duration timeout = const Duration(seconds: 30),
   }) async {
-    final deadline = DateTime.now().add(timeout);
-    while (DateTime.now().isBefore(deadline)) {
-      if (_repo.isConnected) return;
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    }
+    // Waits on the actual transaction queue, not just link state.
+    await _repo.waitQueueIdle(timeout: timeout);
   }
 
   static Future<void> awaitAutoMeasureDrain({
@@ -116,6 +114,18 @@ class BleCommandQueue {
     }
   }
 
+  /// Retries only when the queue's staged recovery makes another attempt
+  /// meaningful. QUEUE_CLOSED / SESSION_CHANGED / NOT_CONNECTED /
+  /// cancellation mean the session is gone — retrying the same call would
+  /// just re-fail (or hit a brand-new session with a stale request).
+  static const Set<String> _nonRetryableCodes = {
+    'QUEUE_CLOSED',
+    'SESSION_CHANGED',
+    'NOT_CONNECTED',
+    'BIG_DATA_UNAVAILABLE',
+    autoCancelledCode,
+  };
+
   static Future<T?> runWithSessionRetry<T>(
     Future<T?> Function() action, {
     int maxAttempts = 3,
@@ -123,6 +133,11 @@ class BleCommandQueue {
     for (var i = 0; i < maxAttempts; i++) {
       try {
         return await action();
+      } on PlatformException catch (e) {
+        if (_nonRetryableCodes.contains(e.code) || i == maxAttempts - 1) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 400 * (i + 1)));
       } catch (e) {
         if (i == maxAttempts - 1) rethrow;
         await Future<void>.delayed(Duration(milliseconds: 400 * (i + 1)));
@@ -146,7 +161,21 @@ class BleCommandQueue {
     dynamic arguments,
     BleOpPriority priority,
   ) async {
-    _mapPriority(priority); // reserved for future queue priority wiring
+    // Priority flows to RingCommandQueue via a Zone value so every command
+    // class in the call tree enqueues at the caller's priority without
+    // threading a parameter through each method.
+    return runZoned(
+      () => _dispatchInner(method, arguments),
+      zoneValues: {
+        ring_queue.ringCommandPriorityZoneKey: _mapPriority(priority),
+      },
+    );
+  }
+
+  static Future<dynamic> _dispatchInner(
+    String method,
+    dynamic arguments,
+  ) async {
     switch (method) {
       case 'connectDirectly':
       case 'reconnectKnownDevice':
@@ -195,23 +224,45 @@ class BleCommandQueue {
         if (!_repo.isConnected || !_repo.isDiscoveryComplete) {
           throw PlatformException(code: 'NOT_CONNECTED');
         }
-        final samples = await _repo.activity.fetchHistory(daysAgo: 0);
+        // Ring daysAgo is ring-calendar day. After UTC setTime (legacy) or near
+        // midnight, local "today" slots can sit in daysAgo 0 and/or 1 — fetch
+        // both and keep only phone-local calendar day.
+        final now = DateTime.now();
+        final today0 = DateTime(now.year, now.month, now.day);
+        final result0 = await _repo.activity.fetchHistory(daysAgo: 0);
+        List<ActivitySample> samples1 = const [];
+        try {
+          final result1 = await _repo.activity.fetchHistory(daysAgo: 1);
+          samples1 = result1.samples;
+        } catch (e) {
+          debugPrint('[SPORT] syncTodaySport daysAgo=1 skip: $e');
+        }
         var steps = 0;
         var cal = 0;
         var dist = 0;
-        for (final s in samples) {
+        var kept = 0;
+        for (final s in [...result0.samples, ...samples1]) {
+          final day = DateTime(
+            s.timestamp.year,
+            s.timestamp.month,
+            s.timestamp.day,
+          );
+          if (day != today0) continue;
+          kept++;
           steps += s.steps;
           cal += s.calories;
           dist += s.distanceMeters;
         }
         debugPrint(
-          '[SPORT] syncTodaySport slots=${samples.length} '
+          '[SPORT] syncTodaySport slots0=${result0.samples.length} '
+          'slots1=${samples1.length} kept=$kept complete0=${result0.complete} '
           'steps=$steps cal=$cal dist=$dist',
         );
         return {
           'totalSteps': steps,
           'calorie': cal,
           'walkDistance': dist,
+          'complete': result0.complete,
         };
       case 'syncSportDetail':
         if (!_repo.isConnected || !_repo.isDiscoveryComplete) {
@@ -220,12 +271,17 @@ class BleCommandQueue {
         final dayOffset = _asInt(
           (arguments is Map ? arguments['dayOffset'] : null),
         );
-        final details =
+        final detailResult =
             await _repo.activity.fetchDetailMaps(daysAgo: dayOffset);
         debugPrint(
-          '[SPORT] syncSportDetail offset=$dayOffset slots=${details.length}',
+          '[SPORT] syncSportDetail offset=$dayOffset '
+          'slots=${detailResult.details.length} '
+          'complete=${detailResult.complete}',
         );
-        return {'details': details};
+        return {
+          'details': detailResult.details,
+          'complete': detailResult.complete,
+        };
       case 'syncSleepNew':
       case 'syncSleepDisplay':
         if (!_repo.isConnected || !_repo.isDiscoveryComplete) {
@@ -311,16 +367,42 @@ class BleCommandQueue {
         }
         return {'nights': nights};
       case 'syncHeartRate':
-        final day = DateTime.now().toUtc();
-        final log = await _repo.hrHistory.fetchDayLog(day);
-        return {'samples': log?.samples.length ?? 0};
+        // Local calendar day — HR request/sample policy is ring-local wall clock.
+        final log = await _repo.hrHistory.fetchDayLog(DateTime.now());
+        if (log != null) {
+          final inserted = await RingFirmwareHistorySync.saveHeartLog(
+            log,
+            deviceAddress: _repo.deviceAddress,
+          );
+          return {
+            'samples': log.samples.length,
+            'inserted': inserted,
+            'intervalMinutes': log.intervalMinutes,
+          };
+        }
+        return {'samples': 0, 'inserted': 0};
       case 'collectHealthIfIdle':
         if (_manualInFlight > 0 || _autoAborted) return false;
         try {
-          await _repo.hrHistory.fetchDay(DateTime.now().toUtc());
-          await _repo.activity.fetchHistory(daysAgo: 0);
-        } catch (_) {}
-        return true;
+          final args = arguments is Map ? arguments : const <dynamic, dynamic>{};
+          final force = args['force'] == true;
+          // force(재연결): 최근 3일. 주기 tick: 오늘만 (가벼움).
+          final saved = await RingFirmwareHistorySync.collectConnected(
+            days: force ? 3 : 1,
+            deviceAddress: _repo.deviceAddress,
+          );
+          // Sport remains on syncSportDetail / live activity path.
+          try {
+            await _repo.activity.fetchHistory(daysAgo: 0);
+          } catch (e) {
+            debugPrint('[BLE] collectHealthIfIdle activity peek failed: $e');
+          }
+          debugPrint('[BLE] collectHealthIfIdle saved=$saved force=$force');
+          return true;
+        } catch (e) {
+          debugPrint('[BLE] collectHealthIfIdle partial failure: $e');
+          return false;
+        }
       case 'getBluetoothState':
         final on = await _repo.ensurePermissions();
         return on ? 'on' : 'off';

@@ -1,5 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_formatters.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_theme.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/bar.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart';
@@ -24,23 +25,38 @@ class HealthSleepStackedChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (windowX, intervalX, unitX) = switch (range) {
-      ToggleRange.week => (7, 1, UnitX.day),
-      ToggleRange.month => (30, 4, UnitX.day),
-      ToggleRange.halfYear => (3, 1, UnitX.month),
-      ToggleRange.day => (1, 1, UnitX.day),
-    };
+    final chartHeight = HealthChartTheme.chartHeightFor(context);
 
     return SizedBox(
-      height: HealthChartTheme.chartHeight,
-      child: StackedBarGraph(
-        windowX: windowX.toDouble(),
-        intervalX: intervalX.toDouble(),
-        intervalYFunc: intervalYFunc,
-        unitX: unitX,
-        data: data,
-        monthBaseStart: monthBaseStart,
-        limitedMaxY: 600,
+      height: chartHeight,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final tickCap = maxBottomAxisTicks(constraints.maxWidth, range);
+          final (windowX, baseInterval, unitX) = switch (range) {
+            ToggleRange.week => (7, 1, UnitX.day),
+            ToggleRange.month => (30, 4, UnitX.day),
+            ToggleRange.halfYear => (3, 1, UnitX.month),
+            ToggleRange.day => (1, 1, UnitX.day),
+          };
+
+          // Widen label step when chart is narrow so X labels never overlap.
+          final intervalX = switch (range) {
+            ToggleRange.week => (windowX / tickCap).ceil().clamp(1, 7),
+            ToggleRange.month => (windowX / tickCap).ceil().clamp(1, 15),
+            ToggleRange.halfYear => baseInterval,
+            ToggleRange.day => baseInterval,
+          };
+
+          return StackedBarGraph(
+            windowX: windowX.toDouble(),
+            intervalX: intervalX.toDouble(),
+            intervalYFunc: intervalYFunc,
+            unitX: unitX,
+            data: data,
+            monthBaseStart: monthBaseStart,
+            limitedMaxY: 600,
+          );
+        },
       ),
     );
   }
