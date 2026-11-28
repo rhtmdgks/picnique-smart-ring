@@ -26,20 +26,31 @@ class RosaryTouchController with ChangeNotifier {
 
   int tapCount = 0;
   int _lastRwfitCount = 0;
+  bool Function()? _acceptRingTap;
+  DateTime? _lastRwfitTapAt;
   void _onRwfitTouch() {
     final session = RingBackend.rwfit;
     if (!_listening || session == null) return;
     _ringTouchActive = session.ready;
     final count = session.singleTaps;
-    if (count > _lastRwfitCount) tapCount += count - _lastRwfitCount;
+    final tapped = count > _lastRwfitCount;
     _lastRwfitCount = count;
+    if (tapped && _ringTouchActive && (_acceptRingTap?.call() ?? true)) {
+      final now = DateTime.now();
+      if (_lastRwfitTapAt == null ||
+          now.difference(_lastRwfitTapAt!) >= const Duration(milliseconds: 250)) {
+        _lastRwfitTapAt = now;
+        increment();
+        return;
+      }
+    }
     notifyListeners();
   }
 
   bool get isListening => _listening;
   bool get ringTouchActive => _ringTouchActive;
 
-  Future<void> start({Object? ring}) async {
+  Future<void> start({Object? ring, bool Function()? acceptRingTap}) async {
     if (_listening) return;
     if (RingBackend.rwfit?.busy == true) return;
     if (!RingSessionArbiter.instance.enter(RingSessionMode.rosaryTouch)) {
@@ -47,6 +58,8 @@ class RosaryTouchController with ChangeNotifier {
       return;
     }
     tapCount = 0;
+    _acceptRingTap = acceptRingTap;
+    _lastRwfitTapAt = null;
     _listening = true;
     notifyListeners();
 
@@ -85,6 +98,7 @@ class RosaryTouchController with ChangeNotifier {
   Future<void> stop() async {
     if (!_listening) return;
     _listening = false;
+    _acceptRingTap = null;
     if (RingBackend.isRwfit) {
       RingBackend.rwfit!.removeListener(_onRwfitTouch);
       _ringTouchActive = false;

@@ -10,9 +10,9 @@ class RingSyncController with ChangeNotifier {
   void _onRwfit() {
     final s = RingBackend.rwfit;
     if (s == null) return;
-    final next = s.busy ? RingSyncStatus.syncing :
-      s.error != null ? RingSyncStatus.error : RingSyncStatus.done;
-    if (_status != next) { _status = next; _error = s.error; notifyListeners(); }
+    final next = s.syncing ? RingSyncStatus.syncing :
+      s.syncError != null ? RingSyncStatus.error : RingSyncStatus.done;
+    if (_status != next) { _status = next; _error = s.syncError; notifyListeners(); }
   }
   @override
   void dispose() { RingBackend.rwfit?.removeListener(_onRwfit); super.dispose(); }

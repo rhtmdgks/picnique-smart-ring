@@ -73,6 +73,7 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    RingBackend.rwfit?.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed && !RingBackend.isRwfit) {
       unawaited(RingPendingImport.importAll(
         refreshNotifier: context.read<HealthDataRefreshNotifier>(),

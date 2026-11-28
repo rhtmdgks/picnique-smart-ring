@@ -30,6 +30,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
   bool _isRecording = false;
   RingTouchController touchCounter = RingTouchController();
   late final VoidCallback _onCounterUpdated;
+  int _animatedTapCount = 0;
   DateTime? _sessionStart;
   RosarySession? _pendingDedication;
   DateTime today = DateTime.now();
@@ -61,9 +62,11 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
 
     _onCounterUpdated = () {
       if (!_isRecording) return;
-      if (!_controller.isAnimating) {
+      final count = touchCounter.tapCount;
+      if (count > _animatedTapCount && !_controller.isAnimating) {
         _controller.forward();
       }
+      _animatedTapCount = count;
       // count 텍스트는 touchCounter.count를 읽으므로 setState만 해주면 됨
       setState(() {});
     };
@@ -190,7 +193,13 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
     if (!mounted) return;
     _sessionStart = DateTime.now();
     touchCounter.tapCount = 0;
-    await touchCounter.start(ring: context.read<Ring>());
+    _animatedTapCount = 0;
+    await touchCounter.start(
+      ring: context.read<Ring>(),
+      acceptRingTap: () => mounted && _isRecording &&
+          ModalRoute.of(context)?.isCurrent == true,
+    );
+    if (!mounted || !touchCounter.isListening) return;
     setState(() {
       _isRecording = true;
     });

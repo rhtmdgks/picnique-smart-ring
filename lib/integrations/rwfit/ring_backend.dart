@@ -7,7 +7,6 @@ class RingBackend {
   static Future<void> refresh(Future<void> Function() legacy) async {
     final session = rwfit;
     if (session == null) { await legacy(); return; }
-    if (session.ready) await session.refreshHistory();
-    // Offline chart reads use already persisted local data.
+    // Route entry reads local data only. Explicit refresh owns BLE history sync.
   }
 }

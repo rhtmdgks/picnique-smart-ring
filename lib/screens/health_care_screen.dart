@@ -12,6 +12,7 @@ import 'package:picnique_rosary_healthcare_smartring/services/health_live_metric
 import 'package:picnique_rosary_healthcare_smartring/services/ring_live_activity.dart';
 
 import '../providers/ring.dart';
+import '../integrations/rwfit/ring_backend.dart';
 
 class HealthCareScreen extends StatefulWidget {
   const HealthCareScreen({super.key});
@@ -76,7 +77,20 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
     }
   }
 
+  Future<void> _refreshFromUser() async {
+    final session = RingBackend.rwfit;
+    if (session != null && session.ready) {
+      try {
+        await session.refreshHistory();
+      } catch (_) {
+        // Keep the latest locally saved values even when device sync fails.
+      }
+    }
+    if (mounted) await _loadAll();
+  }
+
   Future<void> _loadAll() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -112,6 +126,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
 
       final results = await Future.wait(futures);
 
+      if (!mounted) return;
       // 결과 인덱싱
       int idx = 0;
       final stress = results[idx++] as int?;
@@ -149,6 +164,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = '데이터 조회 중 오류가 발생했습니다: $e';
         _loading = false;
@@ -187,7 +203,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
     final spo2Text = (spo2 != null) ? spo2.toString() : '—';
 
     return RefreshIndicator(
-      onRefresh: _loadAll,
+      onRefresh: _refreshFromUser,
       child: _loading
           ? ListView(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -199,8 +215,8 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
           : ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
-                if (!_isConnected) _buildNotConnectedBanner(),
-                if (_isConnected &&
+                if (!ring.isConnected) _buildNotConnectedBanner(),
+                if (ring.isConnected &&
                     context.watch<RingSyncController>().isSyncing)
                   _buildSyncingBanner(),
                 if (_error != null)

@@ -1,0 +1,143 @@
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/ring_backend.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_history_store.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_session.dart';
+import 'package:picnique_rosary_healthcare_smartring/ring/features/rosary_touch_controller.dart';
+import 'package:picnique_rosary_healthcare_smartring/services/ring_background_sync.dart';
+import 'package:rwfit_ble/rwfit_ble.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _TestStore extends RwfitHistoryStore {
+  _TestStore(super.db);
+  final samples = <SyncResult>[];
+  @override
+  Future<void> save(String deviceId, SyncResult result) async {
+    samples.add(result);
+  }
+}
+
+void main() {
+  testWidgets(
+    'iOS completion, serialized metric switch, touch and link state',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      SharedPreferences.setMockInitialValues({});
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final store = _TestStore(db);
+      final session = RwfitSession(store: store);
+      RingBackend.rwfit = session;
+      final sync = RingSyncController();
+      final controller = RosaryTouchController();
+      addTearDown(() {
+        controller.dispose();
+        sync.dispose();
+        session.dispose();
+        RingBackend.rwfit = null;
+        debugDefaultTargetPlatformOverride = null;
+        return db.close();
+      });
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const rpc = MethodChannel('rwfit_ble/methods');
+      const events = MethodChannel('rwfit_ble/events');
+      const codec = StandardMethodCodec();
+      final commands = <MethodCall>[];
+      messenger.setMockMethodCallHandler(events, (_) async => null);
+      messenger.setMockMethodCallHandler(rpc, (call) async {
+        commands.add(call);
+        return {'code': 0, 'connected': false, 'power': 85};
+      });
+      Future<void> emit(
+        String event, [
+        Map<String, Object?> values = const {},
+      ]) async {
+        await messenger.handlePlatformMessage(
+          events.name,
+          codec.encodeSuccessEnvelope({'event': 'rwfit:$event', ...values}),
+          (_) {},
+        );
+        await tester.pump();
+      }
+
+      const ring = BleDevice(
+        name: 'test',
+        mac: 'sample',
+        uuid: 'sample-uuid',
+        rssi: -55,
+      );
+      var paired = false;
+      session.connect(ring).then((_) => paired = true);
+      await tester.pump();
+      await emit('functionMenu', {
+        'uuid': ring.uuid,
+        'name': ring.name,
+        'mac': ring.mac,
+      });
+      expect(paired, isTrue);
+      expect(session.connected, isTrue);
+
+      var measured = false;
+      session.measure(RealtimeMetric.pressure).then((_) => measured = true);
+      await tester.pump();
+      expect(sync.isSyncing, isFalse);
+      await emit('realtimeMeasureComplete');
+      expect(measured, isFalse);
+      await emit('healthData', {
+        'dataType': HealthType.bloodOxy.value,
+        'dataValue': 98,
+        'time': 1795890000,
+      });
+      expect(store.samples, isEmpty);
+      await emit('healthData', {
+        'dataType': HealthType.pressure.value,
+        'dataValue': 42,
+        'time': 1795890000,
+      });
+      expect(store.samples.single.type, 'pressure');
+      expect(session.busy, isTrue);
+      await expectLater(
+        session.measure(RealtimeMetric.bloodOxy),
+        throwsStateError,
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(measured, isTrue);
+      expect(session.busy, isFalse);
+
+      var visible = true;
+      await controller.start(acceptRingTap: () => visible);
+      await emit('touchEvent', {'action': 'doubleTap'});
+      expect(controller.tapCount, 0);
+      await emit('touchEvent', {'action': 'singleTap'});
+      await emit('touchEvent', {'action': 'singleTap'});
+      expect(controller.tapCount, 1);
+      visible = false;
+      await emit('touchEvent', {'action': 'singleTap'});
+      expect(controller.tapCount, 1);
+      await controller.stop();
+
+      await emit('connectState', {'state': 'disconnected', 'uuid': ring.uuid});
+      expect(session.connected, isFalse);
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        commands.where((call) => call.method == 'reconnectDevice'),
+        hasLength(1),
+      );
+      await emit('functionMenu', {
+        'uuid': ring.uuid,
+        'name': ring.name,
+        'mac': ring.mac,
+      });
+      expect(session.connected, isTrue);
+      await session.disconnect();
+      await emit('connectState', {'state': 'disconnected', 'uuid': ring.uuid});
+      await tester.pump(const Duration(seconds: 3));
+      expect(
+        commands.where((call) => call.method == 'reconnectDevice'),
+        hasLength(1),
+      );
+    },
+  );
+}

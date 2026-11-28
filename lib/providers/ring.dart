@@ -11,9 +11,9 @@ class Ring with ChangeNotifier {
   void _fromRwfit() {
     final session = RingBackend.rwfit;
     if (session == null) return;
-    _isConnected = session.ready;
+    _isConnected = session.connected;
     _sdkReady = session.ready;
-    _isReconnecting = false;
+    _isReconnecting = session.connecting || session.recovering;
     _battery = session.battery;
     _batteryFromRealtime = session.battery != null;
     _name = session.device?.name ?? session.savedDevice?.name;
