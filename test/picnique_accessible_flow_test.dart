@@ -1,0 +1,1082 @@
+import 'dart:io';
+import 'package:rwfit_ble/rwfit_ble.dart' show TimedConfig;
+import 'dart:math' as math;
+import 'package:intl/intl.dart';
+import 'package:picnique_rosary_healthcare_smartring/screens/sub/health_care_activity_screen.dart';
+import 'package:picnique_rosary_healthcare_smartring/screens/sub/health_care_stress_screen.dart';
+import 'package:picnique_rosary_healthcare_smartring/core/enum/sleep.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/range_toggle.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/vital_history_chart.dart';
+import 'dart:ui' as ui;
+
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
+
+import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
+import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/ring_backend.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_session.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_history_store.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
+import 'package:picnique_rosary_healthcare_smartring/main.dart';
+
+const _boundary = ValueKey('preview-boundary');
+
+Future<void> loadFonts() async {
+  final text = FontLoader('Paperlogy');
+  for (final face in ['4Regular', '5Medium', '6SemiBold', '7Bold']) {
+    text.addFont(rootBundle.load('lib/assets/fonts/Paperlogy-$face.ttf'));
+  }
+  await text.load();
+  await (FontLoader('packages/shadcn_flutter/LucideIcons')..addFont(
+        rootBundle.load('packages/shadcn_flutter/lib/icons/LucideIcons.ttf'),
+      ))
+      .load();
+  await (FontLoader(
+    'MaterialIcons',
+  )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+}
+
+// Opt in to PNGs from the same tested widget tree. All values in these renders
+// come from an isolated in-memory database and simulated SDK messages.
+Future<void> capture(WidgetTester t, String name) async {
+  if (!const bool.fromEnvironment('PICNIQUE_RENDER')) return;
+  await t.runAsync(() async {
+    final boundary = t.renderObject<RenderRepaintBoundary>(
+      find.byKey(_boundary),
+    );
+    final image = await boundary.toImage(pixelRatio: 2);
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      final dir = await Directory(
+        'build/shadcn-previews',
+      ).create(recursive: true);
+      await File(
+        '${dir.path}/$name.png',
+      ).writeAsBytes(data!.buffer.asUint8List());
+    } finally {
+      image.dispose();
+    }
+  });
+}
+
+// Compose the fixed chrome once and append only newly exposed viewport pixels.
+// The screen stays at the requested phone size for every captured frame.
+Future<void> captureFullPage(
+  WidgetTester t,
+  Finder content,
+  String name,
+) async {
+  if (!const bool.fromEnvironment('PICNIQUE_RENDER')) return;
+  const scale = 2.0;
+  final boundary = t.renderObject<RenderRepaintBoundary>(find.byKey(_boundary));
+  final el = t.element(content);
+  final scrollable = el is StatefulElement && el.state is ScrollableState
+      ? el.state as ScrollableState
+      : Scrollable.of(el);
+  final view = scrollable.context.findRenderObject()! as RenderBox;
+  final bounds = MatrixUtils.transformRect(
+    view.getTransformTo(boundary),
+    view.paintBounds,
+  );
+  final glass = find.byKey(const ValueKey('ios-glass-tabs'));
+  final bottom = glass.evaluate().isEmpty
+      ? bounds.bottom
+      : math.min(bounds.bottom, t.getRect(glass).top - 12);
+  final position = scrollable.position;
+  final original = position.pixels;
+  final start = position.minScrollExtent;
+  final stride = math.max(1.0, ((bottom - bounds.top) * .65).floorToDouble());
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  final frames = <ui.Image>[];
+  final viewBottom = (bottom * scale).round();
+  var appended = 0;
+  try {
+    for (
+      var offset = start;
+      ;
+      offset = math.min(position.maxScrollExtent, offset + stride)
+    ) {
+      position.jumpTo(offset);
+      await t.pumpAndSettle();
+      expect(position.pixels, closeTo(offset, .01));
+      final frame = (await t.runAsync(
+        () => boundary.toImage(pixelRatio: scale),
+      ))!;
+      frames.add(frame);
+      final width = frame.width.toDouble();
+      final pixels = ((offset - start) * scale).round();
+      final isFirst = frames.length == 1;
+      final from = isFirst ? 0 : viewBottom - (pixels - appended);
+      final src = Rect.fromLTRB(
+        0,
+        from.toDouble(),
+        width,
+        viewBottom.toDouble(),
+      );
+      canvas.drawImageRect(
+        frame,
+        src,
+        src.shift(Offset(0, isFirst ? 0 : pixels.toDouble())),
+        Paint(),
+      );
+      appended = pixels;
+      if (offset >= position.maxScrollExtent) {
+        if (viewBottom < frame.height) {
+          final footer = Rect.fromLTRB(
+            0,
+            viewBottom.toDouble(),
+            width,
+            frame.height.toDouble(),
+          );
+          canvas.drawImageRect(
+            frame,
+            footer,
+            footer.shift(Offset(0, pixels.toDouble())),
+            Paint(),
+          );
+        }
+        break;
+      }
+    }
+    final picture = recorder.endRecording();
+    try {
+      await t.runAsync(() async {
+        final image = await picture.toImage(
+          frames.first.width,
+          frames.first.height + appended,
+        );
+        try {
+          final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+          await File(
+            'build/shadcn-previews/$name.png',
+          ).writeAsBytes(png.buffer.asUint8List());
+        } finally {
+          image.dispose();
+        }
+      });
+    } finally {
+      picture.dispose();
+    }
+  } finally {
+    for (final frame in frames) {
+      frame.dispose();
+    }
+    position.jumpTo(original);
+    await t.pumpAndSettle();
+  }
+}
+
+void main() {
+  testWidgets(
+    'production navigation, accessible text, RWFit connection, decades, history and measurement',
+    (t) async {
+      debugDisableShadows = false;
+      addTearDown(() => debugDisableShadows = true);
+      await t.runAsync(loadFonts);
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final dispatcher = t.binding.platformDispatcher;
+      dispatcher.localesTestValue = const [Locale('ko')];
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final language = PicniqueLanguage(prefs);
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      DbManager.I.setForTesting(db);
+      final session = RwfitSession(store: RwfitHistoryStore(db));
+      RingBackend.rwfit = session;
+      final messenger = t.binding.defaultBinaryMessenger;
+      late MockStreamHandlerEventSink transparency;
+      messenger.setMockStreamHandler(
+        const EventChannel('picnique/accessibility/transparency'),
+        MockStreamHandler.inline(
+          onListen: (_, sink) {
+            transparency = sink;
+            sink.success(false);
+          },
+        ),
+      );
+      const commands = MethodChannel('rwfit_ble/methods');
+      const events = MethodChannel('rwfit_ble/events');
+      const backend = MethodChannel('picnique/backend');
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(backend, (_) async => 'on');
+      messenger.setMockMethodCallHandler(events, (_) async => null);
+      final settings = <String, TimedConfig>{
+        'HeartRate': const TimedConfig(isOpen: true, duration: 30),
+        'BloodOxygen': const TimedConfig(isOpen: false, duration: 10),
+        'Stress': const TimedConfig(isOpen: true, duration: 10),
+      };
+      messenger.setMockMethodCallHandler(commands, (call) async {
+        calls.add(call.method);
+        if (call.method.startsWith('getTimed')) {
+          return {'code': 0, ...settings[call.method.substring(8)]!.toMap()};
+        }
+        if (call.method.startsWith('setTimed')) {
+          settings[call.method.substring(8)] = TimedConfig.fromMap(
+            call.arguments as Map,
+          );
+          return {'code': 0};
+        }
+        return {'code': 0, 'connected': false, 'power': 84};
+      });
+      addTearDown(() async {
+        session.dispose();
+        RingBackend.rwfit = null;
+        DbManager.I.setForTesting(null);
+        await db.close();
+        language.dispose();
+        t.view.reset();
+        dispatcher.clearAllTestValues();
+        debugDefaultTargetPlatformOverride = null;
+      });
+      Future<void> emit(
+        String event, [
+        Map<String, Object?> values = const {},
+      ]) async {
+        await messenger.handlePlatformMessage(
+          events.name,
+          const StandardMethodCodec().encodeSuccessEnvelope({
+            'event': 'rwfit:$event',
+            ...values,
+          }),
+          (_) {},
+        );
+        await t.pump();
+      }
+
+      Future<void> tap(Finder f) async {
+        await t.ensureVisible(f.first);
+        await t.tap(f.first);
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+      }
+
+      Future<void> reveal(Finder finder, {double alignment = 0}) async {
+        await Scrollable.ensureVisible(
+          t.element(finder.first),
+          alignment: alignment,
+        );
+        await t.pumpAndSettle();
+      }
+
+      Future<void> page(String name, {bool full = true}) async {
+        if (!const bool.fromEnvironment('PICNIQUE_RENDER')) return;
+        final vertical = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        );
+        if (full && vertical.evaluate().isNotEmpty) {
+          if (<String>{
+            'health-home',
+            'catholic-home',
+            'settings',
+          }.contains(name)) {
+            final scroll = t.state<ScrollableState>(vertical.first).position;
+            scroll.jumpTo(scroll.minScrollExtent);
+            await t.pumpAndSettle();
+            await capture(t, 'page-$name-viewport');
+          }
+          await captureFullPage(t, vertical.first, 'page-$name');
+        } else {
+          await capture(t, 'page-$name');
+        }
+      }
+
+      void checkMeasureAlignment() {
+        final button = t.getRect(
+          find.byKey(const ValueKey('heart-measure-button')),
+        );
+        final group = t.getRect(
+          find.byKey(const ValueKey('heart-measure-group')),
+        );
+        final label = t.getRect(
+          find.byKey(const ValueKey('heart-measure-label')),
+        );
+        expect(button.height, greaterThanOrEqualTo(52));
+        expect(
+          (group.center.dx - button.center.dx).abs(),
+          lessThanOrEqualTo(1),
+        );
+        expect(
+          (group.center.dy - button.center.dy).abs(),
+          lessThanOrEqualTo(1),
+        );
+        expect(
+          (label.center.dy - button.center.dy).abs(),
+          lessThanOrEqualTo(1),
+        );
+        expect(
+          button.contains(label.topLeft) && button.contains(label.bottomRight),
+          isTrue,
+        );
+      }
+
+      Future<void> healthTop() async {
+        final body = find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        t.state<ScrollableState>(body).position.jumpTo(0);
+        await t.pumpAndSettle();
+      }
+
+      Future<void> tab(int i) => tap(find.byKey(ValueKey('main-tab-$i')));
+      Future<void> back() async {
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+      }
+
+      await t.pumpWidget(
+        RepaintBoundary(
+          key: _boundary,
+          child: PicniqueApp(language: language),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.byType(sh.ShadcnApp), findsOneWidget);
+      await t.runAsync(
+        () => precacheImage(
+          const AssetImage('assets/images/rosary.png'),
+          t.element(find.byType(sh.ShadcnApp)),
+        ),
+      );
+      await t.pump();
+      expect(find.byKey(const ValueKey('ios-glass-tabs')), findsOneWidget);
+      transparency.success(true);
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ios-opaque-tabs')), findsOneWidget);
+      transparency.success(false);
+      await t.pumpAndSettle();
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(
+            disableAnimations: true,
+            highContrast: true,
+          );
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ios-opaque-tabs')), findsOneWidget);
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      await t.pumpAndSettle();
+      await capture(t, '01-catholic');
+      await tab(2);
+      await capture(t, '02-settings');
+      await tap(find.text('연결하기'));
+      expect(calls, contains('startScan'));
+      const device = {
+        'name': 'SY-17-A',
+        'uuid': 'test-ring-uuid',
+        'mac': 'test-ring',
+        'rssi': -59,
+      };
+      await emit('scanResult', device);
+      await capture(t, '03-discovery');
+      await page('connect', full: false);
+      await tap(find.text('SY-17-A'));
+      await emit('functionMenu', device);
+      await t.pumpAndSettle();
+      expect(session.ready, isTrue);
+      expect(prefs.containsKey('rwfit.binding.v1'), isTrue);
+      expect(find.text('연결 끊기'), findsOneWidget);
+
+      await tab(0);
+      await tap(find.text('묵주기도'));
+      final beads = find.byKey(const ValueKey('rosary-beads'));
+      final idleCenter = t.getCenter(beads);
+      await capture(t, 'rosary-idle');
+      await page('rosary');
+      await tap(find.byKey(const ValueKey('rosary-record')));
+      await emit('touchEvent', {'action': 'doubleTap'});
+      expect(find.bySemanticsLabel('0 단'), findsOneWidget);
+      await emit('touchEvent', {'action': 'singleTap'});
+      await emit('touchEvent', {'action': 'singleTap'});
+      expect(find.bySemanticsLabel('1 단'), findsOneWidget);
+      expect(t.getCenter(beads), idleCenter);
+      await capture(t, '04-rosary');
+      await page('rosary-recording');
+      expect(
+        t.widget<TweenAnimationBuilder<double>>(beads).duration,
+        Duration.zero,
+      );
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures();
+      await t.pumpAndSettle();
+      expect(
+        t.widget<TweenAnimationBuilder<double>>(beads).duration,
+        greaterThan(Duration.zero),
+      );
+      expect(
+        t.widget<TweenAnimationBuilder<double>>(beads).duration,
+        const Duration(milliseconds: 400),
+      );
+      await t.tap(find.byKey(const ValueKey('rosary-increment')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 200));
+      await capture(t, 'rosary-motion');
+      await t.pumpAndSettle();
+      expect(find.bySemanticsLabel('2 단'), findsOneWidget);
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      t.view.physicalSize = const Size(360, 780);
+      dispatcher.textScaleFactorTestValue = 2;
+      await t.pumpAndSettle();
+      await capture(t, 'rosary-200');
+      t.view.physicalSize = const Size(320, 780);
+      for (final code in PicniqueLanguage.names.keys) {
+        await language.select(code);
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+        expect(
+          t.getSize(find.byKey(const ValueKey('rosary-record'))).height,
+          greaterThanOrEqualTo(48),
+        );
+      }
+      await language.select('ko');
+      await t.pumpAndSettle();
+      await page('rosary-large');
+      await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
+      t.view.physicalSize = const Size(390, 844);
+      dispatcher.textScaleFactorTestValue = 1;
+      await t.pumpAndSettle();
+      await tap(find.byKey(const ValueKey('rosary-record')));
+      expect((await db.select(db.rosarySessions).getSingle()).tapCount, 2);
+      await tap(find.text('WYD 봉헌하기'));
+      await page('rosary-dedicate', full: false);
+      await tap(find.text('취소'));
+      expect(await db.latestUndedicatedRosarySession(), isNotNull);
+      await tap(find.text('WYD 봉헌하기'));
+      await tap(find.text('봉헌하기'));
+      expect(await db.latestUndedicatedRosarySession(), isNull);
+      await page('rosary-dedicated', full: false);
+      await tap(find.text('닫기'));
+      await back();
+
+      await tab(1);
+      expect(calls.where((c) => c == 'syncAllHealthData'), isEmpty);
+      expect(find.text('측정 데이터 없음'), findsOneWidget);
+      await capture(t, 'health-empty');
+      await tap(find.text('새로고침'));
+      expect(calls, contains('syncAllHealthData'));
+      final time = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final now = DateTime.fromMillisecondsSinceEpoch(time * 1000);
+      final midnight =
+          DateTime(now.year, now.month, now.day).millisecondsSinceEpoch ~/ 1000;
+      final start = midnight + (time - midnight) ~/ 4;
+      const history = [
+        68,
+        71,
+        69,
+        70,
+        75,
+        72,
+        76,
+        78,
+        74,
+        81,
+        79,
+        73,
+        72,
+        70,
+        72,
+        75,
+        83,
+        85,
+        80,
+        77,
+        72,
+        74,
+        70,
+        71,
+      ];
+      const minutePositions = [
+        0,
+        2,
+        3,
+        7,
+        9,
+        13,
+        14,
+        20,
+        22,
+        28,
+        30,
+        32,
+        45,
+        47,
+        51,
+        53,
+        68,
+        69,
+        72,
+        76,
+        82,
+        84,
+        94,
+        97,
+      ];
+      int prior(int days, int hour) =>
+          DateTime(
+            now.year,
+            now.month,
+            now.day - days,
+            hour,
+          ).millisecondsSinceEpoch ~/
+          1000;
+      await emit('syncResult', {
+        'type': 'hr',
+        'data': [
+          {
+            'items': [
+              for (final d in [
+                1,
+                2,
+                4,
+                5,
+                6,
+                9,
+                11,
+                14,
+                18,
+                19,
+                24,
+                25,
+                26,
+                34,
+                40,
+                49,
+                54,
+                67,
+              ])
+                for (final h in d == 5 ? [8] : [8, 12, 18])
+                  {
+                    'time': prior(d, h),
+                    'hr': d == 2 ? 72 : 60 + (d * 7 + h * 3) % 27,
+                  },
+              for (var i = 0; i < history.length; i++)
+                {
+                  'time': start + (time - start) * minutePositions[i] ~/ 100,
+                  'hr': history[i],
+                },
+            ],
+          },
+        ],
+      });
+      await emit('syncResult', {
+        'type': 'bo',
+        'data': [
+          {
+            'items': [
+              for (final d in [1, 3, 4, 5, 6, 9, 14, 21])
+                for (final h in [8, 13, 19])
+                  {'time': prior(d, h), 'bloodOxy': 93 + (d + h) % 7},
+              for (final part in [1, 3, 5, 6, 8])
+                {
+                  'time': start + (time - start) * part ~/ 10,
+                  'bloodOxy': 94 + part % 5,
+                },
+              {'time': time, 'bloodOxy': 98},
+            ],
+          },
+        ],
+      });
+      await emit('syncResult', {
+        'type': 'pressure',
+        'data': [
+          {
+            'items': [
+              for (var i = 1; i <= 8; i++)
+                {
+                  'time': midnight + (time - midnight) * i ~/ 10,
+                  'pressure': [31, 34, 42, 39, 46, 41, 35, 37][i - 1],
+                },
+              {'time': time, 'pressure': 38},
+            ],
+          },
+        ],
+      });
+      await emit('syncResult', {
+        'type': 'step',
+        'data': [
+          {
+            'activityDataInterval': 15,
+            'items': [
+              for (var i = 0; i < 3 && midnight + i * 900 <= time; i++)
+                {
+                  'time': midnight + i * 900,
+                  'steps': [138, 264, 312][i],
+                  'calorie': [5200, 8600, 9700][i],
+                  'distance': [91, 175, 216][i],
+                },
+            ],
+          },
+        ],
+      });
+      await emit('syncFinish');
+      await t.pumpAndSettle();
+      expect(
+        (await db.select(db.heartDetails).get()).map((sample) => sample.bpm),
+        containsAll([68, 71, 81]),
+      );
+      await tap(find.text('심박수'));
+      await tap(find.text('측정하기'));
+      expect(calls, contains('controlHealthData'));
+      await emit('healthData', {'dataType': 1, 'dataValue': 73, 'time': time});
+      await emit('realtimeMeasureComplete');
+      await t.pump(const Duration(seconds: 3));
+      await t.pumpAndSettle();
+      expect(
+        (await db.select(db.heartDetails).get()).map((r) => r.bpm),
+        containsAll([71, 73]),
+      );
+      await t.pump(const Duration(seconds: 8));
+      await t.pumpAndSettle();
+      final heartScroll = Scrollable.of(t.element(find.text('측정하기'))).position;
+      heartScroll.jumpTo(heartScroll.minScrollExtent);
+      await t.pumpAndSettle();
+      checkMeasureAlignment();
+      final insight = find.byKey(const ValueKey('heart-insight'));
+      final measure = find.byKey(const ValueKey('heart-measure-button'));
+      expect(t.getRect(measure).bottom, lessThan(t.getRect(insight).top));
+      expect(
+        t.getRect(insight).bottom,
+        lessThan(t.getRect(find.byType(RangeToggle)).top),
+      );
+      expect(find.text('오늘의 심박 메시지'), findsNothing);
+      await capture(t, '05-heart');
+      await reveal(insight, alignment: .08);
+      final words = <String>[];
+      void readOrder(SemanticsNode node) {
+        if (node.label.isNotEmpty) words.add(node.label);
+        for (final child in node.debugListChildrenInOrder(
+          DebugSemanticsDumpOrder.traversalOrder,
+        )) {
+          readOrder(child);
+        }
+      }
+
+      await capture(t, 'insight-heart');
+      readOrder(t.getSemantics(insight));
+      expect(words.first, contains('심박 인사이트'));
+      expect(words[1], contains(DateFormat.yMMMd('ko').format(now)));
+      expect(
+        words[2],
+        t.widget<Text>(find.byKey(const ValueKey('heart-insight-lead'))).data,
+      );
+      expect(words.length, greaterThan(3));
+      final range = find.byType(RangeToggle);
+      await reveal(range);
+      expect(
+        t
+            .widget<VitalHistoryChart>(find.byType(VitalHistoryChart))
+            .history
+            .marks
+            .length,
+        greaterThan(1),
+      );
+      await capture(t, 'chart-heart-day');
+      await captureFullPage(t, range, 'heart-full-day');
+      final averageRow = find.byKey(const ValueKey('heart-stat-average'));
+      await reveal(find.text('측정 요약'), alignment: .16);
+      await capture(t, 'heart-stats');
+      await reveal(range);
+      await tap(find.byKey(const ValueKey('vital-previous')));
+      expect(find.bySemanticsLabel(RegExp('심박수.*차트')), findsOneWidget);
+      await tap(find.text('1주'));
+      await reveal(range);
+      expect(
+        t
+            .widget<VitalHistoryChart>(find.byType(VitalHistoryChart))
+            .history
+            .marks
+            .length,
+        6,
+      );
+      await capture(t, 'chart-heart-week');
+      await captureFullPage(t, range, 'heart-full-week');
+      await tap(find.byKey(const ValueKey('vital-previous')));
+      await capture(t, 'chart-heart-selection');
+      await tap(find.text('1개월'));
+      await reveal(range);
+      await capture(t, 'chart-heart-month');
+      await captureFullPage(t, range, 'heart-full-month');
+      await tap(find.text('3개월'));
+      await reveal(range);
+      await capture(t, 'chart-heart-quarter');
+      await captureFullPage(t, range, 'heart-full-quarter');
+      await tap(find.text('1일'));
+      Future<void> chooseDay(DateTime from, DateTime to) async {
+        await reveal(range);
+        await tap(find.bySemanticsLabel(RegExp('날짜 선택')).first);
+        if (from.day == now.day && from.month == now.month) {
+          await page('calendar', full: false);
+        }
+        if (from.month != to.month || from.year != to.year) {
+          await tap(find.bySemanticsLabel(to.isBefore(from) ? '이전 달' : '다음 달'));
+        }
+        await tap(
+          find.bySemanticsLabel(DateFormat.yMMMMEEEEd('ko').format(to)),
+        );
+      }
+
+      final past = DateTime(now.year, now.month, now.day - 2);
+      await chooseDay(now, past);
+      expect(
+        t.widget<Text>(find.byKey(const ValueKey('heart-insight-period'))).data,
+        DateFormat.yMMMd('ko').format(past),
+      );
+      for (final name in ['평균', '최소', '최대']) {
+        await reveal(find.text(name));
+        expect(
+          find.bySemanticsLabel(RegExp('^$name, 72 bpm,')),
+          findsOneWidget,
+        );
+      }
+      final empty = DateTime(now.year, now.month, now.day + 1);
+      await chooseDay(past, empty);
+      expect(averageRow, findsNothing);
+      expect(find.text('이 기간에 기록된 심박수가 없어요.'), findsOneWidget);
+      expect(find.text('측정 데이터 없음'), findsOneWidget);
+      await back();
+      expect(find.textContaining('73', findRichText: true), findsWidgets);
+      final healthScroll = Scrollable.of(t.element(find.text('심박수'))).position;
+      healthScroll.jumpTo(healthScroll.minScrollExtent);
+      await t.pumpAndSettle();
+      await capture(t, '06-health');
+      await reveal(find.text('건강 요약'));
+      await capture(t, 'health-modules');
+      await tap(find.text('혈중산소포화도'));
+      await reveal(
+        find.byKey(const ValueKey('oxygen-insight')),
+        alignment: .08,
+      );
+      await capture(t, 'insight-oxygen');
+      expect(find.textContaining('미만 · 주의'), findsNothing);
+      await reveal(range);
+      await capture(t, 'chart-oxygen-day');
+      await page('oxygen');
+      await tap(find.text('1주'));
+      await reveal(range);
+      await capture(t, 'chart-oxygen-week');
+      await back();
+
+      final bed = DateTime(now.year, now.month, now.day - 1, 23);
+      final wake = bed.add(const Duration(hours: 7));
+      final sid = await db.upsertSleepSession(
+        sourceKey: 'preview-session',
+        deviceAddress: 'test-ring',
+        startAtUtc: bed.toUtc(),
+        endAtUtc: wake.toUtc(),
+        wakeDayKey: wake.year * 10000 + wake.month * 100 + wake.day,
+        timezoneOffsetMinutes: bed.timeZoneOffset.inMinutes,
+        autoKind: SleepSessionKind.night,
+      );
+      await db.replaceSessionStages(sid, [
+        for (final part in [
+          (0, 30, 2),
+          (30, 85, 3),
+          (85, 112, 2),
+          (112, 142, 4),
+          (148, 155, 5),
+          (155, 190, 2),
+          (190, 244, 3),
+          (244, 270, 2),
+          (270, 312, 4),
+          (312, 336, 2),
+          (336, 344, 5),
+          (344, 390, 2),
+          (390, 420, 4),
+        ])
+          SleepDetailsCompanion.insert(
+            date: bed,
+            start: bed.add(Duration(minutes: part.$1)),
+            end: bed.add(Duration(minutes: part.$2)),
+            type: part.$3,
+          ),
+      ]);
+      await tap(find.text('수면'));
+      await reveal(range);
+      await capture(t, 'chart-sleep');
+      await page('sleep');
+      final deepLane = find.byKey(const ValueKey('sleep-lane-deep'));
+      final laneBox = t.getRect(deepLane);
+      await t.tapAt(
+        Offset(laneBox.left + laneBox.width * .13, laneBox.center.dy),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('23:30 – 00:25'), findsOneWidget);
+      await back();
+
+      // Capture every app-owned route with Korean locale and the same fixture.
+      if (const bool.fromEnvironment('PICNIQUE_RENDER')) {
+        final nav = t.state<NavigatorState>(find.byType(Navigator));
+        Future<void> visit(String path, String name, {bool full = true}) async {
+          nav.pushNamed(path);
+          await t.pumpAndSettle();
+          expect(t.takeException(), isNull, reason: path);
+          if (name == 'monitoring') {
+            expect(find.textContaining('Bad state'), findsNothing);
+          }
+          if (name == 'stress') {
+            await reveal(
+              find.byKey(const ValueKey('stress-insight')),
+              alignment: .08,
+            );
+            await capture(t, 'insight-stress');
+          }
+          await page(name, full: full);
+          await back();
+        }
+
+        await tab(0);
+        await page('catholic-home');
+        await visit('/catholic-info-screen', 'catholic-info');
+        await visit('/catholic-rosary-mystery-screen', 'mysteries');
+        await visit('/catholic-rosary-statistics-screen', 'rosary-history');
+        await visit('/wyd-community', 'wyd', full: false);
+        await tab(1);
+        await healthTop();
+        await page('health-home');
+        await visit('/health-care-stress-detail', 'stress');
+        nav.pushNamed('/health-care-activity-detail');
+        await t.pumpAndSettle();
+        await page('activity');
+        await tap(find.text(DateFormat.yMMMEd('ko').format(now)));
+        await page('activity-calendar', full: false);
+        await back();
+        await back();
+        await tab(2);
+        await page('settings');
+        await visit('/monitoring-setting', 'monitoring');
+        await visit('/firmware-update-setting', 'firmware', full: false);
+        nav.pushNamed('/system-setting');
+        await t.pumpAndSettle();
+        await page('system', full: false);
+        for (final entry in [
+          ('언어', 'language'),
+          ('개인정보 처리방침', 'privacy'),
+          ('서비스 이용약관', 'terms'),
+          ('문의하기', 'contact'),
+          ('앱 정보', 'app-info'),
+          ('버그 신고', 'bug'),
+        ]) {
+          await tap(find.text(entry.$1));
+          await page(entry.$2, full: false);
+          await back();
+        }
+        await back();
+        await tab(1);
+      }
+
+      t.view.physicalSize = const Size(390, 700);
+      t.view.viewPadding = const FakeViewPadding(bottom: 24);
+      t.view.padding = const FakeViewPadding(bottom: 24);
+      await t.pumpAndSettle();
+      final scroller = Scrollable.of(t.element(find.text('심박수'))).position;
+      scroller.jumpTo(0);
+      await t.pumpAndSettle();
+      final glass = find.byKey(const ValueKey('ios-glass-tabs'));
+      expect(
+        t.getRect(find.byType(Viewport).first).bottom,
+        greaterThan(t.getRect(glass).center.dy),
+      );
+      await capture(t, 'tabs-ios');
+      scroller.jumpTo(scroller.maxScrollExtent);
+      await t.pumpAndSettle();
+      expect(
+        t.getRect(find.text('새로고침')).bottom,
+        lessThan(t.getRect(glass).top),
+      );
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await tab(1);
+      expect(glass, findsNothing);
+      t
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
+      await t.pumpAndSettle();
+      await capture(t, 'tabs-android');
+      expect(
+        t.getRect(find.byType(Viewport).first).bottom,
+        lessThanOrEqualTo(
+          t.getRect(find.byKey(const ValueKey('main-tab-1'))).top,
+        ),
+      );
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await tab(1);
+      t.view.resetViewPadding();
+      t.view.resetPadding();
+
+      t.view.physicalSize = const Size(360, 780);
+      dispatcher.textScaleFactorTestValue = 2;
+      await t.pumpAndSettle();
+      await capture(t, 'health-200');
+      t.view.physicalSize = const Size(320, 780);
+      await t.pumpAndSettle();
+      await reveal(find.text('활동'));
+      await capture(t, 'activity-200');
+      await reveal(find.text('거리'));
+      await capture(t, 'activity-facts-200');
+      await reveal(find.text('스트레스'));
+      await capture(t, 'stress-200');
+      await tap(find.text('스트레스'));
+      expect(find.byType(HealthCareStressScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('stress-insight')), findsOneWidget);
+      expect(find.text('주의'), findsNothing);
+      await back();
+      await healthTop();
+      await tap(find.text('활동'));
+      expect(find.byType(HealthCareActivityScreen), findsOneWidget);
+      await back();
+      t.view.physicalSize = const Size(360, 780);
+      await t.pumpAndSettle();
+      await healthTop();
+      await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
+      await tap(find.text('심박수'));
+      await capture(t, 'heart-200');
+      await reveal(range);
+      await reveal(find.byKey(const ValueKey('vital-plot')), alignment: .8);
+      await capture(t, 'chart-200');
+      t.view.physicalSize = const Size(320, 780);
+      await t.pumpAndSettle();
+      for (final code in PicniqueLanguage.names.keys) {
+        await language.select(code);
+        await t.pumpAndSettle();
+        final tr = PicniqueStrings.of(t.element(averageRow)).translate;
+        checkMeasureAlignment();
+        for (final item in [
+          ('average', '평균'),
+          ('minimum', '최소'),
+          ('maximum', '최대'),
+        ]) {
+          final row = find.byKey(ValueKey('heart-stat-${item.$1}'));
+          await reveal(row, alignment: .25);
+          final spoken = t.getSemantics(row).label;
+          expect(spoken, startsWith('${tr(item.$2)}, '), reason: code);
+          expect(spoken, contains(' bpm, '), reason: code);
+          expect(t.getRect(row).left, greaterThanOrEqualTo(0));
+          expect(t.getRect(row).right, lessThanOrEqualTo(320));
+          expect(t.takeException(), isNull, reason: code);
+        }
+        if (code == 'ko') {
+          await reveal(find.text('측정 요약'), alignment: .05);
+          await capture(t, 'heart-stats-200');
+          await captureFullPage(t, range, 'heart-full-200');
+          await reveal(insight, alignment: .02);
+          await capture(t, 'heart-insight-200');
+        }
+      }
+      await language.select('ko');
+      t.view.physicalSize = const Size(360, 780);
+      await t.pumpAndSettle();
+      await tap(find.text('1주'));
+      await tap(find.text('1일'));
+      await back();
+      await tab(2);
+      await tap(find.text('시스템 설정'));
+      await tap(find.text('언어'));
+      for (final entry in PicniqueLanguage.names.entries) {
+        await tap(find.text(entry.value));
+        expect(PicniqueLanguage(prefs).value?.languageCode, entry.key);
+      }
+      final languageScroll = Scrollable.of(
+        t.element(find.text('Usa la lingua del dispositivo')),
+      ).position;
+      languageScroll.jumpTo(languageScroll.minScrollExtent);
+      await t.pumpAndSettle();
+      await capture(t, '07-language-200');
+      await back();
+      await back();
+      await tab(0);
+      await capture(t, '08-catholic-200');
+      for (var i = 0; i < 3; i++) {
+        final size = t.getSize(find.byKey(ValueKey('main-tab-$i')));
+        expect(size.height, greaterThanOrEqualTo(48));
+        expect(size.width, greaterThanOrEqualTo(48));
+      }
+      final semantics = t.ensureSemantics();
+      try {
+        await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
+        final nav = t.state<NavigatorState>(find.byType(Navigator));
+        for (final path in [
+          '/catholic-info-screen',
+          '/catholic-rosary-mystery-screen',
+          '/catholic-rosary-statistics-screen',
+          '/catholic-rosary-screen',
+          '/wyd-community',
+          '/monitoring-setting',
+          '/firmware-update-setting',
+          '/health-heart-rate-detail',
+          '/health-oxygen-detail',
+          '/health-care-stress-detail',
+          '/health-care-sleep-detail',
+          '/health-care-activity-detail',
+        ]) {
+          nav.pushNamed(path);
+          await t.pumpAndSettle();
+          expect(t.takeException(), isNull, reason: path);
+          if (path == '/health-heart-rate-detail') {
+            await tap(find.bySemanticsLabel(RegExp('Scegli la data')));
+            final next = find.bySemanticsLabel('Mese successivo');
+            expect(next, findsOneWidget);
+            await tap(next);
+            await back();
+          }
+          await back();
+        }
+        nav.pushNamed('/system-setting');
+        await t.pumpAndSettle();
+        final tr = PicniqueStrings.of(
+          t.element(find.byType(sh.Scaffold).last),
+        ).translate;
+        for (final title in [
+          '개인정보 처리방침',
+          '서비스 이용약관',
+          '문의하기',
+          '앱 정보',
+          '버그 신고',
+        ]) {
+          await tap(find.text(tr(title)));
+          expect(t.takeException(), isNull, reason: title);
+          await back();
+        }
+        await back();
+      } finally {
+        semantics.dispose();
+      }
+      // Exercise the actual three tabs with long translated labels on small phones.
+      for (final config in [(390.0, 1.0), (320.0, 2.0)]) {
+        t.view.physicalSize = Size(config.$1, 780);
+        dispatcher.textScaleFactorTestValue = config.$2;
+        for (final code in PicniqueLanguage.names.keys) {
+          await language.select(code);
+          await t.pumpAndSettle();
+          for (final i in [0, 1, 2]) {
+            await tab(i);
+            expect(
+              t.getSize(find.byKey(ValueKey('main-tab-$i'))).height,
+              greaterThanOrEqualTo(48),
+              reason: '$code at ${config.$1}',
+            );
+          }
+        }
+      }
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+    },
+  );
+}
