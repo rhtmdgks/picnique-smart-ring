@@ -97,19 +97,98 @@ class RwfitHistoryStore {
     return null;
   }
 
+  /// Totals grouped by the same firmware day rule as the dashboard.
+  Future<Map<DateTime, Map<String, int>>> activityTotalsByDay(String deviceId) async {
+    final result = <DateTime, Map<String, int>>{};
+    for (final payload in await _activityPayloads(deviceId)) {
+      final day = _activityDay(payload);
+      final steps = _integer(payload['totalSteps']);
+      final distance = _integer(payload['totalDistance']);
+      final calorie = payload['totalCalorie'];
+      if (day == null || steps == null || steps < 0 || distance == null ||
+          distance < 0 || calorie is! num || !calorie.isFinite || calorie < 0) {
+        continue;
+      }
+      result.putIfAbsent(day, () => {
+        'totalSteps': steps, 'walkDistance': distance, 'calorie': calorie.round(),
+      });
+    }
+    return result;
+  }
+
+  DateTime? _activityDay(Map payload) {
+    final label = (payload['date']?.toString() ?? '').trim().replaceAll('-', '');
+    if (RegExp(r'^\d{8}$').hasMatch(label)) {
+      final y = int.parse(label.substring(0, 4));
+      final m = int.parse(label.substring(4, 6));
+      final d = int.parse(label.substring(6, 8));
+      final date = DateTime(y, m, d);
+      return date.year == y && date.month == m && date.day == d ? date : null;
+    }
+    final date = _time(payload['time']);
+    return date == null ? null : DateTime(date.year, date.month, date.day);
+  }
+
+  Future<List<Map>> _activityPayloads(String deviceId) async {
+    await _ensureSchema();
+    final rows = await db.customSelect(
+      'SELECT payload FROM rwfit_source_records WHERE device_id = ? AND kind = ? '
+      'ORDER BY received_at DESC, rowid DESC',
+      variables: [Variable.withString(deviceId), Variable.withString('step')],
+    ).get();
+    return rows.map((row) => jsonDecode(row.read<String>('payload')) as Map).toList();
+  }
+
+  /// Returns only actual firmware time bins, never a fraction of a daily total.
+  Future<List<RwfitActivityBin>> activityBins(String deviceId, DateTime day) async {
+    final local = day.toLocal();
+    final start = DateTime(local.year, local.month, local.day);
+    final end = DateTime(local.year, local.month, local.day + 1);
+    final byTime = <DateTime, RwfitActivityBin>{};
+    int? selectedInterval;
+    for (final payload in await _activityPayloads(deviceId)) {
+      final interval = _integer(payload['activityDataInterval']);
+      final items = payload['items'];
+      if (selectedInterval != null && interval != selectedInterval) continue;
+      if (interval == null || interval <= 0 || 60 % interval != 0 ||
+          items is! List || (_activityDay(payload) != null && _activityDay(payload) != start)) {
+        continue;
+      }
+      for (final item in items.whereType<Map>()) {
+        final at = _time(item['time']);
+        final steps = _integer(item['steps']);
+        final meters = _integer(item['distance']);
+        final cal = item['calorie'];
+        if (at == null || at.isBefore(start) || !at.isBefore(end) ||
+            at.minute % interval != 0 || at.second != 0 ||
+            steps == null || steps < 0 || meters == null || meters < 0 ||
+            cal is! num || !cal.isFinite || cal < 0) {
+          continue;
+        }
+        selectedInterval ??= interval; // Never sum overlapping firmware resolutions.
+        byTime.putIfAbsent(at, () => RwfitActivityBin(at, steps, meters, cal.round()));
+      }
+    }
+    return byTime.values.toList()..sort((a, b) => a.at.compareTo(b.at));
+  }
+
   Future<bool> _project(String type, Map<String, dynamic> record) async {
     final source = record['source'] == 'realtime' ? 'appManual' : 'firmwareAuto';
     final raw = record['items'];
-    if (raw is! List || raw.isEmpty || raw.any((item) => item is! Map)) return false;
-    final items = raw.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    if (raw is! List || raw.isEmpty) return false;
+    final items = raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
     if (const ['hr', 'bo', 'pressure'].contains(type)) {
       final field = {'hr': 'hr', 'bo': 'bloodOxy', 'pressure': 'pressure'}[type]!;
-      if (items.any((item) => _time(item['time']) == null || _integer(item[field]) == null)) return false;
+      var validSample = false;
       for (final item in items) {
-        final date = _time(item['time'])!;
-        final value = _integer(item[field])!;
+        final date = _time(item['time']);
+        final value = _integer(item[field]);
         // Zero is a missing/unworn value, not a valid measurement.
-        if (value <= 0 || (type == 'bo' && value > 100)) continue;
+        if (date == null || value == null || value <= 0 ||
+            (const ['bo', 'pressure'].contains(type) && value > 100)) {
+          continue;
+        }
+        validSample = true;
         if (type == 'hr') {
           final found = await (db.select(db.heartDetails)..where((t) => t.date.equals(date) & t.bpm.equals(value))).get();
           if (found.isEmpty) await db.insertHeartDetail(HeartDetailsCompanion.insert(date: date, bpm: value, source: Value(source)));
@@ -121,8 +200,9 @@ class RwfitHistoryStore {
           if (found.isEmpty) await db.insertStress(StressDetailsCompanion.insert(date: date, stress: value, source: Value(source)));
         }
       }
-      return true;
+      return validSample;
     }
+    if (items.length != raw.length) return false;
     if (type == 'sleep') {
       final start = _time(record['beginTime']);
       final end = _time(record['endTime']);
@@ -162,4 +242,10 @@ class RwfitHistoryStore {
     }
     return false;
   }
+}
+
+class RwfitActivityBin {
+  const RwfitActivityBin(this.at, this.steps, this.meters, this.calories);
+  final DateTime at;
+  final int steps, meters, calories;
 }

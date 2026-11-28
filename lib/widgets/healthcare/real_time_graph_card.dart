@@ -746,7 +746,7 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
             )
           else
             LocalText(effectiveWindowXLabel, style: detailStyle),
-          if (!vital &&
+          if ((!vital || widget.dataType == DataType.Stress) &&
               (!sleepDay || _stackedBarScore != null) &&
               !(sleep && _dbLoading))
             Wrap(

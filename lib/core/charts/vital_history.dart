@@ -70,7 +70,7 @@ class VitalHistory {
       _ => throw ArgumentError.value(metric, 'metric'),
     };
     final where =
-        'FROM $table WHERE date >= ? AND date < ? AND $value > 0${metric == DataType.Oxygen ? ' AND spo2 <= 100' : ''}';
+        'FROM $table WHERE date >= ? AND date < ? AND $value > 0${metric == DataType.Oxygen || metric == DataType.Stress ? ' AND $value <= 100' : ''}';
     final variables = [
       Variable.withDateTime(window.start),
       Variable.withDateTime(window.end),

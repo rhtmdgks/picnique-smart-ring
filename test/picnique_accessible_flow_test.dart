@@ -1,5 +1,8 @@
 import 'dart:io';
 import 'dart:async';
+import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity/activity_goal_card.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_bar_chart.dart';
+import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_session_arbiter.dart';
 import 'package:rwfit_ble/rwfit_ble.dart' show TimedConfig;
 import 'dart:math' as math;
@@ -213,6 +216,7 @@ void main() {
       const backend = MethodChannel('picnique/backend');
       final calls = <String>[];
       Completer<Map<String, Object>>? pendingBattery;
+      var failScanOnce = false;
       messenger.setMockMethodCallHandler(backend, (_) async => 'on');
       messenger.setMockMethodCallHandler(events, (_) async => null);
       final settings = <String, TimedConfig>{
@@ -222,6 +226,10 @@ void main() {
       };
       messenger.setMockMethodCallHandler(commands, (call) async {
         calls.add(call.method);
+        if (call.method == 'startScan' && failScanOnce) {
+          failScanOnce = false;
+          return {'code': 7};
+        }
         if (call.method == 'getPower' && pendingBattery != null) {
           return pendingBattery.future;
         }
@@ -429,11 +437,59 @@ void main() {
       expect(calls, contains('startScan'));
       const device = {
         'name': 'SY-17-A',
-        'uuid': 'test-ring-uuid',
+        'uuid': '123e4567-e89b-12d3-a456-426614174000',
         'mac': 'test-ring',
         'rssi': -59,
       };
+      final rescan = find.byKey(const ValueKey('rwfit-rescan-action'));
+      expect(find.text('탐색 중'), findsOneWidget);
+      expect(calls.where((name) => name == 'startScan'), hasLength(1));
+      await t.tap(rescan);
+      await t.pump();
+      expect(calls.where((name) => name == 'startScan'), hasLength(1));
       await emit('scanResult', device);
+      await emit('scanResult', device);
+      expect(
+        calls.where(
+          (name) => name == 'connectDevice' || name == 'reconnectDevice',
+        ),
+        isEmpty,
+      );
+      expect(find.text('SY-17-A'), findsOneWidget);
+      expect(
+        find.text('주변 기기 UUID: 123e4567-e89b-12d3-a456-426614174000'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('test-ring', findRichText: false),
+        findsNothing,
+        reason: 'iOS displays its UUID, not the secondary vendor MAC field',
+      );
+      await capture(t, 'device-follow-picker-scanning');
+      await emit('scanFinish');
+      await t.pumpAndSettle();
+      expect(find.text('탐색을 마쳤어요'), findsOneWidget);
+      expect(
+        t.getTopLeft(rescan).dy,
+        lessThan(t.getTopLeft(find.text('SY-17-A')).dy),
+      );
+      failScanOnce = true;
+      await tap(rescan);
+      expect(find.text('스마트링 검색 오류'), findsOneWidget);
+      expect(find.text('다시 탐색'), findsOneWidget);
+      await tap(rescan);
+      expect(find.text('탐색 중'), findsOneWidget);
+      await emit('scanResult', device);
+      await emit('scanFinish');
+      await t.pumpAndSettle();
+      expect(calls.where((name) => name == 'startScan'), hasLength(3));
+      expect(
+        calls.where(
+          (name) => name == 'connectDevice' || name == 'reconnectDevice',
+        ),
+        isEmpty,
+      );
+      await capture(t, 'device-follow-picker-ready');
       await capture(t, '03-discovery');
       await page('connect', full: false);
       await tap(find.text('SY-17-A'));
@@ -680,13 +736,39 @@ void main() {
       } finally {
         arbiter.exitToBackground();
       }
-      await tap(find.text('새로고침'));
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures();
+      await t.pump();
+      final button = find.byKey(const ValueKey('health-refresh-action'));
+      final feedback = find.descendant(
+        of: button,
+        matching: find.byKey(const ValueKey('refresh-press-feedback')),
+      );
+      final spin = find.descendant(
+        of: button,
+        matching: find.byKey(const ValueKey('refresh-spinner')),
+      );
+      final press = await t.startGesture(t.getCenter(button));
+      await t.pump(const Duration(milliseconds: 35));
+      expect(t.widget<AnimatedScale>(feedback).scale, .92);
+      await press.up();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 120));
       expect(calls.where((c) => c == 'syncAllHealthData'), hasLength(1));
       expect(find.text('불러오는 중'), findsOneWidget);
       expect(find.text('새로고침'), findsNothing);
+      final firstTurn = t.widget<RotationTransition>(spin).turns.value;
+      await capture(t, 'device-follow-health-loading-frame-1');
+      await t.pump(const Duration(milliseconds: 160));
+      expect(t.widget<RotationTransition>(spin).turns.value, isNot(firstTurn));
+      await capture(t, 'device-follow-health-loading-frame-2');
       await t.tap(find.text('불러오는 중'));
       await t.pump();
       expect(calls.where((c) => c == 'syncAllHealthData'), hasLength(1));
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      await t.pump();
+      expect(t.widget<RotationTransition>(spin).turns.value, 0);
       await capture(t, 'health-sync-loading');
       final time = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final now = DateTime.fromMillisecondsSinceEpoch(time * 1000);
@@ -877,6 +959,38 @@ void main() {
           },
         ],
       });
+      final activityYesterday = DateTime(now.year, now.month, now.day - 1);
+      final previousHour =
+          activityYesterday
+              .add(const Duration(hours: 14))
+              .millisecondsSinceEpoch ~/
+          1000;
+      await emit('syncResult', {
+        'type': 'step',
+        'data': [
+          {
+            'date': DateFormat('yyyy-MM-dd').format(activityYesterday),
+            'activityDataInterval': 60,
+            'totalSteps': 4232,
+            'totalDistance': 2410,
+            'totalCalorie': 195500,
+            'items': [
+              {
+                'time': previousHour,
+                'steps': 233,
+                'distance': 105,
+                'calorie': 10900,
+              },
+              {
+                'time': midnight,
+                'steps': 9876,
+                'distance': 9999,
+                'calorie': 9999,
+              },
+            ],
+          },
+        ],
+      });
       expect(find.text('불러오는 중'), findsOneWidget);
       expect(find.text('987'), findsNothing);
       await emit('syncFinish');
@@ -956,6 +1070,38 @@ void main() {
           );
         }
       }
+      // Actual activity route shares the current and historic SDK totals.
+      await reveal(find.byKey(const ValueKey('health-activity-section')));
+      await tap(find.text('활동'));
+      final goal = find.byType(ActivityGoalCard);
+      expect(t.widget<ActivityGoalCard>(goal).steps, 987);
+      expect(t.widget<ActivityGoalCard>(goal).calories, 31500);
+      expect(t.widget<ActivityGoalCard>(goal).distance, .62);
+      await page('device-follow-activity-today');
+      await tap(find.text(DateFormat.yMMMEd('ko').format(now)));
+      if (activityYesterday.month != now.month ||
+          activityYesterday.year != now.year) {
+        await tap(find.bySemanticsLabel('이전 달'));
+      }
+      final dayLabel = DateFormat.yMMMMEEEEd('ko').format(activityYesterday);
+      await tap(find.bySemanticsLabel(dayLabel));
+      expect(t.widget<ActivityGoalCard>(goal).steps, 4232);
+      expect(t.widget<ActivityGoalCard>(goal).calories, 195500);
+      expect(t.widget<ActivityGoalCard>(goal).distance, 2.41);
+      final stepGraph = find.byWidgetPredicate(
+        (w) => w is HealthBarChart && w.dataType == DataType.Steps,
+      );
+      final plotted = t.widget<HealthBarChart>(stepGraph).data;
+      expect(
+        plotted
+            .where((group) => group.barRods.isNotEmpty)
+            .map((group) => group.x),
+        [14],
+      );
+      expect(plotted[14].barRods.single.toY, 233);
+      await page('device-follow-activity-historical');
+      await back();
+      await healthTop();
       final range = find.byType(RangeToggle);
       Future<void> chooseDay(DateTime from, DateTime to) async {
         await reveal(range);
@@ -988,6 +1134,17 @@ void main() {
         }
         await tap(date);
       }
+
+      await tap(find.text('스트레스'));
+      await chooseDay(now, target);
+      final stressPlot = find.byType(VitalHistoryChart);
+      final stressHistory = t.widget<VitalHistoryChart>(stressPlot).history;
+      expect(stressHistory.marks.map((m) => m.start.hour), [10, 11, 16, 17]);
+      expect(stressHistory.marks.map((m) => m.start.minute), everyElement(20));
+      expect(find.text('기록된 현지 시각'), findsOneWidget);
+      await page('device-follow-stress-clock');
+      await back();
+      await healthTop();
 
       Future<void> checkLocalizedFinding(String id, String title) async {
         final size = t.view.physicalSize, scale = dispatcher.textScaleFactor;

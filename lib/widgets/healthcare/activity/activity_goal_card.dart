@@ -39,10 +39,11 @@ class ActivityGoalCard extends StatelessWidget {
   DateTime _day0(DateTime d) => DateTime(d.year, d.month, d.day);
   // 일요일 시작 주간(원 코드 로직 유지)
   DateTime get startOfWeek =>
-      _day0(date).subtract(Duration(days: date.weekday % 7));
+      DateTime(date.year, date.month, date.day - date.weekday % 7);
   List<DateTime> get weekDates => List<DateTime>.generate(
     7,
-    (index) => startOfWeek.add(Duration(days: index)),
+    (index) =>
+        DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day + index),
   );
 
   bool _isSameDay(DateTime a, DateTime b) =>
@@ -157,7 +158,7 @@ class ActivityGoalCard extends StatelessWidget {
               ),
               _Metric(
                 label: "거리",
-                value: distance.toStringAsFixed(1),
+                value: NumberFormat('0.##').format(distance),
                 goal: "/ $distanceGoal km",
               ),
             ],

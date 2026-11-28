@@ -241,8 +241,8 @@ extension DataTypeGraphType on DataType {
       case DataType.Kcal:
       case DataType.Distance:
       case DataType.Steps:
-      case DataType.Stress:
         return GraphType.bar;
+      case DataType.Stress:
       case DataType.HeartRate:
       case DataType.Oxygen:
         return GraphType.dot;

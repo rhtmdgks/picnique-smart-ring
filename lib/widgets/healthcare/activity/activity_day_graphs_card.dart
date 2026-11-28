@@ -1,4 +1,6 @@
+import '../../../integrations/rwfit/ring_backend.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
+import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
@@ -6,10 +8,8 @@ import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart'
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart';
-import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/graph.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
-import 'package:drift/drift.dart' as drift;
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_theme.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_bar_chart.dart';
 
@@ -37,18 +37,12 @@ class ActivityDayGraphsCard extends StatefulWidget {
 }
 
 class _ActivityDayGraphsCardState extends State<ActivityDayGraphsCard> {
-  // 시간대별 데이터(0~23시)
   List<BarChartGroupData> hourCalories = [];
   List<BarChartGroupData> hourSteps = [];
   List<BarChartGroupData> hourDistanceKm = [];
   bool _loading = true;
-  final now = DateTime.now();
-
-  // ── (A) 공용 유틸: 자정/시간 바닥 ───────────────────────────────────────────
-  DateTime _day0(DateTime d) => DateTime(d.year, d.month, d.day);
-  DateTime _hour0(DateTime d) => DateTime(d.year, d.month, d.day, d.hour);
-  bool _isSameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
+  bool _failed = false;
+  int _generation = 0;
 
   @override
   void initState() {
@@ -59,102 +53,98 @@ class _ActivityDayGraphsCardState extends State<ActivityDayGraphsCard> {
   @override
   void didUpdateWidget(covariant ActivityDayGraphsCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // ✅ 날짜가 바뀌면 재조회
-    if (!_isSameDay(oldWidget.date, widget.date)) {
+    if (oldWidget.date != widget.date ||
+        oldWidget.steps != widget.steps ||
+        oldWidget.calories != widget.calories ||
+        oldWidget.distance != widget.distance) {
       _loadFor(widget.date);
     }
   }
 
   Future<void> _loadFor(DateTime day) async {
-    setState(() => _loading = true);
-    await loadHourlySeriesAll(db: DbManager.I.heartDB, day: day);
-  }
-
-  // ── (B) 오늘(now) 제거 → day 파라미터로 조회 ───────────────────────────
-  Future<void> loadHourlySeriesAll({
-    required AppDatabase db,
-    required DateTime day,
-  }) async {
-    final base = _day0(day);
-    final next = base.add(const Duration(days: 1));
-
-    final sel = db.select(db.sportDetails)
-      ..where((t) => t.date.isBetweenValues(base, next))
-      ..orderBy([
-        (t) => drift.OrderingTerm(
-          expression: t.date,
-          mode: drift.OrderingMode.asc,
-        ),
-      ]);
-
-    final rows = await sel.get();
-
-    // 시간(h) 단위 누적 버킷
-    final Map<DateTime, int> stepsAcc = {};
-    final Map<DateTime, double> calAcc = {};
-    final Map<DateTime, double> distAcc = {};
-
-    for (final r in rows) {
-      final k = _hour0(r.date); // 로컬 시각 기준 시간 바닥
-      stepsAcc[k] = (stepsAcc[k] ?? 0) + (r.walkSteps + r.runSteps);
-      calAcc[k] = ((calAcc[k] ?? 0) + r.calorie) / 1000.0;
-      distAcc[k] = (distAcc[k] ?? 0) + (r.distance / 1000.0);
-    }
-
-    // ✅ 이 날의 0~23시 키 생성 (day 기준)
-    final keys = List<DateTime>.generate(
-      24,
-      (i) => base.add(Duration(hours: i)),
-    );
-
-    // 키 순서대로 FlSpot 시리즈 생성 (없으면 0)
-    final stepsSeries = <FlSpot>[];
-    final calSeries = <FlSpot>[];
-    final distSeries = <FlSpot>[];
-
-    for (final k in keys) {
-      // 👉 ActivityBarGraph가 X축을 epoch(ms)로 파싱한다면 아래 줄 유지
-      final x = k.millisecondsSinceEpoch.toDouble();
-
-      // 👉 만약 ActivityBarGraph가 0~23 정수 hour를 기대한다면
-      // final x = k.hour.toDouble();
-
-      stepsSeries.add(FlSpot(x, (stepsAcc[k] ?? 0).toDouble()));
-      calSeries.add(FlSpot(x, (calAcc[k] ?? 0).toDouble()));
-      distSeries.add(FlSpot(x, (distAcc[k] ?? 0.0)));
-    }
-    final fetchedHourCalories = await fetchDayBarGroups(
-      dataType: DataType.Kcal,
-      anchor: day,
-      selectedRange: ToggleRange.day,
-      baseStartHour: 0,
-      baseStartMinute: 0,
-      color: AppColors.pink,
-    );
-    final fetchedHourSteps = await fetchDayBarGroups(
-      dataType: DataType.Steps,
-      anchor: day,
-      selectedRange: ToggleRange.day,
-      baseStartHour: 0,
-      baseStartMinute: 0,
-      color: AppColors.purple,
-    );
-    final fetchedHourDistanceKm = await fetchDayBarGroups(
-      dataType: DataType.Distance,
-      anchor: day,
-      selectedRange: ToggleRange.day,
-      baseStartHour: 0,
-      baseStartMinute: 0,
-      color: AppColors.blue,
-    );
-
-    if (!mounted) return;
+    final request = ++_generation;
     setState(() {
-      hourSteps = fetchedHourSteps;
-      hourCalories = fetchedHourCalories;
-      hourDistanceKm = fetchedHourDistanceKm;
-      _loading = false;
+      _loading = true;
+      _failed = false;
     });
+    try {
+      final base = DateTime(day.year, day.month, day.day);
+      final next = DateTime(day.year, day.month, day.day + 1);
+      final byHour = <int, (int, int, int)>{};
+      void add(DateTime at, int steps, int calorie, int meters) {
+        final local = at.toLocal();
+        if (local.isBefore(base) || !local.isBefore(next)) return;
+        final old = byHour[local.hour] ?? (0, 0, 0);
+        byHour[local.hour] = (
+          old.$1 + steps,
+          old.$2 + calorie,
+          old.$3 + meters,
+        );
+      }
+
+      final session = RingBackend.rwfit;
+      final device = session?.device ?? session?.savedDevice;
+      final firmware = session != null && device != null
+          ? await session.store.activityBins(session.identity(device), day)
+          : null;
+      if (firmware != null && firmware.isNotEmpty) {
+        for (final item in firmware) {
+          add(item.at, item.steps, item.calories, item.meters);
+        }
+      } else if (firmware == null ||
+          session == null ||
+          device == null ||
+          await session.store.activityTotals(session.identity(device), day) ==
+              null) {
+        // Fall back only to actual detail rows. A firmware summary alone is
+        // not evidence of a particular hour or minute.
+        final db = DbManager.I.heartDB;
+        final rows = await db.fetchSportByDay(base);
+        for (final row in rows) {
+          add(
+            row.date,
+            row.walkSteps + row.runSteps,
+            row.calorie,
+            row.distance,
+          );
+        }
+      }
+      List<BarChartGroupData> plot(DataType type, Color color) {
+        if (byHour.isEmpty) return [];
+        return [
+          for (var hour = 0; hour < 24; hour++)
+            BarChartGroupData(
+              x: hour,
+              barRods: [
+                if (byHour[hour] case final values?)
+                  BarChartRodData(
+                    toY: switch (type) {
+                      DataType.Steps => values.$1.toDouble(),
+                      DataType.Kcal => values.$2 / 1000,
+                      _ => values.$3 / 1000,
+                    },
+                    width: getBarWidth(ToggleRange.day, type),
+                    color: color,
+                  ),
+              ],
+            ),
+        ];
+      }
+
+      if (!mounted || request != _generation) return;
+      setState(() {
+        hourSteps = plot(DataType.Steps, AppColors.purple);
+        hourCalories = plot(DataType.Kcal, AppColors.pink);
+        hourDistanceKm = plot(DataType.Distance, AppColors.blue);
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || request != _generation) return;
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
+    }
   }
 
   @override
@@ -162,6 +152,12 @@ class _ActivityDayGraphsCardState extends State<ActivityDayGraphsCard> {
     if (_loading) {
       return const Center(
         child: SizedBox(width: 40, height: 40, child: PicBusy()),
+      );
+    }
+    if (_failed) return const LocalText('불러오기 오류', style: detailStyle);
+    if (hourSteps.isEmpty) {
+      return const PicPanel(
+        child: LocalText('이 날짜의 시간대별 활동 기록이 없어요.', style: detailStyle),
       );
     }
     return Column(
@@ -247,7 +243,9 @@ class ActivityGraphCard extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.end,
             children: [
               LocalText(
-                dataType == DataType.Kcal || dataType == DataType.Distance
+                dataType == DataType.Distance
+                    ? NumberFormat('0.##').format(value)
+                    : dataType == DataType.Kcal
                     ? value.toStringAsFixed(1)
                     : value.toString(),
                 style: TextStyle(

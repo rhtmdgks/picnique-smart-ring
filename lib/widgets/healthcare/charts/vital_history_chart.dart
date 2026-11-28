@@ -55,6 +55,9 @@ class _VitalHistoryChartState extends State<VitalHistoryChart> {
       return a == b ? fmt.format(a) : '${fmt.format(a)} – ${fmt.format(b)}';
     }
 
+    String clock(DateTime date) => widget.metric == DataType.Stress
+        ? DateFormat.Hm(locale).format(date)
+        : DateFormat.jms(locale).format(date);
     final rangeLabel = interval(w.start, w.end);
     final description = mark == null
         ? tr(switch (w.range) {
@@ -63,11 +66,11 @@ class _VitalHistoryChartState extends State<VitalHistoryChart> {
             ToggleRange.halfYear => '주별 측정 범위',
           })
         : w.range == ToggleRange.day
-        ? DateFormat.jms(locale).format(mark.start)
+        ? clock(mark.start)
         : interval(mark.start, mark.end);
     String spoken(VitalMark m) {
       final when = w.range == ToggleRange.day
-          ? DateFormat.jms(locale).format(m.start)
+          ? clock(m.start)
           : interval(m.start, m.end);
       final measurement = m.flat ? '${m.low}' : '${m.low}–${m.high}';
       return '$when, $measurement ${widget.unit}';
@@ -127,6 +130,8 @@ class _VitalHistoryChartState extends State<VitalHistoryChart> {
             ],
           ),
         const SizedBox(height: 12),
+        if (widget.metric == DataType.Stress && w.range == ToggleRange.day)
+          const LocalText('기록된 현지 시각', style: detailStyle),
         LayoutBuilder(
           builder: (context, box) {
             final geometry = _Plot(
@@ -312,9 +317,11 @@ class _VitalPainter extends CustomPainter {
                 (g.x(w.position(m.end)) - g.x(w.position(m.start))) * .70,
               ),
       );
-      final color = g.metric == DataType.Oxygen
-          ? const Color(0xffa2ccc8)
-          : const Color(0xffd1afe8);
+      final color = switch (g.metric) {
+        DataType.Oxygen => const Color(0xffa2ccc8),
+        DataType.Stress => const Color(0xffdfbbb0),
+        _ => const Color(0xffd1afe8),
+      };
       final opacity = selected == null || selected == i ? 1.0 : .65;
       final fill = Paint()..color = color.withValues(alpha: opacity);
       if (m.flat) {

@@ -1,8 +1,10 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../../l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_formatters.dart';
+import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_models.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_theme.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
@@ -76,12 +78,22 @@ class HealthBarChart extends StatelessWidget {
         .where((r) => r.toY > 0)
         .map((r) => r.toY)
         .toList();
-    final bounds = HealthChartTheme.computeYBounds(
-      dataType: dataType,
-      values: rods,
-      fixedMin: dataType == DataType.Stress ? 0 : null,
-      fixedMax: dataType == DataType.Stress ? 100 : null,
-    );
+    // The legacy 100-unit ceiling compresses sub-kilometre activity into
+    // an almost invisible line. Scale the hourly plot to its actual points.
+    final distanceStep = _isHourlyActivityDay && dataType == DataType.Distance
+        ? ((rods.fold(0.0, (top, point) => point > top ? point : top) * 5)
+                  .ceil()
+                  .clamp(1, double.maxFinite)) /
+              10
+        : null;
+    final bounds = distanceStep != null
+        ? ChartYBounds(minY: 0, maxY: distanceStep * 2, intervalY: distanceStep)
+        : HealthChartTheme.computeYBounds(
+            dataType: dataType,
+            values: rods,
+            fixedMin: dataType == DataType.Stress ? 0 : null,
+            fixedMax: dataType == DataType.Stress ? 100 : null,
+          );
 
     final barWidth = getBarWidth(range, dataType);
     final chartHeight = HealthChartTheme.chartHeightFor(context);
@@ -120,7 +132,7 @@ class HealthBarChart extends StatelessWidget {
                   horizontalInterval: bounds.intervalY,
                 ),
                 borderData: HealthChartTheme.border(),
-                extraLinesData: goalLineY != null
+                extraLinesData: goalLineY != null && goalLineY! <= bounds.maxY
                     ? HealthChartTheme.referenceLine(
                         y: goalLineY!,
                         color: AppColors.lightOrange,
@@ -138,11 +150,25 @@ class HealthBarChart extends StatelessWidget {
                     sideTitles: SideTitles(showTitles: false),
                   ),
                   rightTitles: AxisTitles(
-                    sideTitles: HealthChartTheme.ySideTitles(
-                      textScaler: MediaQuery.textScalerOf(context),
-                      bounds: bounds,
-                      unit: picniqueTr(context, unit),
-                    ),
+                    sideTitles: distanceStep != null
+                        ? SideTitles(
+                            showTitles: true,
+                            interval: distanceStep,
+                            reservedSize: MediaQuery.textScalerOf(
+                              context,
+                            ).scale(HealthChartTheme.rightAxisSize),
+                            getTitlesWidget: (value, _) => Text(
+                              NumberFormat('0.##').format(value),
+                              style: HealthChartTheme.axisLabelStyle(
+                                fontSize: fontSize,
+                              ),
+                            ),
+                          )
+                        : HealthChartTheme.ySideTitles(
+                            textScaler: MediaQuery.textScalerOf(context),
+                            bounds: bounds,
+                            unit: picniqueTr(context, unit),
+                          ),
                   ),
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
@@ -196,7 +222,11 @@ class HealthBarChart extends StatelessWidget {
                           _bottomLabel(group.x.toInt()),
                         ),
                         value: rod.toY.toStringAsFixed(
-                          dataType == DataType.Distance ? 2 : 0,
+                          dataType == DataType.Distance
+                              ? 2
+                              : dataType == DataType.Kcal
+                              ? 1
+                              : 0,
                         ),
                         unit: picniqueTr(context, unit),
                       );

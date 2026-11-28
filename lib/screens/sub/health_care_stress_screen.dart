@@ -184,7 +184,7 @@ class _HealthCareStressScreenState extends State<HealthCareStressScreen> {
                 unit: unit,
                 selectedRange: _selectedRange,
                 onChanged: (range) => setState(() => _selectedRange = range),
-                barType: GraphType.bar,
+                barType: GraphType.dot,
                 intervalYFunc: calculateIntervalY,
                 dataType: DataType.Stress,
                 insightBuilder: (history) =>

@@ -17,7 +17,7 @@ import 'package:drift/drift.dart' as drift;
 
 class ActivityTotals {
   final int steps; // walk+run
-  final int calories; // kcal
+  final int calories; // cal in storage (displayed as kcal)
   final double distanceKm;
   const ActivityTotals({
     required this.steps,
@@ -107,7 +107,10 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
     });
   }
 
-  DateTime _day0(DateTime d) => DateTime(d.year, d.month, d.day);
+  DateTime _day0(DateTime d) {
+    final local = d.toLocal();
+    return DateTime(local.year, local.month, local.day);
+  }
 
   Future<void> _syncThenLoadAll() async {
     setState(() => _loading = true);
@@ -185,6 +188,21 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
       map[k] = ActivityTotals(steps: steps, calories: cals, distanceKm: distKm);
     }
 
+    final session = RingBackend.rwfit;
+    final device = session?.device ?? session?.savedDevice;
+    if (session != null && device != null) {
+      final firmware = await session.store.activityTotalsByDay(
+        session.identity(device),
+      );
+      for (final entry in firmware.entries) {
+        final totals = entry.value;
+        map[entry.key] = ActivityTotals(
+          steps: totals['totalSteps']!,
+          calories: totals['calorie']!,
+          distanceKm: totals['walkDistance']! / 1000,
+        );
+      }
+    }
     if (!mounted) return;
     setState(() {
       _totalsByDay = map;
@@ -227,20 +245,21 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
             : SingleChildScrollView(
                 child: Column(
                   children: [
-                    FutureBuilder<String>(
-                      future: _healthMessageFuture,
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return const PicBusy();
-                        }
-                        if (snapshot.hasError || !snapshot.hasData) {
-                          return const LocalText("Error loading messages");
-                        }
-                        return HealthMessageCard(message: snapshot.data!);
-                      },
-                    ),
-                    const SizedBox(height: 24),
+                    if (!RingBackend.isRwfit)
+                      FutureBuilder<String>(
+                        future: _healthMessageFuture,
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState ==
+                              ConnectionState.waiting) {
+                            return const PicBusy();
+                          }
+                          if (snapshot.hasError || !snapshot.hasData) {
+                            return const LocalText("Error loading messages");
+                          }
+                          return HealthMessageCard(message: snapshot.data!);
+                        },
+                      ),
+                    if (!RingBackend.isRwfit) const SizedBox(height: 24),
                     ActivityGoalCard(
                       date: _selectedDate,
                       onDateChanged: _onDateChanged,
@@ -257,6 +276,8 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
                       distance: _distanceKm!,
                     ),
                     const SizedBox(height: 24),
+                    if (!_totalsByDay.containsKey(_day0(_selectedDate)))
+                      const LocalText('이 날짜에 기록된 활동이 없어요.', style: detailStyle),
                     ActivityDayGraphsCard(
                       date: _selectedDate,
                       stepGoal: stepGoal,
