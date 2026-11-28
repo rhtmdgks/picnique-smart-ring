@@ -13,6 +13,7 @@ import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/user_setting.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/community/wyd_community_placeholder_screen.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/connect_ring_screen.dart';
+import 'package:picnique_rosary_healthcare_smartring/screens/firmware_update_screen.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/layouts/main_screen_layout.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/monitoring_setting_screen.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/system_setting_screen.dart';
@@ -129,7 +130,10 @@ class MyApp extends StatelessWidget {
         '/connect-ring-setting': (_) => RingBackend.isRwfit
             ? RwfitScreen(session: RingBackend.rwfit!) : ConnectRingSettingScreen(),
         '/monitoring-setting': (_) => MonitoringSettingScreen(),
-        '/updrade-setting': (_) => MonitoringSettingScreen(),
+        FirmwareUpdateScreen.routeName: (_) => FirmwareUpdateScreen.forBackend(
+          isRwfit: RingBackend.isRwfit,
+          isIOS: Platform.isIOS,
+        ),
         '/system-setting': (_) => const SystemSettingScreen(),
         '/health-heart-rate-detail': (_) => const HealthCareHeartScreen(),
         '/health-oxygen-detail': (_) => const HealthCareOxygenScreen(),

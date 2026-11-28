@@ -31,6 +31,10 @@ class RingTransport {
 
   Completer<void>? _discoveryReady;
   bool _discoveryComplete = false;
+  final _deviceInfoSession = ValueNotifier<Object?>(null);
+
+  /// In-memory connection generation for read-only device diagnostics.
+  ValueListenable<Object?> get deviceInfoSession => _deviceInfoSession;
 
   Stream<List<int>> get notifyMain => _mainNotifyController.stream;
   Stream<List<int>> get notifyBigData => _bigDataNotifyController.stream;
@@ -85,6 +89,7 @@ class RingTransport {
       await disconnect();
     }
 
+    _deviceInfoSession.value = null;
     _device = device;
     _discoveryComplete = false;
     _discoveryReady = Completer<void>();
@@ -95,6 +100,7 @@ class RingTransport {
       _connectionController.add(connected);
       if (state == BluetoothConnectionState.disconnected) {
         _discoveryComplete = false;
+        _deviceInfoSession.value = null;
         debugPrint('[RING] disconnected: ${device.disconnectReason}');
       }
     });
@@ -194,6 +200,9 @@ class RingTransport {
     }
 
     _discoveryComplete = true;
+    if (device.isConnected && identical(_device, device)) {
+      _deviceInfoSession.value = Object();
+    }
     return true;
   }
 
@@ -472,6 +481,7 @@ class RingTransport {
   }
 
   Future<void> disconnect() async {
+    _deviceInfoSession.value = null;
     await _mainNotifySub?.cancel();
     await _bigDataNotifySub?.cancel();
     _mainNotifySub = null;
@@ -494,5 +504,6 @@ class RingTransport {
     await _mainNotifyController.close();
     await _bigDataNotifyController.close();
     await _connectionController.close();
+    _deviceInfoSession.dispose();
   }
 }

@@ -74,6 +74,7 @@ class RingRepository {
       _liveActivityController.stream;
   Stream<void> get disconnectEvents => _disconnectController.stream;
 
+  ValueListenable<Object?> get deviceInfoSession => _transport.deviceInfoSession;
   bool get isConnected => _transport.isConnected;
   bool get hasBigDataChannel => _transport.hasBigDataChannel;
   bool get isDiscoveryComplete => _transport.isDiscoveryComplete;

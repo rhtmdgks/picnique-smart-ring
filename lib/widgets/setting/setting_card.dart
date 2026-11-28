@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/user_setting.dart';
+import 'package:picnique_rosary_healthcare_smartring/screens/firmware_update_screen.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/battery_notification_service.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/setting/background_icon.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/setting/setting_chevron_row.dart';
@@ -51,9 +52,9 @@ class SettingCard extends StatelessWidget {
           },
           const {
             "svg": "download",
-            "title": "펌웨어 업그레이드",
+            "title": "펌웨어 업데이트",
             "type": "chevron",
-            "router": "/updrade-setting",
+            "router": FirmwareUpdateScreen.routeName,
           },
           const {
             "svg": "setting",
