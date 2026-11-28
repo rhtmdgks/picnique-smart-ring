@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/ring_backend.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_history_store.dart';
 import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_screen.dart';
@@ -35,7 +38,27 @@ void main() {
         calls.add(call.method);
         return {'code': 0};
       });
-      await tester.pumpWidget(MaterialApp(home: RwfitScreen(session: session)));
+      RingBackend.rwfit = session;
+      final ring = Ring();
+      addTearDown(() {
+        ring.dispose();
+        RingBackend.rwfit = null;
+      });
+      final showScan = ValueNotifier(true);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<Ring>.value(
+          value: ring,
+          child: MaterialApp(
+            home: Consumer<Ring>(
+              builder: (context, _, child) => ValueListenableBuilder<bool>(
+                valueListenable: showScan,
+                builder: (context, show, child) =>
+                    show ? RwfitScreen(session: session) : const SizedBox(),
+              ),
+            ),
+          ),
+        ),
+      );
       await tester.pump();
       expect(calls, ['events:listen', 'initSDK', 'rwfitBluetoothState']);
       await tester.pump(const Duration(milliseconds: 200));
@@ -62,8 +85,10 @@ void main() {
       expect(find.text('Ring test name'), findsOneWidget);
       expect(find.text('synthetic-private-key'), findsNothing);
 
-      await tester.pumpWidget(const SizedBox());
+      showScan.value = false;
       await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
       expect(calls.where((m) => m == 'stopScan'), hasLength(1));
       expect(calls, isNot(contains('disconnect')));
       session.dispose();

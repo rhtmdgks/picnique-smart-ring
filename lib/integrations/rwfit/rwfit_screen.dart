@@ -36,7 +36,10 @@ class _RwfitScreenState extends State<RwfitScreen> {
   @override
   void dispose() {
     // Leaving the screen stops discovery, never a successful connection.
-    unawaited(widget.session.stopDiscovery().catchError((Object _) {}));
+    final session = widget.session;
+    // Provider can rebuild only after Flutter finishes unmounting this route.
+    unawaited(Future<void>.microtask(session.stopDiscovery)
+        .catchError((Object _) {}));
     super.dispose();
   }
 
