@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
@@ -94,6 +95,20 @@ class BottomNavBar extends StatelessWidget {
                   ),
                 ),
               )
+            : glass
+            ? _GlassTabTrack(
+                index: index,
+                onSelected: onTap,
+                children: [
+                  for (var i = 0; i < tabItems.length; i++)
+                    _tab(
+                      context,
+                      i,
+                      stacked: false,
+                      labelHeight: wrappedLabelHeight,
+                    ),
+                ],
+              )
             : Row(
                 children: [
                   for (var i = 0; i < tabItems.length; i++)
@@ -118,6 +133,7 @@ class BottomNavBar extends StatelessWidget {
     double? labelHeight,
   }) {
     final selected = i == index;
+    final ownHighlight = selected && (!glass || stacked);
     final icon = PicIcon(
       const [
         sh.LucideIcons.bookOpen,
@@ -137,7 +153,11 @@ class BottomNavBar extends StatelessWidget {
       semanticsLabel: title,
       textAlign: stacked ? TextAlign.start : TextAlign.center,
       style: _label.copyWith(
-        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        fontWeight: selected && !glass
+            ? FontWeight.w700
+            : selected
+            ? FontWeight.w600
+            : FontWeight.w500,
         color: selected ? accentColor : secondaryInk,
       ),
     );
@@ -157,10 +177,10 @@ class BottomNavBar extends StatelessWidget {
             vertical: 5,
           ),
           decoration: BoxDecoration(
-            color: selected
+            color: ownHighlight
                 ? (glass ? const Color(0xb052475b) : const Color(0xff38303f))
                 : null,
-            border: glass && selected
+            border: glass && ownHighlight
                 ? Border.all(color: const Color(0x40eee2f7), width: .8)
                 : null,
             borderRadius: BorderRadius.circular(glass ? 32 : 15),
@@ -192,6 +212,114 @@ class BottomNavBar extends StatelessWidget {
   }
 }
 
+// Keep the visual lens independent of page selection. Tap and semantics are
+// still handled by the tab buttons; a gesture commits exactly once on release.
+class _GlassTabTrack extends StatefulWidget {
+  const _GlassTabTrack({
+    required this.index,
+    required this.onSelected,
+    required this.children,
+  });
+
+  final int index;
+  final ValueChanged<int> onSelected;
+  final List<Widget> children;
+
+  @override
+  State<_GlassTabTrack> createState() => _GlassTabTrackState();
+}
+
+class _GlassTabTrackState extends State<_GlassTabTrack> {
+  double? _finger;
+
+  void _move(double x) => setState(() => _finger = x);
+
+  void _cancel() {
+    if (_finger != null) setState(() => _finger = null);
+  }
+
+  void _release(double width) {
+    final finger = _finger;
+    _cancel();
+    if (finger == null || finger < 0 || finger >= width) return;
+    final physical = (finger / (width / widget.children.length)).floor();
+    final target = Directionality.of(context) == TextDirection.rtl
+        ? widget.children.length - 1 - physical
+        : physical;
+    if (target != widget.index) widget.onSelected(target);
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final cell = box.maxWidth / widget.children.length;
+      final finger = _finger;
+      final rtl = Directionality.of(context) == TextDirection.rtl;
+      final selected = rtl
+          ? widget.children.length - 1 - widget.index
+          : widget.index;
+      final left = finger == null
+          ? selected * cell
+          : (finger - cell / 2).clamp(0.0, box.maxWidth - cell).toDouble();
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      final contrast = MediaQuery.highContrastOf(context);
+      return GestureDetector(
+        key: const ValueKey('ios-tab-track'),
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragStart: (event) => _move(event.localPosition.dx),
+        onHorizontalDragUpdate: (event) => _move(event.localPosition.dx),
+        onHorizontalDragCancel: _cancel,
+        onHorizontalDragEnd: (_) => _release(box.maxWidth),
+        onLongPressStart: (event) => _move(event.localPosition.dx),
+        onLongPressMoveUpdate: (event) => _move(event.localPosition.dx),
+        onLongPressEnd: (event) {
+          _finger = event.localPosition.dx;
+          _release(box.maxWidth);
+        },
+        onLongPressCancel: _cancel,
+        child: Stack(
+          children: [
+            AnimatedPositioned(
+              duration: reduceMotion || finger != null
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              left: left + 2,
+              width: cell - 4,
+              top: 2,
+              bottom: 2,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  key: const ValueKey('ios-tab-selection-lens'),
+                  decoration: BoxDecoration(
+                    color: contrast
+                        ? const Color(0xff645572)
+                        : const Color(0xb052475b),
+                    borderRadius: BorderRadius.circular(32),
+                    border: Border.all(
+                      color: contrast
+                          ? const Color(0xffe8d8f5)
+                          : const Color(0x60eee2f7),
+                      width: .8,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                for (final child in widget.children) Expanded(child: child),
+              ],
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
 class _IosTabGlass extends StatefulWidget {
   const _IosTabGlass({required this.child});
   final Widget child;
@@ -208,8 +336,6 @@ class _IosTabGlassState extends State<_IosTabGlass> {
   @override
   Widget build(BuildContext context) => SafeArea(
     top: false,
-    left: false,
-    right: false,
     minimum: const EdgeInsets.only(bottom: 8),
     child: Padding(
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
