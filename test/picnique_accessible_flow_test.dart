@@ -376,6 +376,49 @@ void main() {
       await capture(t, '01-catholic');
       await tab(2);
       await capture(t, '02-settings');
+      expect(
+        find.byKey(const ValueKey('connected-ring-battery')),
+        findsNothing,
+      );
+      void checkDisconnectedLayout() {
+        final label = t.getRect(
+          find.byKey(const ValueKey('disconnected-ring-label')),
+        );
+        final status = t.getRect(
+          find.byKey(const ValueKey('disconnected-ring-status')),
+        );
+        final art = t.getRect(
+          find.byKey(const ValueKey('disconnected-ring-art')),
+        );
+        final card = t.getRect(
+          find.byKey(const ValueKey('disconnected-ring-card')),
+        );
+        final action = t.getRect(
+          find.byKey(const ValueKey('ring-connection-action')),
+        );
+        expect(status.top - label.bottom, inInclusiveRange(3, 9));
+        expect(art.left, greaterThan(label.left));
+        expect(card.contains(art.center), isTrue);
+        expect(action.height, greaterThanOrEqualTo(52));
+        expect(action.center.dx, closeTo(card.center.dx, 1));
+        expect(action.width, closeTo(card.width - 36, 1));
+        expect(t.takeException(), isNull);
+      }
+
+      checkDisconnectedLayout();
+      await capture(t, 'settings-ring-disconnected');
+      t.view.physicalSize = const Size(320, 780);
+      dispatcher.textScaleFactorTestValue = 2;
+      for (final code in PicniqueLanguage.names.keys) {
+        await language.select(code);
+        await t.pumpAndSettle();
+        checkDisconnectedLayout();
+        if (code == 'ko') await capture(t, 'settings-ring-disconnected-200');
+      }
+      dispatcher.clearTextScaleFactorTestValue();
+      t.view.physicalSize = const Size(390, 844);
+      await language.select('ko');
+      await t.pumpAndSettle();
       await tap(find.text('연결하기'));
       expect(calls, contains('startScan'));
       const device = {
@@ -393,6 +436,118 @@ void main() {
       expect(session.ready, isTrue);
       expect(prefs.containsKey('rwfit.binding.v1'), isTrue);
       expect(find.text('연결 끊기'), findsOneWidget);
+      void checkConnectionAlignment() {
+        final button = t.getRect(
+          find.byKey(const ValueKey('ring-connection-action')),
+        );
+        for (final key in [
+          'ring-connection-action-content',
+          'ring-connection-action-icon',
+          'ring-connection-action-label',
+        ]) {
+          final rect = t.getRect(find.byKey(ValueKey(key)));
+          expect(rect.center.dy, closeTo(button.center.dy, 1));
+          expect(rect.left, greaterThanOrEqualTo(button.left));
+          expect(rect.right, lessThanOrEqualTo(button.right));
+        }
+        expect(button.height, greaterThanOrEqualTo(52));
+      }
+
+      final identityBlock = find.byKey(
+        const ValueKey('connected-ring-identity'),
+      );
+      final batteryBlock = find.byKey(const ValueKey('connected-ring-battery'));
+      final disconnectButton = find.byKey(
+        const ValueKey('ring-connection-action'),
+      );
+      checkConnectionAlignment();
+      expect(find.text('연결됨'), findsOneWidget);
+      final activeTab = find.byKey(const ValueKey('main-tab-2'));
+      expect(
+        t
+            .widget<Text>(
+              find.descendant(of: activeTab, matching: find.text('설정')),
+            )
+            .style!
+            .fontWeight,
+        FontWeight.w600,
+      );
+      expect(
+        t
+            .widget<Text>(
+              find.byKey(const ValueKey('ring-connection-action-label')),
+            )
+            .style!
+            .fontWeight,
+        FontWeight.w600,
+      );
+      expect(
+        t.widget<Text>(find.text('SY-17-A')).style!.fontWeight,
+        FontWeight.w600,
+      );
+      expect(
+        t.widget<Text>(find.text('연결됨')).style!.fontWeight,
+        FontWeight.w500,
+      );
+      expect(
+        t
+            .widget<Text>(
+              find.byKey(const ValueKey('connected-ring-battery-value')),
+            )
+            .data,
+        '84%',
+      );
+      expect(
+        t.getRect(batteryBlock).left,
+        greaterThan(t.getRect(identityBlock).right),
+      );
+      expect(
+        t.getRect(disconnectButton).left,
+        closeTo(t.getRect(identityBlock).left, 1),
+      );
+      expect(
+        t.getRect(disconnectButton).right,
+        closeTo(t.getRect(batteryBlock).right, 1),
+      );
+      expect(
+        t
+            .getRect(
+              find.byKey(const ValueKey('ring-connection-action-content')),
+            )
+            .center
+            .dx,
+        closeTo(t.getRect(disconnectButton).center.dx, 1),
+      );
+      await capture(t, 'settings-ui-polished');
+      await capture(t, 'settings-ring-connected');
+      t.view.physicalSize = const Size(320, 780);
+      dispatcher.textScaleFactorTestValue = 2;
+      for (final code in PicniqueLanguage.names.keys) {
+        await language.select(code);
+        await t.pumpAndSettle();
+        checkConnectionAlignment();
+        expect(
+          t.getRect(batteryBlock).top,
+          greaterThan(t.getRect(identityBlock).bottom),
+        );
+        expect(
+          t.getRect(batteryBlock).left,
+          closeTo(t.getRect(identityBlock).left, 1),
+        );
+        expect(
+          t.getRect(batteryBlock).right,
+          closeTo(t.getRect(disconnectButton).right, 1),
+        );
+        expect(t.takeException(), isNull);
+        if (code == 'ko') {
+          await capture(t, 'settings-ui-polished-200');
+          await capture(t, 'settings-ring-connected-200');
+        }
+      }
+      dispatcher.clearTextScaleFactorTestValue();
+      t.view.physicalSize = const Size(390, 844);
+      await language.select('ko');
+      await t.pumpAndSettle();
 
       await tab(0);
       await tap(find.text('묵주기도'));
@@ -874,7 +1029,23 @@ void main() {
       healthScroll.jumpTo(healthScroll.minScrollExtent);
       await t.pumpAndSettle();
       await capture(t, '06-health');
-      await reveal(find.text('건강 요약'));
+      await page('health-grouped');
+      await healthTop();
+      expect(find.text('새로고침'), findsOneWidget);
+      final vitals = find.byKey(const ValueKey('health-vitals-group'));
+      for (final name in ['심박수', '스트레스', '혈중산소포화도']) {
+        expect(
+          find.descendant(of: vitals, matching: find.text(name)),
+          findsOneWidget,
+        );
+      }
+      for (final name in ['활동', '수면']) {
+        expect(
+          find.descendant(of: vitals, matching: find.text(name)),
+          findsNothing,
+        );
+      }
+      await reveal(find.text('건강 지표'));
       await capture(t, 'health-modules');
       await tap(find.text('혈중산소포화도'));
       await chooseDay(now, target);
@@ -933,6 +1104,7 @@ void main() {
             type: part.$3,
           ),
       ]);
+      await reveal(find.byKey(const ValueKey('health-sleep-section')));
       await tap(find.text('수면'));
       await reveal(range);
       await capture(t, 'chart-sleep');
@@ -1040,16 +1212,69 @@ void main() {
       final scroller = Scrollable.of(t.element(find.text('심박수'))).position;
       scroller.jumpTo(0);
       await t.pumpAndSettle();
+      await captureFullPage(
+        t,
+        find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+        'health-final-full',
+      );
+      scroller.jumpTo(0);
+      await t.pumpAndSettle();
       final glass = find.byKey(const ValueKey('ios-glass-tabs'));
       expect(
         t.getRect(find.byType(Viewport).first).bottom,
         greaterThan(t.getRect(glass).center.dy),
       );
       await capture(t, 'tabs-ios');
-      scroller.jumpTo(scroller.maxScrollExtent);
+      final lens = find.byKey(const ValueKey('ios-tab-selection-lens'));
+      final selected = t.getCenter(lens);
+      final destination = t.getCenter(find.byKey(const ValueKey('main-tab-2')));
+      final gesture = await t.startGesture(selected);
+      await t.pump(const Duration(milliseconds: 550));
+      await gesture.moveTo(Offset(selected.dx + 35, selected.dy));
+      await t.pump();
+      expect(t.getCenter(lens).dx, closeTo(selected.dx + 35, 1));
+      expect(find.text('건강 지표'), findsOneWidget);
+      await capture(t, 'tabs-ios-drag-preview');
+      await gesture.moveTo(destination);
+      await t.pump();
+      expect(find.text('건강 지표'), findsOneWidget);
+      await gesture.up();
+      await t.pumpAndSettle();
+      expect(find.text('기기 관리'), findsOneWidget);
+      await tab(1);
+      final original = t.getCenter(lens);
+      final cancel = await t.startGesture(original);
+      await t.pump(const Duration(milliseconds: 550));
+      await cancel.moveBy(const Offset(-50, 0));
+      await t.pump();
+      expect(t.getCenter(lens).dx, closeTo(original.dx - 50, 1));
+      await cancel.cancel();
+      await t.pumpAndSettle();
+      expect(t.getCenter(lens), original);
+      expect(find.text('건강 지표'), findsOneWidget);
+      final horizontal = await t.startGesture(original);
+      await horizontal.moveBy(const Offset(-25, 0));
+      await t.pump();
+      await horizontal.moveBy(const Offset(-46, 0));
+      await t.pump();
+      expect(t.getCenter(lens).dx, closeTo(original.dx - 71, 1));
+      expect(find.text('건강 지표'), findsOneWidget);
+      await horizontal.up();
+      await t.pumpAndSettle();
+      expect(find.text('건강 지표'), findsNothing);
+      await tab(1);
+      final bottomScroller = Scrollable.of(
+        t.element(find.text('심박수')),
+      ).position;
+      bottomScroller.jumpTo(bottomScroller.maxScrollExtent);
       await t.pumpAndSettle();
       expect(
-        t.getRect(find.text('새로고침')).bottom,
+        t.getRect(find.byKey(const ValueKey('health-sleep-section'))).bottom,
         lessThan(t.getRect(glass).top),
       );
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -1078,10 +1303,27 @@ void main() {
       await capture(t, 'health-200');
       t.view.physicalSize = const Size(320, 780);
       await t.pumpAndSettle();
+      Future<void> bringActivityIntoView() async {
+        if (find.text('활동').evaluate().isEmpty) {
+          await t.scrollUntilVisible(
+            find.text('활동'),
+            200,
+            scrollable: find
+                .descendant(
+                  of: find.byType(CustomScrollView),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+        }
+      }
+
+      await bringActivityIntoView();
       await reveal(find.text('활동'));
       await capture(t, 'activity-200');
       await reveal(find.text('거리'));
       await capture(t, 'activity-facts-200');
+      await healthTop();
       await reveal(find.text('스트레스'));
       await capture(t, 'stress-200');
       await tap(find.text('스트레스'));
@@ -1091,6 +1333,7 @@ void main() {
       expect(find.text('주의'), findsNothing);
       await back();
       await healthTop();
+      await bringActivityIntoView();
       await tap(find.text('활동'));
       expect(find.byType(HealthCareActivityScreen), findsOneWidget);
       await back();
@@ -1230,6 +1473,20 @@ void main() {
           }
         }
       }
+      t.view.physicalSize = const Size(390, 844);
+      dispatcher.clearTextScaleFactorTestValue();
+      await language.select('ko');
+      await t.pumpAndSettle();
+      await tab(2);
+      await tap(find.text('연결 끊기'));
+      expect(calls, contains('disconnect'));
+      expect(session.ready, isFalse);
+      expect(find.text('연결하기'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('connected-ring-battery')),
+        findsNothing,
+      );
+      await capture(t, 'settings-ring-disconnected-after-action');
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
       await t.pump();

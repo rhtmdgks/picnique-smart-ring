@@ -279,10 +279,17 @@ class PicRow extends StatelessWidget {
 }
 
 class PicHeading extends StatelessWidget {
-  const PicHeading(this.title, {super.key, this.back = true, this.action});
+  const PicHeading(
+    this.title, {
+    super.key,
+    this.back = true,
+    this.action,
+    this.titleWeight = FontWeight.w700,
+  });
   final String title;
   final bool back;
   final Widget? action;
+  final FontWeight titleWeight;
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.fromLTRB(
@@ -321,7 +328,7 @@ class PicHeading extends StatelessWidget {
               style: titleStyle.copyWith(
                 fontSize: back ? 21 : 32,
                 letterSpacing: back ? -0.45 : -1.0,
-                fontWeight: FontWeight.w700,
+                fontWeight: titleWeight,
               ),
             ),
           ),

@@ -98,6 +98,7 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
       header: PicHeading(
         tab.title,
         back: false,
+        titleWeight: tab.title == '설정' ? FontWeight.w600 : FontWeight.w700,
         action: widget.onSignOut == null
             ? null
             : PicAction('로그아웃', onPressed: widget.onSignOut),

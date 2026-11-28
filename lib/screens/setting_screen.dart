@@ -16,9 +16,10 @@ class _SettingScreenState extends State<SettingScreen> {
     return SingleChildScrollView(
       padding: mainTabInsets(context),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const RingStatusCard(),
-          const SizedBox(height: 16),
+          const SizedBox(height: 22),
           const SettingCard(),
         ],
       ),

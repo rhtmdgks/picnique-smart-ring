@@ -1,4 +1,5 @@
 import '../picnique_ui.dart';
+import '../../l10n/picnique_locale.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
@@ -29,35 +30,87 @@ class SettingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      PicRow(
-        '건강 모니터링 설정',
-        inset: 0,
-        icon: sh.LucideIcons.heartPulse,
-        onPressed: () => Navigator.pushNamed(context, '/monitoring-setting'),
+      _SettingsGroup(
+        heading: '기기 관리',
+        children: [
+          PicRow(
+            '건강 모니터링 설정',
+            inset: 12,
+            icon: sh.LucideIcons.heartPulse,
+            onPressed: () =>
+                Navigator.pushNamed(context, '/monitoring-setting'),
+          ),
+          PicToggleRow(
+            '배터리·충전 알림',
+            inset: 12,
+            icon: sh.LucideIcons.batteryCharging,
+            value: context.watch<UserSetting>().isChargeAlarmOn,
+            onChanged: (_) => _toggleChargeAlarm(context),
+          ),
+          PicRow(
+            '펌웨어 업데이트',
+            inset: 12,
+            icon: sh.LucideIcons.download,
+            onPressed: () =>
+                Navigator.pushNamed(context, FirmwareUpdateScreen.routeName),
+          ),
+        ],
       ),
-      const sh.Divider(),
-      PicToggleRow(
-        '배터리·충전 알림',
-        inset: 0,
-        icon: sh.LucideIcons.batteryCharging,
-        value: context.watch<UserSetting>().isChargeAlarmOn,
-        onChanged: (_) => _toggleChargeAlarm(context),
+      const SizedBox(height: 22),
+      _SettingsGroup(
+        heading: '앱 관리',
+        children: [
+          PicRow(
+            '시스템 설정',
+            inset: 12,
+            icon: sh.LucideIcons.settings,
+            onPressed: () => Navigator.pushNamed(context, '/system-setting'),
+          ),
+        ],
       ),
-      const sh.Divider(),
-      PicRow(
-        '펌웨어 업데이트',
-        inset: 0,
-        icon: sh.LucideIcons.download,
-        onPressed: () =>
-            Navigator.pushNamed(context, FirmwareUpdateScreen.routeName),
+    ],
+  );
+}
+
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({required this.heading, required this.children});
+
+  final String heading;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 8),
+        child: Semantics(
+          header: true,
+          child: LocalText(
+            heading,
+            style: rowStyle.copyWith(
+              color: accentColor,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
       ),
-      const sh.Divider(),
-      PicRow(
-        '시스템 설정',
-        inset: 0,
-        icon: sh.LucideIcons.settings,
-        onPressed: () => Navigator.pushNamed(context, '/system-setting'),
+      PicPanel(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        child: Column(
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0)
+                const Padding(
+                  padding: EdgeInsets.only(left: 47, right: 12),
+                  child: sh.Divider(),
+                ),
+              children[i],
+            ],
+          ],
+        ),
       ),
     ],
   );
