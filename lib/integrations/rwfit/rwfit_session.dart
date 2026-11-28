@@ -430,40 +430,99 @@ class RwfitSession extends ChangeNotifier {
     return _refreshing = syncHistory().then((_) { _lastRefresh = DateTime.now(); })
       .whenComplete(() { _refreshing = null; });
   }
-  Future<bool> setMonitoring(String kind, bool enabled) async {
-    if (!ready || busy) throw StateError('기기가 준비되지 않았거나 작업 중입니다.');
+  static const defaultMonitoringMinutes = 60;
+  static const heartRateIntervals = [30, 60];
+
+  Future<TimedConfig> _readTimed(String kind) => switch (kind) {
+    'hr' => _sdk.getTimedHeartRate(),
+    'bo' => _sdk.getTimedBloodOxygen(),
+    'pressure' => _sdk.getTimedStress(),
+    _ => throw UnsupportedError('지원하지 않는 자동 측정 항목입니다.'),
+  };
+
+  Future<void> _writeTimed(String kind, TimedConfig config) => switch (kind) {
+    'hr' => _sdk.setTimedHeartRate(config),
+    'bo' => _sdk.setTimedBloodOxygen(config),
+    'pressure' => _sdk.setTimedStress(config),
+    _ => throw UnsupportedError('지원하지 않는 자동 측정 항목입니다.'),
+  };
+
+  Future<T> _monitoringCommand<T>(
+    Future<T> Function(void Function() checkLink, String preferenceKey) action,
+  ) async {
+    final current = device;
+    if (!ready || busy || _connecting || current == null ||
+        !RingSessionArbiter.instance.backgroundOpsAllowed) {
+      throw StateError('스마트링 연결을 확인하거나 다른 작업이 끝난 뒤 다시 시도해 주세요.');
+    }
     busy = true;
-    _changed();
-    try {
-      switch (kind) {
-        case 'hr':
-          final c = await _sdk.getTimedHeartRate();
-          await _sdk.setTimedHeartRate(c.copyWith(isOpen: enabled));
-          return (await _sdk.getTimedHeartRate()).isOpen;
-        case 'bo':
-          final c = await _sdk.getTimedBloodOxygen();
-          await _sdk.setTimedBloodOxygen(c.copyWith(isOpen: enabled));
-          return (await _sdk.getTimedBloodOxygen()).isOpen;
-        case 'pressure':
-          final c = await _sdk.getTimedStress();
-          await _sdk.setTimedStress(c.copyWith(isOpen: enabled));
-          return (await _sdk.getTimedStress()).isOpen;
-        default: throw UnsupportedError('이 항목의 장치 설정 명세가 없습니다.');
+    final epoch = _connectionEpoch;
+    void checkLink() {
+      if (!ready || epoch != _connectionEpoch || !identical(current, device)) {
+        throw StateError('스마트링 연결이 바뀌었습니다. 다시 시도해 주세요.');
       }
-    } finally { busy = false; _changed(); }
-  }
-  Future<Map<String, bool>> readMonitoring() async {
-    if (!ready || busy) throw StateError('기기가 준비되지 않았거나 작업 중입니다.');
-    busy = true;
+    }
     _changed();
     try {
-      return {
-        'hr': (await _sdk.getTimedHeartRate()).isOpen,
-        'bo': (await _sdk.getTimedBloodOxygen()).isOpen,
-        'pressure': (await _sdk.getTimedStress()).isOpen,
-      };
-    } finally { busy = false; _changed(); }
+      return await action(checkLink, 'rwfit.hr-interval.v1.${identity(current)}');
+    } finally {
+      busy = false;
+      _changed();
+    }
   }
+
+  Future<TimedConfig> _applyTimed(
+    String kind, int minutes, void Function() checkLink, {bool? enabled}
+  ) async {
+    checkLink();
+    final before = await _readTimed(kind);
+    checkLink();
+    final next = before.copyWith(duration: minutes, isOpen: enabled);
+    if (before.duration == minutes && before.isOpen == next.isOpen) return before;
+    await _writeTimed(kind, next);
+    checkLink();
+    final actual = await _readTimed(kind);
+    checkLink();
+    if (actual.duration != minutes || actual.isOpen != next.isOpen) {
+      throw StateError('스마트링이 요청한 설정을 적용하지 않았습니다. 장치 설정을 다시 읽어 주세요.');
+    }
+    return actual;
+  }
+
+  int _desiredHeartRateMinutes(SharedPreferences prefs, String key) {
+    final stored = prefs.getInt(key);
+    return heartRateIntervals.contains(stored) ? stored! : defaultMonitoringMinutes;
+  }
+
+  Future<TimedConfig> setMonitoring(String kind, bool enabled) =>
+      _monitoringCommand((checkLink, key) async {
+        final prefs = await SharedPreferences.getInstance();
+        final minutes = kind == 'hr'
+            ? _desiredHeartRateMinutes(prefs, key) : defaultMonitoringMinutes;
+        return _applyTimed(kind, minutes, checkLink, enabled: enabled);
+      });
+
+  Future<TimedConfig> setHeartRateMonitoringInterval(int minutes) {
+    if (!heartRateIntervals.contains(minutes)) {
+      throw ArgumentError.value(minutes, 'minutes', '30 또는 60분만 지원합니다.');
+    }
+    return _monitoringCommand((checkLink, key) async {
+      final prefs = await SharedPreferences.getInstance();
+      final actual = await _applyTimed('hr', minutes, checkLink);
+      await prefs.setInt(key, actual.duration);
+      return actual;
+    });
+  }
+
+  Future<Map<String, TimedConfig>> readMonitoring() =>
+      _monitoringCommand((checkLink, key) async {
+        final prefs = await SharedPreferences.getInstance();
+        return {
+          'hr': await _applyTimed('hr', _desiredHeartRateMinutes(prefs, key), checkLink),
+          'bo': await _applyTimed('bo', defaultMonitoringMinutes, checkLink),
+          'pressure': await _applyTimed('pressure', defaultMonitoringMinutes, checkLink),
+        };
+      });
 
   void _begin() {
     if (!ready) throw StateError('Wait for the device capability table or reconnect');

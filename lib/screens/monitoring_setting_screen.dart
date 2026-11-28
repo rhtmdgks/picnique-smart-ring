@@ -1,4 +1,6 @@
 import '../integrations/rwfit/ring_backend.dart';
+import '../integrations/rwfit/rwfit_session.dart';
+import 'package:rwfit_ble/rwfit_ble.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
@@ -17,7 +19,7 @@ class MonitoringSettingScreen extends StatefulWidget {
 }
 
 class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
-  Map<String, bool> _rwSettings = {};
+  Map<String, TimedConfig> _rwSettings = {};
   bool _rwBusy = false;
   String? _rwError;
   @override
@@ -25,37 +27,127 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
     super.initState();
     if (RingBackend.isRwfit) _loadRwfit();
   }
+
   Future<void> _loadRwfit() async {
-    setState(() { _rwBusy = true; _rwError = null; });
+    setState(() {
+      _rwBusy = true;
+      _rwError = null;
+    });
     try {
       final values = await RingBackend.rwfit!.readMonitoring();
       if (mounted) setState(() => _rwSettings = values);
-    } catch (e) { if (mounted) setState(() => _rwError = e.toString()); }
-    finally { if (mounted) setState(() => _rwBusy = false); }
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          _rwSettings = {};
+          _rwError = e.toString();
+        });
+    } finally {
+      if (mounted) setState(() => _rwBusy = false);
+    }
   }
+
   Future<void> _setRwfit(String kind, bool enabled) async {
-    setState(() { _rwBusy = true; _rwError = null; });
+    setState(() {
+      _rwBusy = true;
+      _rwError = null;
+    });
     try {
       final actual = await RingBackend.rwfit!.setMonitoring(kind, enabled);
       if (mounted) setState(() => _rwSettings[kind] = actual);
-    } catch (e) { if (mounted) setState(() => _rwError = e.toString()); }
-    finally { if (mounted) setState(() => _rwBusy = false); }
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          _rwSettings.remove(kind);
+          _rwError = e.toString();
+        });
+    } finally {
+      if (mounted) setState(() => _rwBusy = false);
+    }
   }
-  Widget _rwfitSettings() => Scaffold(
-    appBar: AppBar(title: const Text('건강 모니터링 설정')),
-    body: ListView(padding: const EdgeInsets.all(16), children: [
-      if (_rwBusy) const LinearProgressIndicator(),
-      if (_rwError != null) Text(_rwError!),
-      for (final item in const {'hr': '심박수', 'bo': '혈중산소', 'pressure': '스트레스'}.entries)
-        SwitchListTile(title: Text(item.value),
-          subtitle: Text(_rwSettings.containsKey(item.key) ? '장치 응답 기준' : '아직 조회하지 못했습니다.'),
-          value: _rwSettings[item.key] ?? false,
-          onChanged: _rwBusy || !_rwSettings.containsKey(item.key) ? null : (v) => _setRwfit(item.key, v)),
-      const ListTile(title: Text('걸음수 · 수면 · 활동'),
-        subtitle: Text('제공 SDK의 해당 항목 켜기/끄기 설정 명세가 없어 변경하지 않습니다.')),
-      OutlinedButton(onPressed: _rwBusy ? null : _loadRwfit, child: const Text('장치 설정 다시 읽기')),
-    ]),
-  );
+
+  Future<void> _setHeartRateInterval(int minutes) async {
+    if (_rwBusy) return;
+    setState(() {
+      _rwBusy = true;
+      _rwError = null;
+    });
+    try {
+      final actual = await RingBackend.rwfit!.setHeartRateMonitoringInterval(
+        minutes,
+      );
+      if (mounted) setState(() => _rwSettings['hr'] = actual);
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          _rwSettings.remove('hr');
+          _rwError = e.toString();
+        });
+    } finally {
+      if (mounted) setState(() => _rwBusy = false);
+    }
+  }
+
+  Widget _rwfitSettings() {
+    final heartRate = _rwSettings['hr'];
+    return Scaffold(
+      appBar: AppBar(title: const Text('건강 모니터링 설정')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_rwBusy) const LinearProgressIndicator(),
+          if (_rwError != null) Text(_rwError!),
+          for (final item in const {
+            'hr': '심박수',
+            'bo': '혈중산소',
+            'pressure': '스트레스',
+          }.entries)
+            SwitchListTile(
+              title: Text(item.value),
+              subtitle: Text(
+                _rwSettings[item.key] != null
+                    ? '자동 측정 간격: ${_rwSettings[item.key]!.duration}분'
+                    : item.key == 'hr'
+                    ? '기본 60분 (장치 확인 전)'
+                    : '60분 고정 (장치 확인 전)',
+              ),
+              value: _rwSettings[item.key]?.isOpen ?? false,
+              onChanged: _rwBusy || !_rwSettings.containsKey(item.key)
+                  ? null
+                  : (v) => _setRwfit(item.key, v),
+            ),
+          ListTile(
+            title: const Text('심박수 자동 측정 간격'),
+            subtitle: const Text('기본값 60분'),
+            trailing: DropdownButton<int>(
+              key: const Key('rwfit-heart-rate-interval'),
+              value:
+                  heartRate?.duration ?? RwfitSession.defaultMonitoringMinutes,
+              items: [
+                for (final minutes in RwfitSession.heartRateIntervals)
+                  DropdownMenuItem(value: minutes, child: Text('$minutes분')),
+              ],
+              onChanged: _rwBusy || heartRate == null
+                  ? null
+                  : (minutes) {
+                      if (minutes != null && minutes != heartRate.duration) {
+                        _setHeartRateInterval(minutes);
+                      }
+                    },
+            ),
+          ),
+          const ListTile(
+            title: Text('걸음수 · 수면 · 활동'),
+            subtitle: Text('제공 SDK의 해당 항목 켜기/끄기 설정 명세가 없어 변경하지 않습니다.'),
+          ),
+          OutlinedButton(
+            onPressed: _rwBusy ? null : _loadRwfit,
+            child: const Text('장치 설정 다시 읽기'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -68,27 +160,30 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
             "iconSvgPath": "assets/icons/step.svg",
             "isToggleOn": monitoringSettingProvider.isStepOn,
             "onTap": () {
-              monitoringSettingProvider
-                  .setIsStepOn(!monitoringSettingProvider.isStepOn);
-            }
+              monitoringSettingProvider.setIsStepOn(
+                !monitoringSettingProvider.isStepOn,
+              );
+            },
           },
           {
             "title": "수면",
             "iconSvgPath": "assets/icons/sleep.svg",
             "isToggleOn": monitoringSettingProvider.isSleepOn,
             "onTap": () {
-              monitoringSettingProvider
-                  .setIsSleepOn(!monitoringSettingProvider.isSleepOn);
-            }
+              monitoringSettingProvider.setIsSleepOn(
+                !monitoringSettingProvider.isSleepOn,
+              );
+            },
           },
           {
             "title": "심박수",
             "iconSvgPath": "assets/icons/heart.svg",
             "isToggleOn": monitoringSettingProvider.isHeartRateOn,
             "onTap": () {
-              monitoringSettingProvider
-                  .setIsHeartRateOn(!monitoringSettingProvider.isHeartRateOn);
-            }
+              monitoringSettingProvider.setIsHeartRateOn(
+                !monitoringSettingProvider.isHeartRateOn,
+              );
+            },
           },
           {
             "title": "혈중 산소 포화도",
@@ -96,7 +191,8 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
             "isToggleOn": monitoringSettingProvider.isBloodOxygenOn,
             "onTap": () {
               monitoringSettingProvider.setIsBloodOxygenOn(
-                  !monitoringSettingProvider.isBloodOxygenOn);
+                !monitoringSettingProvider.isBloodOxygenOn,
+              );
             },
           },
           {
@@ -104,8 +200,9 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
             "iconSvgPath": "assets/icons/stress.svg",
             "isToggleOn": monitoringSettingProvider.isStressOn,
             "onTap": () {
-              monitoringSettingProvider
-                  .setIsStressOn(!monitoringSettingProvider.isStressOn);
+              monitoringSettingProvider.setIsStressOn(
+                !monitoringSettingProvider.isStressOn,
+              );
             },
           },
           {
@@ -113,10 +210,11 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
             "iconSvgPath": "assets/icons/activity.svg",
             "isToggleOn": monitoringSettingProvider.isActivityOn,
             "onTap": () {
-              monitoringSettingProvider
-                  .setIsActivityOn(!monitoringSettingProvider.isActivityOn);
+              monitoringSettingProvider.setIsActivityOn(
+                !monitoringSettingProvider.isActivityOn,
+              );
             },
-          }
+          },
         ];
 
         return BackgroundLayout(
@@ -137,19 +235,23 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
                     for (var monitoringSettingRow
                         in monitoringSettingRows.asMap().entries)
                       SettingToggleRow(
-                          left: SvgPicture.asset(
-                            monitoringSettingRow.value["iconSvgPath"]!,
-                            colorFilter: ColorFilter.mode(
-                                AppColors.lightPurple, BlendMode.srcIn),
-                            width: 40,
-                            height: 40,
-                            fit: BoxFit.scaleDown,
+                        left: SvgPicture.asset(
+                          monitoringSettingRow.value["iconSvgPath"]!,
+                          colorFilter: ColorFilter.mode(
+                            AppColors.lightPurple,
+                            BlendMode.srcIn,
                           ),
-                          title: monitoringSettingRow.value["title"]!,
-                          isLast: monitoringSettingRow.key ==
-                              monitoringSettingRows.length - 1,
-                          isToggleOn: monitoringSettingRow.value["isToggleOn"]!,
-                          onTap: monitoringSettingRow.value["onTap"]!)
+                          width: 40,
+                          height: 40,
+                          fit: BoxFit.scaleDown,
+                        ),
+                        title: monitoringSettingRow.value["title"]!,
+                        isLast:
+                            monitoringSettingRow.key ==
+                            monitoringSettingRows.length - 1,
+                        isToggleOn: monitoringSettingRow.value["isToggleOn"]!,
+                        onTap: monitoringSettingRow.value["onTap"]!,
+                      ),
                   ],
                 ),
               ),
