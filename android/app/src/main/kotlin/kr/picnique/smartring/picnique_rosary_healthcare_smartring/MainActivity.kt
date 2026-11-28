@@ -25,7 +25,9 @@ class MainActivity : FlutterActivity() {
         // Both SDKs are selected by Dart. Never resurrect the retired OEM bridge.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "picnique/backend")
             .setMethodCallHandler { call, result ->
-                if (call.method != "selectBackend") {
+                if (call.method == "androidSdkInt") {
+                    result.success(Build.VERSION.SDK_INT)
+                } else if (call.method != "selectBackend") {
                     result.notImplemented()
                 } else {
                     val backend = call.argument<String>("backend")

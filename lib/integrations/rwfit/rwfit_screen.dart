@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 import 'rwfit_session.dart';
+import 'rwfit_discovery.dart';
 
 /// Isolated RWFit UI; do not mount beside the legacy QRing transport.
 class RwfitScreen extends StatefulWidget {
@@ -25,7 +26,7 @@ class _RwfitScreenState extends State<RwfitScreen> {
       final s = widget.session;
       final disabled = _acting || s.busy;
       return Scaffold(
-        appBar: AppBar(title: const Text('Picnique · RWFit 스마트링')),
+        appBar: AppBar(title: const Text('Picnique · $picniqueRingModel')),
         body: ListView(padding: const EdgeInsets.all(20), children: [
           Text(s.ready ? '연결 준비 완료' : '장치 상태: ${s.state.name}'),
           if (s.device != null) Text(s.device!.name),
@@ -39,11 +40,21 @@ class _RwfitScreenState extends State<RwfitScreen> {
             onPressed: disabled ? null : () => _perform(s.forgetBinding),
             child: const Text('저장된 기기 연결 해제 및 삭제')),
           const SizedBox(height: 16),
-          FilledButton(onPressed: disabled ? null : () => _perform(s.scan),
-            child: Text(s.scanning ? '다시 검색' : '스마트링 검색')),
-          for (final d in s.devices) ListTile(
+          const Text('지원 모델: RWFit $picniqueRingModel'),
+          if (!s.ready)
+            FilledButton(
+              onPressed: disabled || s.scanning ? null : () => _perform(s.scan),
+              child: Text(s.scanning ? '스마트링 검색 중…' : '스마트링 검색'),
+            ),
+          if (!s.ready && s.scanCompleted && s.devices.isEmpty && s.error == null)
+            const Text('발견된 기기가 없습니다. 반지를 충전하거나 깨우고, '
+                '다른 앱이 연결 중이라면 연결을 해제한 뒤 블루투스 권한을 확인해 주세요.'),
+          if (!s.ready && s.devices.isNotEmpty)
+            const Text('검색 이름만으로 모델을 검증할 수 없습니다. '
+                '본인의 $picniqueRingModel만 선택해 주세요.'),
+          for (final d in s.ready ? const <BleDevice>[] : s.devices) ListTile(
             title: Text(d.name.isEmpty ? '이름 없는 기기' : d.name),
-            subtitle: Text('${s.identity(d)} · ${d.rssi} dBm'),
+            subtitle: Text('${d.rssi} dBm'),
             onTap: disabled ? null : () => _perform(() => s.connect(d)),
           ),
           if (s.ready) ...[

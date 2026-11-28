@@ -4,8 +4,10 @@ import 'dart:io';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'rwfit_history_store.dart';
+import 'rwfit_discovery.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 
 /// RWFit-only session. Never shares a BLE connection with the legacy QRing bridge.
@@ -19,7 +21,10 @@ class RwfitSession extends ChangeNotifier {
   Future<void>? _refreshing;
   DateTime? _lastRefresh;
   final RwfitBle _sdk = RwfitBle.instance;
-  final Map<String, BleDevice> _devices = {};
+  final _discovery = RwfitDiscovery();
+  Timer? _scanDeadline;
+  bool _scanStarting = false;
+  bool scanCompleted = false;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   Future<void>? _initializing;
   FunctionMenu? capabilities;
@@ -40,10 +45,9 @@ class RwfitSession extends ChangeNotifier {
   TouchEvent? lastTouch;
   int singleTaps = 0;
 
-  List<BleDevice> get devices => _devices.values.toList()
-    ..sort((a, b) => b.rssi.compareTo(a.rssi));
+  List<BleDevice> get devices => _discovery.devices;
   bool get ready => capabilities != null && !_requiresReconnect;
-  String identity(BleDevice d) => (d.uuid?.isNotEmpty ?? false) ? d.uuid! : d.mac;
+  String identity(BleDevice d) => rwfitIdentity(d);
   void _changed() { if (!_disposed) notifyListeners(); }
 
   Future<void> initialize() => _initializing ??= _initialize().catchError((Object e) async {
@@ -54,18 +58,12 @@ class RwfitSession extends ChangeNotifier {
     throw e;
   });
   Future<void> _initialize() async {
-    if (Platform.isAndroid) {
-      final permissions = await [Permission.bluetoothScan, Permission.bluetoothConnect,
-        Permission.locationWhenInUse].request();
-      if (permissions.values.any((status) => status.isPermanentlyDenied)) {
-        throw StateError('블루투스 권한을 앱 설정에서 허용해 주세요.');
-      }
-    }
     _subscriptions.add(_sdk.onScanResult.listen((d) {
-      if (identity(d).isNotEmpty) _devices[identity(d)] = d;
-      _changed();
+      if (scanning && _discovery.offer(d)) _changed();
     }, onError: _recordError));
-    _subscriptions.add(_sdk.onScanFinish.listen((_) { scanning = false; _changed(); }, onError: _recordError));
+    _subscriptions.add(_sdk.onScanFinish.listen((_) {
+      if (scanning) _finishScan();
+    }, onError: _recordError));
     _subscriptions.add(_sdk.onConnectState.listen((event) {
       state = event.state;
       if (state == ConnectState.failed || state == ConnectState.disconnected) {
@@ -81,7 +79,8 @@ class RwfitSession extends ChangeNotifier {
       final current = device;
       if (current == null) return;
       final same = (current.uuid?.isNotEmpty ?? false)
-          ? menu.uuid == current.uuid : menu.mac.toLowerCase() == current.mac.toLowerCase();
+          ? menu.uuid?.toLowerCase() == current.uuid?.toLowerCase()
+          : current.mac.isNotEmpty && menu.mac.toLowerCase() == current.mac.toLowerCase();
       if (!same) return;
       capabilities = menu;
       if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();
@@ -137,39 +136,116 @@ class RwfitSession extends ChangeNotifier {
   }
   void _recordError(Object e) { error = e.toString(); _changed(); }
 
-  Future<void> scan() async {
-    await initialize();
-    if (busy || _connecting) throw StateError('Operation already in progress');
-    await _sdk.stopScan();
-    _devices.clear();
-    error = null;
-    scanning = true;
+  void _finishScan({bool completed = true}) {
+    _scanDeadline?.cancel();
+    _scanDeadline = null;
+    scanning = false;
+    scanCompleted = completed;
     _changed();
-    try { await _sdk.startScan(); } catch (e) { scanning = false; _recordError(e); rethrow; }
   }
 
-  Future<void> connect(BleDevice target) async {
-    await initialize();
-    if (busy || _connecting) throw StateError('Operation already in progress');
+  Future<void> _ensureScanPermissions() async {
+    if (!Platform.isAndroid) return;
+    final api = await const MethodChannel('picnique/backend')
+        .invokeMethod<int>('androidSdkInt');
+    if (api == null) throw StateError('Android Bluetooth 권한 유형을 확인할 수 없습니다.');
+    if (api < 31) {
+      if (!(await Permission.locationWhenInUse.request()).isGranted) {
+        throw StateError('스마트링 검색을 위해 위치 권한을 허용해 주세요.');
+      }
+      return;
+    }
+    final statuses = await [
+      Permission.bluetoothScan,
+      Permission.bluetoothConnect,
+    ].request();
+    if (statuses.values.any((status) => !status.isGranted)) {
+      throw StateError('설정에서 앱의 주변 기기 권한을 허용해 주세요.');
+    }
+  }
+
+  Future<void> scan() async {
+    if (busy || _connecting || _scanStarting || scanning || ready) return;
+    _scanStarting = true;
+    error = null;
+    scanCompleted = false;
+    _discovery.clear();
+    _changed();
+    try {
+      await _ensureScanPermissions();
+      await initialize();
+      if (_disposed || _connecting || busy) return;
+      scanning = true;
+      _changed();
+      await _sdk.startScan();
+      if (scanning && !_disposed) {
+        // SDK normally sends scanFinish at ten seconds. Bound the UI if the
+        // callback is lost, but do not let a second scan overlap cleanup.
+        _scanDeadline = Timer(const Duration(seconds: 13), () async {
+          _scanStarting = true;
+          try {
+            await _sdk.stopScan();
+          } catch (e) {
+            _recordError(e);
+          } finally {
+            _scanStarting = false;
+            _finishScan();
+          }
+        });
+      }
+    } catch (e) {
+      _finishScan(completed: false);
+      _recordError(e);
+      rethrow;
+    } finally {
+      _scanStarting = false;
+      _changed();
+    }
+  }
+
+  Future<void> connect(BleDevice target) => _connect(target, reconnect: false);
+
+  Future<void> _connect(BleDevice target, {required bool reconnect}) async {
+    if (busy || _connecting || _scanStarting || _disposed) {
+      throw StateError('Operation already in progress');
+    }
     _connecting = true;
     _lastRefresh = null;
     error = null;
     capabilities = null;
     _requiresReconnect = false;
     try {
+      await _ensureScanPermissions();
+      await initialize();
       await _sdk.stopScan();
-      scanning = false;
-      await _sdk.disconnect();
+      _finishScan(completed: false);
+      if (await _sdk.isConnected()) await _sdk.disconnect();
       device = target;
       final waiter = Completer<void>();
       _readyWaiter = waiter;
       // Attach the failure handler before native callbacks can fire.
       final readyFuture = waiter.future.timeout(const Duration(seconds: 45));
-      await Future.wait<void>([_sdk.connect(target), readyFuture], eagerError: true);
-      battery = await _sdk.getPower();
+      await Future.wait<void>([
+        () async {
+          if (reconnect) {
+            if (Platform.isIOS) await _sdk.iosSetBindedStatus(true);
+            await _sdk.reconnect(target);
+          } else {
+            await _sdk.connect(target);
+          }
+        }(),
+        readyFuture,
+      ], eagerError: true);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('rwfit.binding.v1', jsonEncode(target.toMap()));
       savedDevice = target;
+      try {
+        battery = await _sdk.getPower().timeout(const Duration(seconds: 8));
+        if (!ready) battery = null;
+      } catch (_) {
+        // A transient battery read is not a failed pairing.
+        battery = null;
+      }
     } catch (e) {
       capabilities = null;
       _requiresReconnect = true;
@@ -191,11 +267,16 @@ class RwfitSession extends ChangeNotifier {
   Future<void> reconnectSaved() async {
     final saved = savedDevice;
     if (saved == null) throw StateError('저장된 기기가 없습니다.');
-    // Complete saved scan object preserves iOS UUID, not just Android MAC.
-    await connect(saved);
+    if (ready && device != null &&
+        rwfitIdentity(device!).toLowerCase() == rwfitIdentity(saved).toLowerCase()) {
+      return;
+    }
+    // Keep the complete object for native Android reconnect and iOS identity.
+    await _connect(saved, reconnect: true);
   }
   Future<void> forgetBinding() async {
     await disconnect();
+    if (Platform.isIOS) await _sdk.iosSetBindedStatus(false);
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('rwfit.binding.v1');
     savedDevice = null;
@@ -306,6 +387,7 @@ class RwfitSession extends ChangeNotifier {
     }
   }
   Future<void> disconnect() async {
+    _finishScan(completed: false);
     await _sdk.stopScan();
     await _sdk.disconnect();
     capabilities = null;
@@ -324,6 +406,7 @@ class RwfitSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _scanDeadline?.cancel();
     unawaited(close().catchError((Object _) {}));
     super.dispose();
   }

@@ -3,7 +3,7 @@
 ## 현재 구현
 
 - 설정 → 펌웨어 업데이트가 자체 화면으로 들어갑니다. 기존 건강 모니터링 화면은 그대로 유지합니다.
-- `lib/main.dart`의 iOS QRing에서, 이미 연결되고 GATT 탐색이 끝난 반지로만 기존 Device Information HW/FW 버전을 읽습니다. BLE 쓰기, 다운로드, 서버 요청은 하지 않습니다. `lib/main_rwfit.dart`의 RWFit과 Android QRing은 미지원 표시이며 읽기도 실행하지 않습니다.
+- `lib/main_qring.dart`의 iOS QRing에서, 이미 연결되고 GATT 탐색이 끝난 반지로만 기존 Device Information HW/FW 버전을 읽습니다. BLE 쓰기, 다운로드, 서버 요청은 하지 않습니다. 기본 `lib/main.dart` 및 `lib/main_rwfit.dart`의 RWFit과 Android QRing은 미지원 표시이며 읽기도 실행하지 않습니다.
 - 수동 버전 확인, 대기 표시, 누락/실패/타임아웃 안내, 연결 설정으로 이동, 연결 세대가 바뀌면 이전 값 표시 폐기. 진행 표시는 버전 읽기이며 전송 진행률이 아닙니다. 이전 BLE 읽기가 끝나기 전에는 타임아웃 후라도 중복 읽기를 하지 않습니다.
 - 설치 버튼은 모든 경우 비활성입니다. 장치가 보고한 HW/FW 문자열은 안내용일 뿐 공식 패키지나 최신 버전 확인이 아닙니다. 현재 다운로드, 실제 업데이트 시작, 전송 진행, DFU 재연결 및 설치 후 검증은 실행되지 않습니다.
 

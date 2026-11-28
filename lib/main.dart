@@ -34,9 +34,9 @@ import 'package:picnique_rosary_healthcare_smartring/services/health_live_metric
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:provider/provider.dart';
 
-void main() => runPicnique();
+Future<void> main() => runPicnique(useRwfit: true);
 
-Future<void> runPicnique({bool useRwfit = false}) async {
+Future<void> runPicnique({required bool useRwfit}) async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,

@@ -41,3 +41,18 @@ DOCX CRC 테이블은 생략되어 있으며 장치 찾기 패킷을 시간 동�
 - Schema v6 source values distinguish RWFit manual samples from firmware history. Original local DB remains separate from rwfit_db.sqlite.
 - Native backend-selection handshake, new chart refresh notifier, saved binding provider and six health screens were integrated by source inspection only.
 - No dependency resolution, tests, analyzer, build, device validation, push or deployment was performed. pubspec.lock is the upstream lock; rwfit_ble remains unresolved until authorized dependency resolution.
+
+## 현재 릴리스 기본값: Picnique SY-17-A
+
+- 새 일반 모바일 빌드의 `lib/main.dart`는 RWFit SDK를 기본으로 사용합니다. `lib/main_rwfit.dart`는 같은 진입점의 호환용 별칭입니다. QRing으로 되돌려 비교할 때만 `-t lib/main_qring.dart`를 사용합니다. 이 절이 위 과거 개발 기록의 기본 경로를 대체합니다.
+- 두 SQLite DB와 바인딩은 그대로 분리합니다. 기존 QRing 데이터는 삭제하거나 복사하지 않고 QRing 진입점에서 계속 접근합니다. 같은 휴대폰에서 앱을 업데이트해 검수할 때 기존 앱을 먼저 제거하지 마세요.
+- 제조사 [원본 저장소](https://github.com/RWFitSDK)와 앱의 고정 Flutter 플러그인 `be17a8f306e19aa3de2e306c044d94e5d76c691f` 로컬 소스를 대조했습니다. 플러그인의 `doc/integration_guide_en.md` §2.2, §3.1, §3.2.1과 예제 연결 컨트롤러를 기준으로 사용합니다.
+- SY-17-A는 이 앱의 지원 대상입니다. 제조사의 정확한 광고명/UUID 매핑은 확인되지 않아 앱에서 이름으로 걸러내지 않습니다. 제조사 SDK가 반환한 목록에서 iOS UUID, 그 외 MAC으로 중복을 제거하며, 원본 장치 객체를 연결에 전달합니다. Bluetooth 권한 오류와 빈 검색을 구분합니다.
+- 연결 신호만으로 준비 완료를 판단하지 않고 일치하는 장치 기능표를 기다립니다. 저장 장치 재연결은 SDK의 재연결 API를 사용하고 iOS 바인딩 상태를 먼저 전달합니다. 실제 iOS/Android 기기에서 새 설치와 기존 설치 각각 검색, 페어링, 재연결, 배터리, 지원 센서와 이력, 묵주 터치부터 검증합니다. 실제 펌웨어 설치는 활성화하지 않았습니다.
+
+```sh
+flutter run --release -d <iPhone ID>
+flutter build ipa --release
+# 기존 QRing 검증용:
+flutter run --release -d <iPhone ID> -t lib/main_qring.dart
+```
