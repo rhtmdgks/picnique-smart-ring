@@ -1,144 +1,121 @@
-import 'package:flutter/material.dart';
-import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
+import 'package:flutter/widgets.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
+import '../l10n/picnique_locale.dart';
+import '../widgets/picnique_ui.dart';
 
 class CatholicScreen extends StatelessWidget {
   const CatholicScreen({super.key});
-
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsetsGeometry.all(12),
-      child: SingleChildScrollView(
-        child: Column(
-          children: [
-          CatholicCard(
-            onTap: () {
-              Navigator.pushNamed(context, "/catholic-rosary-screen");
-            },
-            title: '묵주기도',
-            subtitle: '묵주기도 단수기도',
-            imgPath: "assets/images/rosary.png",
-          ),
-          SizedBox(height: 16),
-          CatholicCard(
-            onTap: () {
-              Navigator.pushNamed(context, "/catholic-info-screen");
-            },
-            title: '가톨릭정보',
-            subtitle: '매일미사·성경·성가 등 모아보기',
-            imgPath: "assets/images/catholic_info.png",
-          ),
-          SizedBox(height: 16),
-          CatholicCard(
-            onTap: () {
-              Navigator.pushNamed(context, "/catholic-rosary-mystery-screen");
-            },
-            title: '오늘의 신비',
-            subtitle: '오늘의 묵상과 성경 구절',
-            imgPath: "assets/images/rosary.png",
-          ),
-          SizedBox(height: 16),
-          CatholicCard(
-            onTap: () {
-              Navigator.pushNamed(context, "/catholic-rosary-statistics-screen");
-            },
-            title: '기도 기록',
-            subtitle: '묵주기도 통계와 기록',
-            imgPath: "assets/images/rosary.png",
-          ),
-        ],
-        ),
-      ),
-    );
-  }
-}
-
-class CatholicCard extends StatelessWidget {
-  final void Function() onTap;
-  final String title, subtitle, imgPath;
-
-  const CatholicCard({
-    super.key,
-    required this.onTap,
-    required this.title,
-    required this.subtitle,
-    required this.imgPath,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: double.infinity,
-        height: 200,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.3),
-            width: 2,
-          ),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
+    final large = MediaQuery.textScalerOf(context).scale(16) >= 24;
+    return ListView(
+      padding: mainTabInsets(context),
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(22),
           child: Stack(
             children: [
               Positioned.fill(
-                child: Opacity(
-                  opacity: 0.3,
-                  child: Image.asset(imgPath, fit: BoxFit.cover),
+                child: Image.asset(
+                  'assets/images/rosary.png',
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0, -.35),
+                  excludeFromSemantics: true,
                 ),
               ),
-              Positioned.fill(
-                child: Container(
+              const Positioned.fill(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Colors.black, Colors.transparent],
+                      colors: [
+                        Color(0x08121713),
+                        Color(0x2518141a),
+                        Color(0xf8211727),
+                      ],
+                      stops: [0, .34, 1],
                     ),
                   ),
                 ),
               ),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        LocalText(
-                          title,
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
+              sh.GhostButton(
+                density: sh.ButtonDensity.compact,
+                disableTransition: MediaQuery.disableAnimationsOf(context),
+                onPressed: () =>
+                    Navigator.pushNamed(context, '/catholic-rosary-screen'),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(22, large ? 70 : 132, 22, 22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: LocalText(
+                              '묵주기도',
+                              style: titleStyle.copyWith(
+                                fontSize: large ? 25 : 32,
+                                letterSpacing: -.7,
+                              ),
+                            ),
                           ),
-                        ),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          color: Colors.white,
-                          size: 24,
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 4),
-                    LocalText(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.white70,
-                        fontWeight: AppFontWeight.regular,
+                          if (!large)
+                            const PicIcon(
+                              sh.LucideIcons.arrowUpRight,
+                              color: inkColor,
+                              size: 23,
+                            ),
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 6),
+                      const LocalText(
+                        '반지로 기도 단수를 기록하세요.',
+                        style: TextStyle(
+                          fontFamily: 'Paperlogy',
+                          fontSize: 16,
+                          height: 1.5,
+                          color: inkColor,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
         ),
-      ),
+        const SizedBox(height: 18),
+        for (final item in const [
+          (
+            '가톨릭정보',
+            '매일미사·성경·성가 등 모아보기',
+            sh.LucideIcons.bookOpen,
+            '/catholic-info-screen',
+          ),
+          (
+            '오늘의 신비',
+            '오늘의 묵상과 성경 구절',
+            sh.LucideIcons.sunrise,
+            '/catholic-rosary-mystery-screen',
+          ),
+          (
+            '기도 기록',
+            '묵주기도 통계와 기록',
+            sh.LucideIcons.calendarDays,
+            '/catholic-rosary-statistics-screen',
+          ),
+        ]) ...[
+          if (item.$1 != '가톨릭정보') const sh.Divider(),
+          PicRow(
+            item.$1,
+            subtitle: item.$2,
+            icon: item.$3,
+            inset: 0,
+            onPressed: () => Navigator.pushNamed(context, item.$4),
+          ),
+        ],
+      ],
     );
   }
 }

@@ -1,7 +1,7 @@
 // ignore_for_file: file_names
 
-import 'package:flutter/material.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/sub_app_bar.dart';
+import 'package:flutter/widgets.dart';
+import 'picnique_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 class WebViewScreen extends StatefulWidget {
@@ -26,8 +26,8 @@ class _WebViewScreenState extends State<WebViewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: SubAppBar(title: widget.title),
+    return PicPage(
+      header: PicHeading(widget.title),
       body: WebViewWidget(controller: _controller),
     );
   }
