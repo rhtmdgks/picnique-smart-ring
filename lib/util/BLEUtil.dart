@@ -1408,6 +1408,19 @@ class BleRepository {
   }
 
   // ────────────────────────────────────────────────────────────────────────────
+  /// Most recent valid readings. The timestamp and value stay paired.
+  static Future<List<HeartDetail>> recentHeartSamples({int limit = 18}) {
+    final db = DbManager.I.appDB;
+    return (db.select(db.heartDetails)
+          ..where((row) => row.bpm.isBiggerThanValue(0))
+          ..orderBy([
+            (row) => drift.OrderingTerm.desc(row.date),
+            (row) => drift.OrderingTerm.desc(row.id),
+          ])
+          ..limit(limit))
+        .get();
+  }
+
   /// 심박수: 최신 유효값(>0), 없으면 최신값
   static Future<int?> getLatestHeartRate() async {
     final db = DbManager.I.appDB;
@@ -1475,6 +1488,7 @@ class BleRepository {
   /// 오늘 활동 요약(걸음/칼로리 등)
   static Future<Map<String, int>?> getTodaySportFromDetail({
     int dayOffset = 0,
+    bool nullWhenEmpty = false,
   }) async {
     final db = DbManager.I.appDB;
     final t = db.sportDetails;
@@ -1496,6 +1510,7 @@ class BleRepository {
             .get();
 
     if (rows.isEmpty) {
+      if (nullWhenEmpty) return null;
       return {
         'totalSteps': 0,
         'runningSteps': 0,

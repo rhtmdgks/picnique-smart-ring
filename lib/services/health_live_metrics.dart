@@ -30,17 +30,27 @@ class HealthLiveMetrics with ChangeNotifier {
     int? heartRate,
     int? spo2,
     int? stress,
+    bool replaceExisting = false,
   }) {
     var changed = false;
-    if (_heartRate == null && heartRate != null && heartRate > 0) {
+    if ((_heartRate == null || replaceExisting) &&
+        heartRate != null &&
+        heartRate > 0 &&
+        heartRate != _heartRate) {
       _heartRate = heartRate;
       changed = true;
     }
-    if (_spo2 == null && spo2 != null && spo2 > 0) {
+    if ((_spo2 == null || replaceExisting) &&
+        spo2 != null &&
+        spo2 > 0 &&
+        spo2 != _spo2) {
       _spo2 = spo2;
       changed = true;
     }
-    if (_stress == null && stress != null && stress > 0) {
+    if ((_stress == null || replaceExisting) &&
+        stress != null &&
+        stress > 0 &&
+        stress != _stress) {
       _stress = stress;
       changed = true;
     }

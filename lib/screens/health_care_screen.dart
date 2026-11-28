@@ -1,13 +1,15 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../db/app_db.dart' show HeartDetail;
+import '../widgets/healthcare/heart_summary.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSliverRefreshControl;
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
+import '../widgets/picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/BLEUtil.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/stress.dart';
 import 'package:provider/provider.dart'; // deviceAddress를 Provider에서 가져오는 경우
-import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity/healthcare_activity_card.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/healthcare_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_background_sync.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_live_metrics.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_live_activity.dart';
@@ -25,7 +27,7 @@ class HealthCareScreen extends StatefulWidget {
 class _HealthCareScreenState extends State<HealthCareScreen> {
   int? _stressScore;
   (int? h, int? m)? _sleep;
-  int? _heartRate;
+  List<HeartDetail> _heartSamples = const [];
   int? _spo2;
   int? _calories;
   int? _walk;
@@ -78,19 +80,30 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
     }
   }
 
+  bool _refreshing = false;
   Future<void> _refreshFromUser() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    String? failure;
     final session = RingBackend.rwfit;
     if (session != null && session.ready) {
       try {
         await session.refreshHistory();
       } catch (_) {
-        // Keep the latest locally saved values even when device sync fails.
+        failure = '스마트링 기록을 가져오지 못했습니다.';
       }
     }
-    if (mounted) await _loadAll();
+    if (!mounted) return;
+    await _loadAll(replaceMetrics: session != null && failure == null);
+    if (mounted) {
+      setState(() {
+        _refreshing = false;
+        _error = failure ?? _error;
+      });
+    }
   }
 
-  Future<void> _loadAll() async {
+  Future<void> _loadAll({bool replaceMetrics = false}) async {
     if (!mounted) return;
     setState(() {
       _loading = true;
@@ -116,13 +129,13 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
       fSleep = BleRepository.getTodayNightSleepHM();
       futures.add(fSleep);
 
-      final fHr = BleRepository.getLatestHeartRate();
+      final fHr = BleRepository.recentHeartSamples();
       futures.add(fHr);
 
       final fSp = BleRepository.getLatestSpO2();
       futures.add(fSp);
 
-      final fSport = BleRepository.getTodaySportFromDetail();
+      final fSport = BleRepository.getTodaySportFromDetail(nullWhenEmpty: true);
       futures.add(fSport);
 
       final results = await Future.wait(futures);
@@ -133,7 +146,8 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
       final stress = results[idx++] as int?;
       (int?, int?)? sleep;
       sleep = results[idx++] as (int?, int?)?;
-      final hr = results[idx++] as int?;
+      final heartSamples = results[idx++] as List<HeartDetail>;
+      final hr = heartSamples.firstOrNull?.bpm;
       final sp = results[idx++] as int?;
 
       final calories = results[idx]?['calorie'];
@@ -149,7 +163,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
       setState(() {
         _stressScore = stress;
         _sleep = sleep;
-        _heartRate = hr;
+        _heartSamples = heartSamples;
         _spo2 = sp;
         _loading = false;
         _calories = calories;
@@ -162,6 +176,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
           heartRate: hr,
           spo2: sp,
           stress: stress,
+          replaceExisting: replaceMetrics,
         );
       }
     } catch (e) {
@@ -182,286 +197,362 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
     final useLiveSport = ring.isConnected && live.isTracking;
     final displaySteps = useLiveSport ? live.steps : _walk;
     final displayCalories = useLiveSport ? live.calories : _calories;
-    final displayDistKm = useLiveSport
-        ? live.distanceMeters / 1000.0
-        : _dist;
+    final displayDistKm = useLiveSport ? live.distanceMeters / 1000.0 : _dist;
 
-    final heartRate = metrics.heartRate ?? _heartRate;
+    final heartRate = _heartSamples.firstOrNull?.bpm ?? metrics.heartRate;
     final spo2 = metrics.spo2 ?? _spo2;
     final stressScore = metrics.stress ?? _stressScore;
 
-    final stressScoreText = (stressScore != null)
-        ? stressScore.toString()
-        : '—';
-    final stressLabelText = stressScore != null
-        ? stressToLabel(stressScore.toDouble())
-        : '—';
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final digits = NumberFormat.decimalPattern(locale);
+    final km = NumberFormat('0.##', locale);
+    final syncing = context.watch<RingSyncController>().isSyncing;
+    final slept = (_sleep?.$1 ?? 0) + (_sleep?.$2 ?? 0) > 0;
 
-    final sleepHoursText = (_sleep?.$1 != null) ? _sleep!.$1.toString() : '—';
-    final sleepMinutesText = (_sleep?.$2 != null) ? _sleep!.$2.toString() : '—';
-
-    final heartRateText = (heartRate != null) ? heartRate.toString() : '—';
-    final spo2Text = (spo2 != null) ? spo2.toString() : '—';
-
-    return RefreshIndicator(
-      onRefresh: _refreshFromUser,
-      child: _loading
-          ? ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: const [
-                SizedBox(height: 200),
-                Center(child: CircularProgressIndicator()),
-              ],
-            )
-          : ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: [
-                if (!ring.isConnected) _buildNotConnectedBanner(),
-                if (ring.isConnected &&
-                    context.watch<RingSyncController>().isSyncing)
-                  _buildSyncingBanner(),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 8,
-                    ),
+    return CustomScrollView(
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
+      slivers: [
+        CupertinoSliverRefreshControl(onRefresh: _refreshFromUser),
+        SliverPadding(
+          padding: mainTabInsets(context),
+          sliver: SliverList.list(
+            children: [
+              HeartSummary(
+                value: heartRate,
+                samples: _heartSamples,
+                onPressed: () async {
+                  await Navigator.pushNamed(
+                    context,
+                    '/health-heart-rate-detail',
+                  );
+                  if (mounted) await _loadAll();
+                },
+              ),
+              if (!ring.isConnected)
+                PicRow(
+                  '연결하기',
+                  subtitle: '연결된 스마트링 없음',
+                  inset: 0,
+                  icon: sh.LucideIcons.bluetooth,
+                  onPressed: () async {
+                    await Navigator.of(
+                      context,
+                    ).pushNamed('/connect-ring-setting');
+                    if (mounted) await _loadAll();
+                  },
+                ),
+              if (syncing || _refreshing || _loading || _error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Semantics(
+                    liveRegion: true,
                     child: LocalText(
-                      _error!,
-                      style: TextStyle(
-                        color: AppColors.lightGray,
-                        fontSize: 14,
-                        fontWeight: AppFontWeight.medium,
-                      ),
+                      _error ??
+                          (syncing || _refreshing
+                              ? '최신 데이터를 동기화하고 있습니다…'
+                              : '대기 중'),
+                      style: detailStyle,
                     ),
                   ),
-                Padding(
-                  // ✅ UI 구조/간격은 기존 그대로
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
+                ),
+              const SizedBox(height: 28),
+              Semantics(
+                header: true,
+                child: const LocalText('건강 요약', style: titleStyle),
+              ),
+              const SizedBox(height: 8),
+              _SummaryModule(
+                label: '활동',
+                contextLabel: '오늘',
+                icon: sh.LucideIcons.footprints,
+                color: const Color(0xffc5dac0),
+                route: '/health-care-activity-detail',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (displaySteps != null)
+                      Wrap(
+                        spacing: 7,
+                        crossAxisAlignment: WrapCrossAlignment.end,
+                        children: [
+                          Text(
+                            digits.format(displaySteps),
+                            style: titleStyle.copyWith(
+                              fontSize: 32,
+                              height: 1.16,
+                            ),
+                          ),
+                          LocalText('걸음', style: bodyStyle),
+                        ],
+                      )
+                    else
+                      const LocalText('데이터 없음', style: detailStyle),
+                    if (displaySteps != null ||
+                        displayDistKm != null ||
+                        displayCalories != null) ...[
+                      const SizedBox(height: 16),
+                      const sh.Divider(),
+                      const SizedBox(height: 12),
+                      LayoutBuilder(
+                        builder: (context, box) {
+                          final distance = _ActivityFact(
+                            '거리',
+                            displayDistKm == null
+                                ? null
+                                : '${km.format(displayDistKm)} km',
+                          );
+                          final calories = _ActivityFact(
+                            '칼로리',
+                            displayCalories == null
+                                ? null
+                                : '${km.format(displayCalories / 1000)} kcal',
+                          );
+                          return MediaQuery.textScalerOf(context).scale(16) >
+                                      22 ||
+                                  box.maxWidth < 232
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    distance,
+                                    const SizedBox(height: 12),
+                                    calories,
+                                  ],
+                                )
+                              : Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: distance),
+                                    Expanded(child: calories),
+                                  ],
+                                );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              _SummaryModule(
+                label: '스트레스',
+                contextLabel: '최근 측정',
+                icon: sh.LucideIcons.activity,
+                color: const Color(0xffdfbbb0),
+                route: '/health-care-stress-detail',
+                child: stressScore == null || stressScore <= 0
+                    ? const LocalText('데이터 없음', style: detailStyle)
+                    : Wrap(
+                        spacing: 12,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            digits.format(stressScore),
+                            style: titleStyle.copyWith(
+                              fontSize: 32,
+                              height: 1.16,
+                            ),
+                          ),
+                          LocalText(
+                            stressToLabel(stressScore.toDouble()),
+                            style: rowStyle.copyWith(
+                              color: const Color(0xffe5cfc7),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+              const SizedBox(height: 8),
+              _MetricTile(
+                '수면',
+                slept ? '${_sleep!.$1} h  ${_sleep!.$2} m' : null,
+                icon: sh.LucideIcons.moon,
+                color: const Color(0xffbcc9e3),
+                route: '/health-care-sleep-detail',
+              ),
+              const sh.Divider(),
+              _MetricTile(
+                '혈중산소포화도',
+                spo2 != null && spo2 > 0 ? '$spo2 %' : null,
+                icon: sh.LucideIcons.droplets,
+                color: const Color(0xffa2ccc8),
+                route: '/health-oxygen-detail',
+              ),
+              const sh.Divider(),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: PicAction(
+                  '새로고침',
+                  quiet: true,
+                  icon: sh.LucideIcons.refreshCw,
+                  onPressed: _loading || _refreshing ? null : _refreshFromUser,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MetricTile extends StatelessWidget {
+  const _MetricTile(
+    this.label,
+    this.value, {
+    required this.icon,
+    required this.color,
+    required this.route,
+  });
+  final String label, route;
+  final String? value;
+  final IconData icon;
+  final Color color;
+  @override
+  Widget build(BuildContext context) {
+    final large = MediaQuery.textScalerOf(context).scale(16) >= 22;
+    final reading = value == null
+        ? const LocalText('데이터 없음', style: detailStyle)
+        : Text(value!, style: rowStyle.copyWith(fontSize: 19));
+    final title =
+        large &&
+            label == '혈중산소포화도' &&
+            Localizations.localeOf(context).languageCode == 'ko'
+        ? Semantics(
+            label: label,
+            excludeSemantics: true,
+            child: Wrap(
+              spacing: 6,
+              children: const [
+                Text('혈중', style: rowStyle),
+                Text('산소포화도', style: rowStyle),
+              ],
+            ),
+          )
+        : LocalText(label, style: rowStyle);
+    return sh.GhostButton(
+      density: sh.ButtonDensity.compact,
+      onPressed: () => Navigator.pushNamed(context, route),
+      disableTransition: MediaQuery.disableAnimationsOf(context),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 18),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: PicIcon(icon, color: color, size: 21),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (large) ...[
+                    title,
+                    const SizedBox(height: 6),
+                    reading,
+                  ] else
+                    Row(
+                      children: [
+                        Expanded(child: title),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: reading,
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 9),
+            const Padding(
+              padding: EdgeInsets.only(top: 3),
+              child: PicIcon(
+                sh.LucideIcons.chevronRight,
+                size: 15,
+                color: secondaryInk,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryModule extends StatelessWidget {
+  const _SummaryModule({
+    required this.label,
+    required this.contextLabel,
+    required this.icon,
+    required this.color,
+    required this.route,
+    required this.child,
+  });
+  final String label, route, contextLabel;
+  final IconData icon;
+  final Color color;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => PicPanel(
+    padding: EdgeInsets.zero,
+    child: sh.GhostButton(
+      density: sh.ButtonDensity.compact,
+      onPressed: () => Navigator.pushNamed(context, route),
+      disableTransition: MediaQuery.disableAnimationsOf(context),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                PicIcon(icon, color: color, size: 21),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Wrap(
+                    spacing: 9,
+                    runSpacing: 3,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      HealthCareActivityCard(
-                        calories: displayCalories,
-                        steps: displaySteps,
-                        distanceKm: displayDistKm,
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          HealthCareCard(
-                            path: "/health-care-stress-detail",
-                            iconSvgPath: "stress",
-                            title: "스트레스",
-                            isStress: stressScore != null
-                                ? stressLevelIndex(stressScore)
-                                : 0,
-                            widget: Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                LocalText(
-                                  stressScoreText,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 28,
-                                    fontWeight: AppFontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                LocalText(
-                                  stressLabelText,
-                                  style: TextStyle(
-                                    color: AppColors.lightGray,
-                                    fontSize: 16,
-                                    fontWeight: AppFontWeight.medium,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          HealthCareCard(
-                            path: "/health-care-sleep-detail",
-                            iconSvgPath: "sleep",
-                            title: "수면",
-                            isStress: 0,
-                            widget: Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                LocalText(
-                                  sleepHoursText,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 28,
-                                    fontWeight: AppFontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(width: 2),
-                                LocalText(
-                                  "h",
-                                  style: TextStyle(
-                                    color: AppColors.lightGray,
-                                    fontSize: 16,
-                                    fontWeight: AppFontWeight.medium,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                LocalText(
-                                  sleepMinutesText,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 28,
-                                    fontWeight: AppFontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(width: 2),
-                                LocalText(
-                                  "m",
-                                  style: TextStyle(
-                                    color: AppColors.lightGray,
-                                    fontSize: 16,
-                                    fontWeight: AppFontWeight.medium,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          HealthCareCard(
-                            path: "/health-heart-rate-detail",
-                            iconSvgPath: "heart",
-                            title: "심박수",
-                            isStress: 0,
-                            widget: Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                LocalText(
-                                  heartRateText,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 28,
-                                    fontWeight: AppFontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                LocalText(
-                                  "bpm",
-                                  style: TextStyle(
-                                    color: AppColors.lightGray,
-                                    fontSize: 16,
-                                    fontWeight: AppFontWeight.medium,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          HealthCareCard(
-                            path: "/health-oxygen-detail",
-                            iconSvgPath: "oxygen",
-                            title: "혈중산소포화도",
-                            isStress: 0,
-                            widget: Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                LocalText(
-                                  spo2Text,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 28,
-                                    fontWeight: AppFontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                LocalText(
-                                  "%",
-                                  style: TextStyle(
-                                    color: AppColors.lightGray,
-                                    fontSize: 16,
-                                    fontWeight: AppFontWeight.medium,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                      LocalText(label, style: rowStyle),
+                      LocalText(contextLabel, style: detailStyle),
                     ],
                   ),
                 ),
+                const PicIcon(
+                  sh.LucideIcons.chevronRight,
+                  color: secondaryInk,
+                  size: 16,
+                ),
               ],
             ),
-    );
-  }
-
-  Widget _buildSyncingBanner() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      margin: const EdgeInsets.only(bottom: 8),
-      color: Colors.black.withValues(alpha: 0.6),
-      child: Row(
-        children: [
-          const SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: LocalText(
-              "최신 데이터를 동기화하고 있습니다…",
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: AppFontWeight.medium,
-              ),
-            ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
       ),
-    );
-  }
+    ),
+  );
+}
 
-  Widget _buildNotConnectedBanner() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      margin: const EdgeInsets.only(bottom: 8),
-      color: Colors.black.withValues(alpha: 0.6),
-      child: Row(
-        children: [
-          const Icon(Icons.info_outline, color: Colors.white, size: 20),
-          const SizedBox(width: 20),
-          Expanded(
-            child: LocalText(
-              "기기가 연결되지 않았습니다.\n연결 후 현재 데이터로 갱신됩니다.",
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: AppFontWeight.medium,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          TextButton(
-            onPressed: () async {
-              await Navigator.of(context).pushNamed('/connect-ring-setting');
-              if (!mounted) return;
-              await _loadAll();
-            },
-            child: const LocalText(
-              "연결하기",
-              style: TextStyle(
-                color: AppColors.lightPurple,
-                fontSize: 14,
-                fontWeight: AppFontWeight.medium,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+class _ActivityFact extends StatelessWidget {
+  const _ActivityFact(this.label, this.value);
+  final String label;
+  final String? value;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      LocalText(label, style: detailStyle),
+      const SizedBox(height: 3),
+      LocalText(value ?? '데이터 없음', style: rowStyle),
+    ],
+  );
 }
