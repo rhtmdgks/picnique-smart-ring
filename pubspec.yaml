@@ -33,6 +33,7 @@ dependencies:
   flutter_markdown: ^0.7.7
   markdown: ^7.3.0
   webview_flutter: ^4.13.0
+  shadcn_flutter: 0.0.55
 
 dev_dependencies:
   flutter_test:

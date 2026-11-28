@@ -19,6 +19,46 @@ const _messages = r'''
 건강 모니터링 설정|Health monitoring|Monitorización de salud|Monitoramento de saúde|Monitoraggio della salute
 배터리·충전 알림|Battery and charging alerts|Avisos de batería y carga|Alertas de bateria e carregamento|Avvisi di batteria e ricarica
 펌웨어 업데이트|Firmware update|Actualización del firmware|Atualização de firmware|Aggiornamento firmware
+측정 범위|Observed range|Rango medido|Faixa medida|Intervallo misurato
+일별 측정 범위|Daily ranges|Rangos diarios|Faixas diárias|Intervalli giornalieri
+주별 측정 범위|Weekly ranges|Rangos semanales|Faixas semanais|Intervalli settimanali
+이전 측정|Previous reading|Medición anterior|Medição anterior|Misurazione precedente
+다음 측정|Next reading|Siguiente medición|Próxima medição|Misurazione successiva
+기록된 밤 평균|Average per recorded night|Media por noche registrada|Média por noite registrada|Media per notte registrata
+수면 단계|Sleep stages|Fases del sueño|Estágios do sono|Fasi del sonno
+최근 측정|Latest reading|Última medición|Última medição|Ultima misurazione
+심박 인사이트|Heart insight|Perspectiva cardíaca|Análise cardíaca|Lettura del battito
+오전|AM|Mañana|Manhã|Mattina
+오후|PM|Tarde|Tarde|Pomeriggio
+오후 평균이 오전보다 약 {n} bpm 높았어요.|The afternoon average was about {n} bpm higher than the morning average.|La media de la tarde fue unos {n} bpm mayor que la de la mañana.|A média da tarde foi cerca de {n} bpm maior que a da manhã.|La media del pomeriggio era di circa {n} bpm superiore a quella del mattino.
+오후 평균이 오전보다 약 {n} bpm 낮았어요.|The afternoon average was about {n} bpm lower than the morning average.|La media de la tarde fue unos {n} bpm menor que la de la mañana.|A média da tarde foi cerca de {n} bpm menor que a da manhã.|La media del pomeriggio era di circa {n} bpm inferiore a quella del mattino.
+오전과 오후의 평균 차이는 1 bpm 미만이었어요.|The morning and afternoon averages differed by less than 1 bpm.|Las medias de la mañana y la tarde difirieron en menos de 1 bpm.|As médias da manhã e da tarde diferiram em menos de 1 bpm.|Le medie del mattino e del pomeriggio differivano di meno di 1 bpm.
+후반 평균이 전반보다 약 {n} bpm 높았어요.|The average was about {n} bpm higher in the second half of this period.|La media de la segunda mitad del periodo fue unos {n} bpm mayor.|A média na segunda metade do período foi cerca de {n} bpm maior.|Nella seconda metà del periodo la media era più alta di circa {n} bpm.
+후반 평균이 전반보다 약 {n} bpm 낮았어요.|The average was about {n} bpm lower in the second half of this period.|La media de la segunda mitad del periodo fue unos {n} bpm menor.|A média na segunda metade do período foi cerca de {n} bpm menor.|Nella seconda metà del periodo la media era più bassa di circa {n} bpm.
+전반과 후반의 평균 차이는 1 bpm 미만이었어요.|The two halves of this period differed by less than 1 bpm on average.|Las medias de las dos mitades del periodo difirieron en menos de 1 bpm.|As médias das duas metades do período diferiram em menos de 1 bpm.|Le medie delle due metà del periodo differivano di meno di 1 bpm.
+이 기간에 기록된 심박수가 없어요.|There are no heart rate readings for this period.|No hay registros de frecuencia cardíaca en este periodo.|Não há registros de frequência cardíaca neste período.|Non ci sono misurazioni del battito per questo periodo.
+기록이 쌓이면 측정 시간대별 차이를 볼 수 있어요.|As readings accumulate, you can compare different parts of the period.|Con más registros podrás comparar distintos momentos del periodo.|Com mais registros, você poderá comparar diferentes momentos do período.|Con più misurazioni potrai confrontare momenti diversi del periodo.
+한 시점의 측정 기록이 있어요.|Readings are available for one point in time.|Hay registros de un solo momento.|Há registros de um único momento.|Ci sono misurazioni per un solo momento.
+이 날짜의 측정은 {start}부터 {end}까지예요.|Readings on this date span {start} to {end}.|Este día se registraron mediciones de {start} a {end}.|Neste dia, as medições vão de {start} a {end}.|Le misurazioni di questa data vanno dalle {start} alle {end}.
+선택한 기간 중 {n}일에 심박을 기록했어요.|Heart rate was recorded on {n} days in this period.|Hubo registros en {n} días de este periodo.|Houve registros em {n} dias deste período.|Ci sono misurazioni in {n} giorni del periodo.
+측정 {n}회|Readings: {n}|Mediciones: {n}|Medições: {n}|Misurazioni: {n}
+이 기간의 측정 {n}회로 계산했어요.|Calculated from {n} readings in this period.|Se calculó con {n} mediciones de este periodo.|Calculada com {n} medições deste período.|Calcolata su {n} misurazioni del periodo.
+처음 관측된 시각|First observed|Primer registro|Primeiro registro|Prima rilevazione
+처음 관측된 기간|First observed in|Primer periodo registrado|Primeiro período registrado|Primo periodo rilevato
+측정 요약|Measurement summary|Resumen de mediciones|Resumo das medições|Riepilogo misurazioni
+건강 요약|Health summary|Resumen de salud|Resumo de saúde|Riepilogo salute
+날짜 선택|Choose a date|Elegir fecha|Escolher data|Scegli la data
+이전 달|Previous month|Mes anterior|Mês anterior|Mese precedente
+다음 달|Next month|Mes siguiente|Próximo mês|Mese successivo
+닫기|Close|Cerrar|Fechar|Chiudi
+스마트링 기록을 가져오지 못했습니다.|Couldn’t refresh the ring’s history.|No se pudo actualizar el historial del anillo.|Não foi possível atualizar o histórico do anel.|Impossibile aggiornare la cronologia dell’anello.
+차트|Chart|Gráfico|Gráfico|Grafico
+뒤로|Back|Atrás|Voltar|Indietro
+새로고침|Refresh|Actualizar|Atualizar|Aggiorna
+기도 기록을 저장하지 못했습니다.|Couldn’t save the prayer session.|No se pudo guardar la oración.|Não foi possível salvar a oração.|Impossibile salvare la preghiera.
+기록 시작|Start recording|Iniciar registro|Iniciar registro|Avvia registrazione
+기록 마치기|Finish recording|Finalizar registro|Concluir registro|Termina registrazione
+1단 추가|Add one decade|Añadir una decena|Adicionar uma dezena|Aggiungi una decina
 스마트링 연결|Connect your ring|Conectar el anillo|Conectar o anel|Collega l’anello
 스마트링|Smart ring|Anillo inteligente|Anel inteligente|Anello smart
 연결하기|Connect|Conectar|Conectar|Collega
@@ -128,6 +168,7 @@ const _messages = r'''
 스마트링 연결이 바뀌었습니다. 다시 시도해 주세요.|The ring connection changed. Try again.|Ha cambiado la conexión del anillo. Vuelve a intentarlo.|A conexão do anel mudou. Tente novamente.|La connessione dell’anello è cambiata. Riprova.
 스마트링이 요청한 설정을 적용하지 않았습니다. 장치 설정을 다시 읽어 주세요.|The ring didn’t apply the change. Reload its settings.|El anillo no aplicó el cambio. Vuelve a leer sus ajustes.|O anel não aplicou a alteração. Leia novamente as configurações.|L’anello non ha applicato la modifica. Rileggi le impostazioni.
 묵주기도|Rosary|Rosario|Terço|Rosario
+반지로 기도 단수를 기록하세요.|Count decades with your ring.|Cuenta las decenas con tu anillo.|Conte as dezenas com seu anel.|Conta le decine con il tuo anello.
 묵주기도 단수기도|Pray the Rosary and count decades|Reza el rosario y cuenta las decenas|Reze o terço e conte as dezenas|Recita il rosario e conta le decine
 가톨릭정보|Catholic resources|Recursos católicos|Recursos católicos|Risorse cattoliche
 가톨릭 정보|Catholic resources|Recursos católicos|Recursos católicos|Risorse cattoliche
