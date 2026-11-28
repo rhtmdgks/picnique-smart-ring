@@ -346,12 +346,16 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.byType(sh.ShadcnApp), findsOneWidget);
-      await t.runAsync(
-        () => precacheImage(
-          const AssetImage('assets/images/rosary.png'),
-          t.element(find.byType(sh.ShadcnApp)),
-        ),
-      );
+      await t.runAsync(() async {
+        final context = t.element(find.byType(sh.ShadcnApp));
+        await Future.wait([
+          precacheImage(const AssetImage('assets/images/rosary.png'), context),
+          precacheImage(
+            const AssetImage('assets/images/WYD_logo.jpg'),
+            context,
+          ),
+        ]);
+      });
       await t.pump();
       expect(find.byKey(const ValueKey('ios-glass-tabs')), findsOneWidget);
       transparency.success(true);
@@ -394,6 +398,14 @@ void main() {
       await tap(find.text('묵주기도'));
       final beads = find.byKey(const ValueKey('rosary-beads'));
       final idleCenter = t.getCenter(beads);
+      final dedicationLogo = find.image(
+        const AssetImage('assets/images/WYD_logo.jpg'),
+      );
+      final pixels = find.descendant(
+        of: dedicationLogo,
+        matching: find.byType(RawImage),
+      );
+      expect(t.widget<RawImage>(pixels).image, isNotNull);
       await capture(t, 'rosary-idle');
       await page('rosary');
       await tap(find.byKey(const ValueKey('rosary-record')));
