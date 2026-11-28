@@ -4,18 +4,17 @@ import 'package:picnique_rosary_healthcare_smartring/services/health_data_refres
 import 'package:picnique_rosary_healthcare_smartring/services/health_live_metrics.dart';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/svg.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_measurement_service.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_connection_service.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/measurement_error_message.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/button.dart';
+import '../picnique_ui.dart';
 import 'package:provider/provider.dart';
 
 class RealTimeDataCard extends StatefulWidget {
@@ -43,6 +42,9 @@ class RealTimeDataCard extends StatefulWidget {
 
 class _RealTimeDataCardState extends State<RealTimeDataCard> {
   bool _measuring = false;
+  String? _feedback;
+
+  void _report(String message) => setState(() => _feedback = message);
 
   static String _notReadyMessage(Ring ring) {
     if (!ring.isConnected) {
@@ -51,7 +53,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
     return '반지 연결·준비가 완료된 후 측정해 주세요.\n잠시 후 다시 시도해 주세요.';
   }
 
-  static String _measuringDialogMessage(DataType dataType) {
+  static String _measuringMessage(DataType dataType) {
     switch (dataType) {
       case DataType.Oxygen:
         return '산소포화도 측정 중…\n약 20~40초 걸려요.\n손가락을 움직이지 마세요.';
@@ -71,7 +73,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
       case DataType.HeartRate:
         final hr = (res['hr'] ?? res['value'] ?? 0).toString();
         final rri = res['rri'];
-        return rri != null ? '심박수 $hr bpm (RRI: $rri)' : '심박수 $hr bpm';
+        return rri != null ? '심박수 $hr bpm (RRI: $rri)' : '측정 완료';
       case DataType.Oxygen:
         final spo2 = (res['spo2'] ?? res['value'] ?? 0).toString();
         return '혈중산소 $spo2%';
@@ -89,74 +91,23 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
 
     final ring = context.read<Ring>();
     if (!(RingBackend.rwfit?.ready ?? ring.isConnected)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: LocalText(_notReadyMessage(ring))),
-      );
+      _report(_notReadyMessage(ring));
       return;
     }
 
-    if (!RingBackend.isRwfit && !ring.sdkReady) {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
-      final ready = await RingConnectionService.ensureSdkReady(ring);
-      if (!context.mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
-      if (!ready) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: LocalText(_notReadyMessage(ring))),
-        );
-        return;
-      }
-    }
-
-    setState(() => _measuring = true);
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => Center(
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 32),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          decoration: BoxDecoration(
-            color: const Color(0xFF2A2038),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(height: 16),
-              LocalText(
-                _measuringDialogMessage(widget.dataType),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 14,
-                  height: 1.45,
-                  fontWeight: AppFontWeight.regular,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    void dismissMeasuringDialog() {
-      if (!context.mounted) return;
-      final nav = Navigator.of(context, rootNavigator: true);
-      if (nav.canPop()) {
-        nav.pop();
-      }
-    }
-
+    setState(() {
+      _feedback = null;
+      _measuring = true;
+    });
     try {
+      if (!RingBackend.isRwfit && !ring.sdkReady) {
+        final ready = await RingConnectionService.ensureSdkReady(ring);
+        if (!context.mounted) return;
+        if (!ready) {
+          _report(_notReadyMessage(ring));
+          return;
+        }
+      }
       final Map<String, dynamic> res;
       final rwfit = RingBackend.rwfit;
       if (rwfit != null) {
@@ -172,42 +123,29 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
         if (value == null || !value.isFinite || value <= 0) {
           throw StateError('유효한 측정값을 받지 못했습니다.');
         }
-        res = {'value': value};
+        res = {'value': value.round()};
         if (context.mounted) {
-          context.read<HealthLiveMetrics>().record(widget.dataType, value.round());
-          context.read<HealthDataRefreshNotifier>().notifyChanged(widget.dataType);
+          context.read<HealthLiveMetrics>().record(
+            widget.dataType,
+            value.round(),
+          );
+          context.read<HealthDataRefreshNotifier>().notifyChanged(
+            widget.dataType,
+          );
         }
       } else {
         res = await RingMeasurementService.measureManual(widget.dataType);
       }
 
       if (!context.mounted) return;
-      dismissMeasuringDialog();
-
       widget.onMeasureSuccess?.call(res);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: LocalText(_okMessage(widget.dataType, res))),
-      );
+      _report(_okMessage(widget.dataType, res));
     } on PlatformException catch (e) {
-      if (!context.mounted) return;
-      dismissMeasuringDialog();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalText(
-            measurementErrorMessage(e, dataType: widget.dataType),
-          ),
-        ),
-      );
+      if (context.mounted) {
+        _report(measurementErrorMessage(e, dataType: widget.dataType));
+      }
     } catch (e) {
-      if (!context.mounted) return;
-      dismissMeasuringDialog();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalText(
-            '측정 중 문제가 발생했어요.\n잠시 후 다시 시도해 주세요.',
-          ),
-        ),
-      );
+      if (context.mounted) _report('측정 중 문제가 발생했어요.\n잠시 후 다시 시도해 주세요.');
     } finally {
       if (mounted) setState(() => _measuring = false);
     }
@@ -215,69 +153,120 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final heart = widget.dataType == DataType.HeartRate;
+    final supporting = detailStyle.copyWith(color: secondaryInk);
+    return PicPanel(
+      color: panelColor,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              SvgPicture.asset(
-                widget.iconSvgPath,
-                colorFilter: const ColorFilter.mode(
-                  AppColors.lightOrange,
-                  BlendMode.srcIn,
-                ),
-                width: 40,
-                height: 40,
-                fit: BoxFit.scaleDown,
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      const LocalText(
-                        "실시간 데이터",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: AppFontWeight.semiBold,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      LocalText(
-                        widget.realTime,
-                        style: const TextStyle(
-                          color: AppColors.lightGray,
-                          fontSize: 12,
-                          fontWeight: AppFontWeight.regular,
-                        ),
-                      ),
-                    ],
+              if (heart)
+                const PicIcon(
+                  sh.LucideIcons.heartPulse,
+                  color: accentColor,
+                  size: 22,
+                )
+              else
+                SvgPicture.asset(
+                  widget.iconSvgPath,
+                  width: opticalSize(context, 22),
+                  height: opticalSize(context, 22),
+                  excludeFromSemantics: true,
+                  colorFilter: const ColorFilter.mode(
+                    accentColor,
+                    BlendMode.srcIn,
                   ),
-                  widget.realTimeData,
-                ],
+                ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: LocalText(
+                  heart ? '최근 측정' : '실시간 데이터',
+                  style: rowStyle.copyWith(color: inkColor),
+                ),
               ),
             ],
           ),
-          if (widget.isButtonExist)
-            Opacity(
-              opacity: _measuring ? 0.5 : 1,
-              child: Button(
-                text: widget.dataType == DataType.Rosary ? "봉헌하기" : "측정하기",
-                onTap: _measuring ? () {} : () => _handleMeasure(context),
+          const SizedBox(height: 18),
+          Semantics(liveRegion: true, child: widget.realTimeData),
+          if (widget.realTime.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            LocalText(widget.realTime, style: supporting),
+          ],
+          if (widget.bottomWidget != null) widget.bottomWidget!,
+          if (widget.isButtonExist) ...[
+            const SizedBox(height: 16),
+            if (_feedback != null || _measuring)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Semantics(
+                  liveRegion: true,
+                  child: LocalText(
+                    _measuring
+                        ? _measuringMessage(widget.dataType)
+                        : _feedback!,
+                    style: supporting,
+                  ),
+                ),
               ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: heart
+                  ? _HeartMeasureAction(
+                      onPressed: _measuring
+                          ? null
+                          : () => _handleMeasure(context),
+                    )
+                  : PicAction(
+                      widget.dataType == DataType.Rosary ? '봉헌하기' : '측정하기',
+                      primary: true,
+                      onPressed: _measuring
+                          ? null
+                          : () => _handleMeasure(context),
+                    ),
             ),
+          ],
         ],
       ),
     );
   }
+}
+
+class _HeartMeasureAction extends StatelessWidget {
+  const _HeartMeasureAction({required this.onPressed});
+  final VoidCallback? onPressed;
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minWidth: 112, minHeight: 52),
+    child: sh.Button(
+      key: const ValueKey('heart-measure-button'),
+      style: const sh.ButtonStyle.primary(),
+      alignment: Alignment.center,
+      disableTransition: MediaQuery.disableAnimationsOf(context),
+      onPressed: onPressed,
+      child: Row(
+        key: const ValueKey('heart-measure-group'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const PicIcon(sh.LucideIcons.activity, size: 18, color: plumInk),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              picniqueTr(context, '측정하기'),
+              key: const ValueKey('heart-measure-label'),
+              textAlign: TextAlign.center,
+              style: rowStyle.copyWith(
+                color: plumInk,
+                fontSize: 16,
+                height: 1.2,
+                leadingDistribution: TextLeadingDistribution.even,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

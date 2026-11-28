@@ -1,130 +1,193 @@
-import 'package:flutter/material.dart';
-import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart';
-import 'package:picnique_rosary_healthcare_smartring/util/TrendUtil.dart';
+import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 
-class HeartRateRangeMessages extends StatefulWidget {
-  const HeartRateRangeMessages({super.key, required this.range});
+import '../../core/charts/vital_history.dart';
+import '../../core/enum/toggle_range.dart';
+import '../../l10n/picnique_locale.dart';
+import '../picnique_ui.dart';
 
-  final ToggleRange range;
-
-  @override
-  State<HeartRateRangeMessages> createState() => _HeartRateRangeMessagesState();
-}
-
-class _HeartRateRangeMessagesState extends State<HeartRateRangeMessages> {
-  late Future<HeartRateRangeStats> _statsFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _statsFuture = getHeartRateRangeStatsFromDb(widget.range);
-  }
-
-  @override
-  void didUpdateWidget(covariant HeartRateRangeMessages oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.range != widget.range) {
-      _statsFuture = getHeartRateRangeStatsFromDb(widget.range);
-    }
-  }
+class HeartRateRangeMessages extends StatelessWidget {
+  const HeartRateRangeMessages({super.key, required this.history});
+  final VitalHistory history;
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<HeartRateRangeStats>(
-      future: _statsFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Padding(
-            padding: EdgeInsets.only(top: 16),
-            child: Center(
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
+    final average = history.average;
+    if (average == null) return const SizedBox.shrink();
+    final window = history.window;
+    final fmt = DateFormat.MMMd(
+      Localizations.localeOf(context).toLanguageTag(),
+    );
+    final period = window.range == ToggleRange.day
+        ? fmt.format(window.start)
+        : '${fmt.format(window.start)} – ${fmt.format(window.lastDay)}';
+    final tr = PicniqueStrings.of(context).translate;
+    String observed(int value, {required bool minimum}) {
+      final mark = history.marks.firstWhere(
+        (m) => (minimum ? m.low : m.high) == value,
+      );
+      if (window.range == ToggleRange.day) {
+        final time = DateFormat.jms(
+          Localizations.localeOf(context).toLanguageTag(),
+        ).format(mark.start);
+        return '${tr('처음 관측된 시각')} · $time';
+      }
+      final last = DateTime(mark.end.year, mark.end.month, mark.end.day - 1);
+      final range = last == mark.start
+          ? fmt.format(last)
+          : '${fmt.format(mark.start)} – ${fmt.format(last)}';
+      return '${tr('처음 관측된 기간')} · $range';
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 3,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Semantics(
+              header: true,
+              child: const LocalText('측정 요약', style: titleStyle),
             ),
-          );
-        }
-
-        final stats = snapshot.data ?? HeartRateRangeStats.empty;
-        final range = widget.range;
-
-        return Padding(
-          padding: const EdgeInsets.only(top: 16),
+            Text(period, style: detailStyle),
+          ],
+        ),
+        const SizedBox(height: 10),
+        sh.Card(
+          theme: sh.CardTheme(
+            filled: true,
+            fillColor: const Color(0xff2d2931),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
+            borderRadius: BorderRadius.circular(20),
+            borderColor: const Color(0xff514953),
+            borderWidth: 1,
+            duration: Duration.zero,
+          ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _RangeMessageTile(
+              _Statistic(
+                key: const ValueKey('heart-stat-average'),
                 label: '평균',
-                message: buildHeartRateAverageMessage(stats, range),
+                value: average,
+                icon: sh.LucideIcons.activity,
+                interpretation: tr('이 기간의 측정 {n}회로 계산했어요.').replaceAll(
+                  '{n}',
+                  NumberFormat.decimalPattern(
+                    Localizations.localeOf(context).toLanguageTag(),
+                  ).format(history.count),
+                ),
               ),
-              const SizedBox(height: 8),
-              _RangeMessageTile(
+              const sh.Divider(),
+              _Statistic(
+                key: const ValueKey('heart-stat-minimum'),
                 label: '최소',
-                message: buildHeartRateMinimumMessage(stats, range),
+                value: history.low,
+                icon: sh.LucideIcons.arrowDown,
+                interpretation: observed(history.low, minimum: true),
               ),
-              const SizedBox(height: 8),
-              _RangeMessageTile(
+              const sh.Divider(),
+              _Statistic(
+                key: const ValueKey('heart-stat-maximum'),
                 label: '최대',
-                message: buildHeartRateMaximumMessage(stats, range),
+                value: history.high,
+                icon: sh.LucideIcons.arrowUp,
+                interpretation: observed(history.high, minimum: false),
               ),
             ],
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 }
 
-class _RangeMessageTile extends StatelessWidget {
-  const _RangeMessageTile({required this.label, required this.message});
-
-  final String label;
-  final String message;
+class _Statistic extends StatelessWidget {
+  const _Statistic({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.value,
+    required this.interpretation,
+  });
+  final String label, interpretation;
+  final int value;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final name = picniqueTr(context, label), note = interpretation;
+    final number = NumberFormat.decimalPattern(
+      Localizations.localeOf(context).toLanguageTag(),
+    ).format(value);
+    final title = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PicIcon(icon, size: 17),
+        const SizedBox(width: 8),
+        Flexible(child: Text(name, style: rowStyle)),
+      ],
+    );
+    final reading = Text.rich(
+      TextSpan(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.lightPurple.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: LocalText(
-              label,
-              style: TextStyle(
-                color: AppColors.lightPurple,
-                fontSize: 12,
-                fontWeight: AppFontWeight.semiBold,
-              ),
+          TextSpan(
+            text: number,
+            style: titleStyle.copyWith(
+              fontSize: 27,
+              height: 1.15,
+              letterSpacing: -.7,
             ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: LocalText(
-              message,
-              style: TextStyle(
-                color: AppColors.lightGray,
-                fontSize: 13,
-                height: 1.45,
-                fontWeight: AppFontWeight.medium,
-              ),
-            ),
+          TextSpan(
+            text: '  bpm',
+            style: detailStyle.copyWith(fontWeight: FontWeight.w500),
           ),
         ],
+      ),
+    );
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: '$name, $number bpm, $note',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 15),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final stacked =
+                MediaQuery.textScalerOf(context).scale(16) >= 24 ||
+                box.maxWidth < 218;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (stacked) ...[
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: title,
+                  ),
+                  const SizedBox(height: 6),
+                  reading,
+                ] else
+                  Row(
+                    children: [
+                      Expanded(child: title),
+                      const SizedBox(width: 10),
+                      reading,
+                    ],
+                  ),
+                const SizedBox(height: 6),
+                Text(
+                  note,
+                  style: detailStyle.copyWith(color: const Color(0xffd2cbd6)),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
