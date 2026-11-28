@@ -59,7 +59,7 @@ class RingConnect extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    connect.value['address']!,
+                    connect.value['subtitle'] ?? connect.value['address']!,
                     style: TextStyle(
                       color: AppColors.lightGray,
                       fontSize: 12,

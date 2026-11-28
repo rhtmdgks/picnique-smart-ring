@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import BackgroundTasks
+import CoreBluetooth
 
 /// Dart-only BLE companion — native keepalive/pending queue stubs (no OEM SDK).
 private final class RingHealthEventStreamHandler: NSObject, FlutterStreamHandler {
@@ -13,10 +14,33 @@ private final class RingHealthEventStreamHandler: NSObject, FlutterStreamHandler
   }
 }
 
+/// Reads platform readiness only; RWFit remains the sole scanner.
+private final class RwfitBluetoothReadiness: NSObject, CBCentralManagerDelegate {
+  private lazy var central = CBCentralManager(
+    delegate: self, queue: nil,
+    options: [CBCentralManagerOptionShowPowerAlertKey: false]
+  )
+
+  func centralManagerDidUpdateState(_ central: CBCentralManager) {}
+
+  func currentState() -> String {
+    switch central.state {
+    case .poweredOn: return "on"
+    case .poweredOff: return "off"
+    case .unauthorized: return "unauthorized"
+    case .unsupported: return "unsupported"
+    case .resetting: return "resetting"
+    case .unknown: return "unknown"
+    @unknown default: return "unknown"
+    }
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var backendChannel: FlutterMethodChannel?
   private var selectedBackend: String?
+  private let rwfitBluetooth = RwfitBluetoothReadiness()
 
   override func application(
     _ application: UIApplication,
@@ -40,6 +64,10 @@ private final class RingHealthEventStreamHandler: NSObject, FlutterStreamHandler
     backendChannel?.setMethodCallHandler { [weak self] call, result in
       guard let self = self else {
         result(FlutterError(code: "backend_unavailable", message: "Application delegate unavailable", details: nil))
+        return
+      }
+      if call.method == "rwfitBluetoothState", self.selectedBackend == "rwfit" {
+        result(self.rwfitBluetooth.currentState())
         return
       }
       guard call.method == "selectBackend" else { result(FlutterMethodNotImplemented); return }

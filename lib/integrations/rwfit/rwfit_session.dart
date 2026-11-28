@@ -24,6 +24,9 @@ class RwfitSession extends ChangeNotifier {
   final _discovery = RwfitDiscovery();
   Timer? _scanDeadline;
   bool _scanStarting = false;
+  int _scanGeneration = 0;
+  int _scanCallbacks = 0;
+  bool get connecting => _connecting;
   bool scanCompleted = false;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   Future<void>? _initializing;
@@ -59,10 +62,15 @@ class RwfitSession extends ChangeNotifier {
   });
   Future<void> _initialize() async {
     _subscriptions.add(_sdk.onScanResult.listen((d) {
-      if (scanning && _discovery.offer(d)) _changed();
+      if (!scanning) return;
+      _scanCallbacks++;
+      if (_discovery.offer(d)) _changed();
     }, onError: _recordError));
     _subscriptions.add(_sdk.onScanFinish.listen((_) {
-      if (scanning) _finishScan();
+      if (scanning) {
+        debugPrint("[RWFIT_SCAN] finished; callbacks=$_scanCallbacks, visible=${devices.length}");
+        _finishScan();
+      }
     }, onError: _recordError));
     _subscriptions.add(_sdk.onConnectState.listen((event) {
       state = event.state;
@@ -164,9 +172,40 @@ class RwfitSession extends ChangeNotifier {
     }
   }
 
+  Future<void> _waitForIosBluetooth(int generation) async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    const channel = MethodChannel('picnique/backend');
+    final clock = Stopwatch()..start();
+    while (clock.elapsed < const Duration(seconds: 10)) {
+      if (_disposed || generation != _scanGeneration) return;
+      final state = await channel
+          .invokeMethod<String>('rwfitBluetoothState')
+          .timeout(const Duration(seconds: 2));
+      if (state == 'on') return;
+      if (state == 'off') throw StateError('블루투스를 켠 뒤 다시 검색해 주세요.');
+      if (state == 'unauthorized') {
+        throw StateError('설정에서 이 앱의 블루투스 권한을 허용해 주세요.');
+      }
+      if (state == 'unsupported') {
+        throw StateError('이 기기는 블루투스 스마트링 연결을 지원하지 않습니다.');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    throw StateError('블루투스가 준비되지 않았습니다. 다시 검색해 주세요.');
+  }
+
+  Future<void> stopDiscovery() async {
+    _scanGeneration++;
+    if (!scanning) return;
+    _finishScan(completed: false);
+    await _sdk.stopScan();
+  }
+
   Future<void> scan() async {
     if (busy || _connecting || _scanStarting || scanning || ready) return;
     _scanStarting = true;
+    final generation = ++_scanGeneration;
+    _scanCallbacks = 0;
     error = null;
     scanCompleted = false;
     _discovery.clear();
@@ -174,11 +213,14 @@ class RwfitSession extends ChangeNotifier {
     try {
       await _ensureScanPermissions();
       await initialize();
-      if (_disposed || _connecting || busy) return;
+      if (generation != _scanGeneration) return;
+      await _waitForIosBluetooth(generation);
+      if (_disposed || _connecting || busy || generation != _scanGeneration) return;
       scanning = true;
       _changed();
       await _sdk.startScan();
-      if (scanning && !_disposed) {
+      debugPrint('[RWFIT_SCAN] SDK start acknowledged');
+      if (scanning && !_disposed && generation == _scanGeneration) {
         // SDK normally sends scanFinish at ten seconds. Bound the UI if the
         // callback is lost, but do not let a second scan overlap cleanup.
         _scanDeadline = Timer(const Duration(seconds: 13), () async {
@@ -189,11 +231,15 @@ class RwfitSession extends ChangeNotifier {
             _recordError(e);
           } finally {
             _scanStarting = false;
-            _finishScan();
+            if (generation == _scanGeneration) {
+              debugPrint("[RWFIT_SCAN] fallback stop; callbacks=$_scanCallbacks, visible=${devices.length}");
+              _finishScan();
+            }
           }
         });
       }
     } catch (e) {
+      if (generation != _scanGeneration) return;
       _finishScan(completed: false);
       _recordError(e);
       rethrow;
