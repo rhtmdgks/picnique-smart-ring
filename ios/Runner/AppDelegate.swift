@@ -36,6 +36,29 @@ private final class RwfitBluetoothReadiness: NSObject, CBCentralManagerDelegate 
   }
 }
 
+/// Flutter has no Reduce Transparency flag in MediaQuery on the supported SDK.
+private final class TransparencyPreference: NSObject, FlutterStreamHandler {
+  private var observer: NSObjectProtocol?
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    removeObserver()
+    observer = NotificationCenter.default.addObserver(
+      forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+      object: nil, queue: .main
+    ) { _ in events(UIAccessibility.isReduceTransparencyEnabled) }
+    events(UIAccessibility.isReduceTransparencyEnabled)
+    return nil
+  }
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    removeObserver()
+    return nil
+  }
+  private func removeObserver() {
+    if let observer = observer { NotificationCenter.default.removeObserver(observer) }
+    observer = nil
+  }
+  deinit { removeObserver() }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var backendChannel: FlutterMethodChannel?
@@ -59,6 +82,8 @@ private final class RwfitBluetoothReadiness: NSObject, CBCentralManagerDelegate 
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 
     let messenger = engineBridge.applicationRegistrar.messenger()
+    FlutterEventChannel(name: "picnique/accessibility/transparency", binaryMessenger: messenger)
+      .setStreamHandler(TransparencyPreference())
     // Dart owns backend initialization; the retired IosBleBridge stays disabled.
     backendChannel = FlutterMethodChannel(name: "picnique/backend", binaryMessenger: messenger)
     backendChannel?.setMethodCallHandler { [weak self] call, result in

@@ -4,7 +4,10 @@ import 'integrations/rwfit/rwfit_history_store.dart';
 import 'integrations/rwfit/rwfit_screen.dart';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
+import 'widgets/picnique_ui.dart';
+import 'widgets/legacy_material_scope.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/picnique_locale.dart';
@@ -35,59 +38,71 @@ import 'package:picnique_rosary_healthcare_smartring/services/health_data_refres
 import 'package:picnique_rosary_healthcare_smartring/services/ring_background_sync.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_live_activity.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_live_metrics.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:provider/provider.dart';
 
 Future<void> main() => runPicnique(useRwfit: true);
 
 Future<void> runPicnique({required bool useRwfit}) async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-  ]);
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
   if (useRwfit && !Platform.isAndroid && !Platform.isIOS) {
-    runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('RWFit은 Android/iOS 전용입니다.')))));
+    runApp(
+      sh.ShadcnApp(
+        theme: picniqueTheme,
+        home: const Center(child: Text('RWFit은 Android/iOS 전용입니다.')),
+      ),
+    );
     return;
   }
   if (Platform.isAndroid || Platform.isIOS) {
-    await const MethodChannel('picnique/backend').invokeMethod('selectBackend', {'backend': useRwfit ? 'rwfit' : 'qring'});
+    await const MethodChannel(
+      'picnique/backend',
+    ).invokeMethod('selectBackend', {'backend': useRwfit ? 'rwfit' : 'qring'});
   }
   try {
-    await DbManager.I.open(filename: useRwfit ? 'rwfit_db.sqlite' : 'db.sqlite');
+    await DbManager.I.open(
+      filename: useRwfit ? 'rwfit_db.sqlite' : 'db.sqlite',
+    );
   } catch (e, st) {
     debugPrint('DbManager.open failed: $e\n$st');
     rethrow;
   }
 
   if (useRwfit) {
-    RingBackend.rwfit = RwfitSession(store: RwfitHistoryStore(DbManager.I.appDB));
+    RingBackend.rwfit = RwfitSession(
+      store: RwfitHistoryStore(DbManager.I.appDB),
+    );
     await RingBackend.rwfit!.restoreBinding();
   } else {
     await _ensureBatteryOptExclusion();
     await BatteryNotificationService.initialize();
   }
   final appLanguage = PicniqueLanguage(await SharedPreferences.getInstance());
-  runApp(
-    MultiProvider(
-      providers: [
-        Provider<DbManager>(
-          create: (_) => DbManager.I,
-          dispose: (_, m) => m.close(),
-        ),
-        ProxyProvider<DbManager, AppDatabase>(
-          update: (_, m, _) => m.appDB,
-        ),
-        ChangeNotifierProvider(create: (_) => Ring()..loadFromPrefs()),
-        ChangeNotifierProvider(create: (_) => UserSetting()..loadFromPrefs()),
-        ChangeNotifierProvider(create: (_) => MonitoringSetting()),
-        ChangeNotifierProvider(create: (_) => RingSyncController()),
-        ChangeNotifierProvider(create: (_) => RingLiveActivity()),
-        ChangeNotifierProvider(create: (_) => HealthLiveMetrics()),
-        ChangeNotifierProvider(create: (_) => HealthDataRefreshNotifier()),
-      ],
-      child: MyApp(language: appLanguage),
-    ),
+  runApp(PicniqueApp(language: appLanguage));
+}
+
+class PicniqueApp extends StatelessWidget {
+  const PicniqueApp({super.key, required this.language});
+  final PicniqueLanguage language;
+
+  @override
+  Widget build(BuildContext context) => MultiProvider(
+    providers: [
+      Provider<DbManager>(
+        create: (_) => DbManager.I,
+        dispose: (_, m) => m.close(),
+      ),
+      ProxyProvider<DbManager, AppDatabase>(update: (_, m, _) => m.appDB),
+      ChangeNotifierProvider(create: (_) => Ring()..loadFromPrefs()),
+      ChangeNotifierProvider(create: (_) => UserSetting()..loadFromPrefs()),
+      ChangeNotifierProvider(create: (_) => MonitoringSetting()),
+      ChangeNotifierProvider(create: (_) => RingSyncController()),
+      ChangeNotifierProvider(create: (_) => RingLiveActivity()),
+      ChangeNotifierProvider(create: (_) => HealthLiveMetrics()),
+      ChangeNotifierProvider(create: (_) => HealthDataRefreshNotifier()),
+    ],
+    child: MyApp(language: language),
   );
 }
 
@@ -99,15 +114,40 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final preference = language;
-    if (preference == null) return _materialApp(null);
+    if (preference == null) return _app(null);
     return ValueListenableBuilder<Locale?>(
       valueListenable: preference,
-      builder: (_, locale, _) => _materialApp(locale),
+      builder: (_, locale, _) => _app(locale),
     );
   }
 
-  Widget _materialApp(Locale? locale) {
-    return MaterialApp(
+  Widget _app(Locale? locale) {
+    final routes = <String, WidgetBuilder>{
+      '/connect-ring-setting': (_) => RingBackend.isRwfit
+          ? RwfitScreen(session: RingBackend.rwfit!)
+          : ConnectRingSettingScreen(),
+      '/monitoring-setting': (_) => MonitoringSettingScreen(),
+      FirmwareUpdateScreen.routeName: (_) => FirmwareUpdateScreen.forBackend(
+        isRwfit: RingBackend.isRwfit,
+        isIOS: Platform.isIOS,
+      ),
+      '/system-setting': (_) => const SystemSettingScreen(),
+      if (language != null)
+        '/language-setting': (_) => LanguageSettingScreen(language: language!),
+      '/health-heart-rate-detail': (_) => const HealthCareHeartScreen(),
+      '/health-oxygen-detail': (_) => const HealthCareOxygenScreen(),
+      '/health-care-stress-detail': (_) => const HealthCareStressScreen(),
+      '/health-care-activity-detail': (_) => const HealthCareActivityScreen(),
+      '/health-care-sleep-detail': (_) => const HealthCareSleepScreen(),
+      '/catholic-info-screen': (_) => CatholicInfoScreen(),
+      '/catholic-rosary-screen': (_) => const CatholicRosaryScreen(),
+      '/catholic-rosary-mystery-screen': (_) =>
+          const CatholicRosaryMysteryScreen(),
+      '/wyd-community': (_) => const WydCommunityPlaceholderScreen(),
+      '/catholic-rosary-statistics-screen': (_) =>
+          const CatholicRosaryStatisticsScreen(),
+    };
+    return sh.ShadcnApp(
       locale: locale,
       supportedLocales: PicniqueLanguage.supportedLocales,
       localizationsDelegates: const [
@@ -116,61 +156,16 @@ class MyApp extends StatelessWidget {
       ],
       title: 'Picnique Smart Ring',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        fontFamily: 'Paperlogy',
-        scaffoldBackgroundColor: const Color(0xFF1A1028),
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF500EAD),
-          brightness: Brightness.dark,
-        ),
-        textTheme: const TextTheme(
-          displayLarge: TextStyle(fontWeight: AppFontWeight.bold),
-          displayMedium: TextStyle(fontWeight: AppFontWeight.bold),
-          displaySmall: TextStyle(fontWeight: AppFontWeight.semiBold),
-          headlineLarge: TextStyle(fontWeight: AppFontWeight.bold),
-          headlineMedium: TextStyle(fontWeight: AppFontWeight.semiBold),
-          headlineSmall: TextStyle(fontWeight: AppFontWeight.semiBold),
-          titleLarge: TextStyle(fontWeight: AppFontWeight.semiBold),
-          titleMedium: TextStyle(fontWeight: AppFontWeight.medium),
-          titleSmall: TextStyle(fontWeight: AppFontWeight.medium),
-          bodyLarge: TextStyle(fontWeight: AppFontWeight.regular),
-          bodyMedium: TextStyle(fontWeight: AppFontWeight.regular),
-          bodySmall: TextStyle(fontWeight: AppFontWeight.regular),
-          labelLarge: TextStyle(fontWeight: AppFontWeight.semiBold),
-          labelMedium: TextStyle(fontWeight: AppFontWeight.medium),
-          labelSmall: TextStyle(fontWeight: AppFontWeight.medium),
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.transparent,
-          foregroundColor: Colors.white,
-          elevation: 0,
-        ),
-      ),
+      theme: picniqueTheme,
+      enableThemeAnimation: false,
+      builder: (context, child) =>
+          RingBackend.isRwfit ? child! : LegacyMaterialScope(child: child!),
       home: const MainScreenLayout(),
-      routes: {
-        '/connect-ring-setting': (_) => RingBackend.isRwfit
-            ? RwfitScreen(session: RingBackend.rwfit!) : ConnectRingSettingScreen(),
-        '/monitoring-setting': (_) => MonitoringSettingScreen(),
-        FirmwareUpdateScreen.routeName: (_) => FirmwareUpdateScreen.forBackend(
-          isRwfit: RingBackend.isRwfit,
-          isIOS: Platform.isIOS,
-        ),
-        '/system-setting': (_) => const SystemSettingScreen(),
-        if (language != null)
-          '/language-setting': (_) => LanguageSettingScreen(language: language!),
-        '/health-heart-rate-detail': (_) => const HealthCareHeartScreen(),
-        '/health-oxygen-detail': (_) => const HealthCareOxygenScreen(),
-        '/health-care-stress-detail': (_) => const HealthCareStressScreen(),
-        '/health-care-activity-detail': (_) => const HealthCareActivityScreen(),
-        '/health-care-sleep-detail': (_) => const HealthCareSleepScreen(),
-        '/catholic-info-screen': (_) => CatholicInfoScreen(),
-        '/catholic-rosary-screen': (_) => const CatholicRosaryScreen(),
-        '/catholic-rosary-mystery-screen': (_) =>
-            const CatholicRosaryMysteryScreen(),
-        '/wyd-community': (_) => const WydCommunityPlaceholderScreen(),
-        '/catholic-rosary-statistics-screen': (_) =>
-            const CatholicRosaryStatisticsScreen(),
+      onGenerateRoute: (settings) {
+        final builder = routes[settings.name];
+        return builder == null
+            ? null
+            : PicRoute<void>(settings: settings, builder: builder);
       },
     );
   }

@@ -1,11 +1,13 @@
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform, kIsWeb;
 import '../../integrations/rwfit/ring_backend.dart';
 import '../../core/enum/data_type.dart';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/data/tab_item.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
-import 'package:picnique_rosary_healthcare_smartring/screens/layouts/background_layout.dart';
+import '../../widgets/picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_live_metrics.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_background_sync.dart';
@@ -13,14 +15,10 @@ import 'package:picnique_rosary_healthcare_smartring/services/ring_connection_co
 import 'package:picnique_rosary_healthcare_smartring/services/ring_pending_import.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_live_activity.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/bottom_nav_bar.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/main_app_bar.dart';
 import 'package:provider/provider.dart';
 
 class MainScreenLayout extends StatefulWidget {
-  const MainScreenLayout({
-    super.key,
-    this.onSignOut,
-  });
+  const MainScreenLayout({super.key, this.onSignOut});
 
   final Future<void> Function()? onSignOut;
 
@@ -37,7 +35,9 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
     if (!mounted || session == null) return;
     if (_rwfitWasBusy && !session.busy) {
       final refresh = context.read<HealthDataRefreshNotifier>();
-      for (final type in DataType.values) { refresh.notifyChanged(type); }
+      for (final type in DataType.values) {
+        refresh.notifyChanged(type);
+      }
     }
     _rwfitWasBusy = session.busy;
   }
@@ -75,9 +75,11 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     RingBackend.rwfit?.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed && !RingBackend.isRwfit) {
-      unawaited(RingPendingImport.importAll(
-        refreshNotifier: context.read<HealthDataRefreshNotifier>(),
-      ));
+      unawaited(
+        RingPendingImport.importAll(
+          refreshNotifier: context.read<HealthDataRefreshNotifier>(),
+        ),
+      );
     }
   }
 
@@ -89,19 +91,19 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
 
   @override
   Widget build(BuildContext context) {
-    return BackgroundLayout(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: MainAppBar(
-          title: tabItems.elementAt(currentIndex).title,
-          onSignOut: widget.onSignOut,
-        ),
-        body: tabItems.elementAt(currentIndex).screen,
-        bottomNavigationBar: BottomNavBar(
-          index: currentIndex,
-          onTap: onTapItem,
-        ),
+    final tab = tabItems[currentIndex];
+    final glass = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    return PicPage(
+      floatingFooter: glass,
+      header: PicHeading(
+        tab.title,
+        back: false,
+        action: widget.onSignOut == null
+            ? null
+            : PicAction('로그아웃', onPressed: widget.onSignOut),
       ),
+      body: tab.screen,
+      footer: BottomNavBar(index: currentIndex, onTap: onTapItem, glass: glass),
     );
   }
 }
