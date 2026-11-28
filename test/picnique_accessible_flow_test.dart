@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'package:rwfit_ble/rwfit_ble.dart' show TimedConfig;
 import 'dart:math' as math;
 import 'package:intl/intl.dart';
@@ -210,6 +211,7 @@ void main() {
       const events = MethodChannel('rwfit_ble/events');
       const backend = MethodChannel('picnique/backend');
       final calls = <String>[];
+      Completer<Map<String, Object>>? pendingBattery;
       messenger.setMockMethodCallHandler(backend, (_) async => 'on');
       messenger.setMockMethodCallHandler(events, (_) async => null);
       final settings = <String, TimedConfig>{
@@ -219,6 +221,9 @@ void main() {
       };
       messenger.setMockMethodCallHandler(commands, (call) async {
         calls.add(call.method);
+        if (call.method == 'getPower' && pendingBattery != null) {
+          return pendingBattery.future;
+        }
         if (call.method.startsWith('getTimed')) {
           return {'code': 0, ...settings[call.method.substring(8)]!.toMap()};
         }
@@ -431,9 +436,39 @@ void main() {
       await capture(t, '03-discovery');
       await page('connect', full: false);
       await tap(find.text('SY-17-A'));
+      await emit('functionMenu', {
+        'name': 'Other ring',
+        'uuid': 'other-ring-uuid',
+        'mac': 'other-test-ring',
+      });
+      expect(session.ready, isFalse);
+      expect(find.text('스마트링 연결 중'), findsOneWidget);
+      expect(find.text('연결 끊기'), findsNothing);
+      await emit('connectState', {'state': 'failed', 'uuid': device['uuid']});
+      await t.pumpAndSettle();
+      expect(find.text('연결에 실패했습니다. 다시 시도해 주세요.'), findsOneWidget);
+      expect(find.text('스마트링 연결'), findsOneWidget);
+      expect(prefs.containsKey('rwfit.binding.v1'), isFalse);
+      pendingBattery = Completer<Map<String, Object>>();
+      await tap(find.text('SY-17-A'));
       await emit('functionMenu', device);
       await t.pumpAndSettle();
       expect(session.ready, isTrue);
+      expect(
+        find.text('스마트링 연결'),
+        findsNothing,
+        reason:
+            'selected confirmed ring returns to Settings without waiting for battery',
+      );
+      expect(find.text('시스템 설정'), findsOneWidget);
+      expect(pendingBattery.isCompleted, isFalse);
+      // A duplicate native callback must not also pop the previous tab.
+      await emit('functionMenu', device);
+      await t.pumpAndSettle();
+      expect(find.text('시스템 설정'), findsOneWidget);
+      pendingBattery.complete({'code': 0, 'power': 84});
+      pendingBattery = null;
+      await t.pumpAndSettle();
       expect(prefs.containsKey('rwfit.binding.v1'), isTrue);
       expect(find.text('연결 끊기'), findsOneWidget);
       void checkConnectionAlignment() {

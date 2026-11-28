@@ -23,6 +23,7 @@ class _RwfitScreenState extends State<RwfitScreen> {
   bool _starting = false;
   String? _pendingName;
   String? _failure;
+  bool _closedOnConnection = false;
 
   @override
   void initState() {
@@ -73,27 +74,36 @@ class _RwfitScreenState extends State<RwfitScreen> {
       _pendingName = _name(device);
       _failure = null;
     });
-    try {
-      final session = widget.session;
-      if (!session.ready) {
-        if (saved) {
-          await session.reconnectSaved();
-        } else {
-          await session.connect(device);
-        }
+    final session = widget.session;
+    void closeIfConfirmed() {
+      if (!mounted ||
+          _closedOnConnection ||
+          !session.isReadyFor(device) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
       }
-      if (!mounted) return;
-      if (session.ready && ModalRoute.of(context)?.isCurrent == true) {
-        Navigator.of(context).pop();
-      } else if (!session.ready) {
+      _closedOnConnection = true;
+      Navigator.of(context).pop();
+    }
+
+    try {
+      await session.connect(
+        device,
+        reconnect: saved,
+        onReady: closeIfConfirmed,
+      );
+      if (!mounted || _closedOnConnection) return;
+      if (session.isReadyFor(device)) {
+        closeIfConfirmed();
+      } else {
         setState(() => _failure = '연결에 실패했습니다. 다시 시도해 주세요.');
       }
     } catch (_) {
-      if (mounted) {
-        setState(() => _failure = '연결에 실패했습니다. 다시 검색해 주세요.');
+      if (mounted && !_closedOnConnection) {
+        setState(() => _failure = '연결에 실패했습니다. 다시 시도해 주세요.');
       }
     } finally {
-      if (mounted) setState(() => _pendingName = null);
+      if (mounted && !_closedOnConnection) setState(() => _pendingName = null);
     }
   }
 

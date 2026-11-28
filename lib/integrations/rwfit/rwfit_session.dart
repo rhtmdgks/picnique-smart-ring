@@ -329,14 +329,29 @@ class RwfitSession extends ChangeNotifier {
     }
   }
 
-  Future<void> connect(BleDevice target) async {
-    if (ready && device != null &&
-        identity(device!).toLowerCase() == identity(target).toLowerCase()) return;
+  bool isReadyFor(BleDevice target) =>
+      ready && device != null &&
+      identity(device!).isNotEmpty &&
+      identity(device!).toLowerCase() == identity(target).toLowerCase();
+
+  Future<void> connect(
+    BleDevice target, {
+    bool reconnect = false,
+    VoidCallback? onReady,
+  }) async {
+    if (isReadyFor(target)) {
+      onReady?.call();
+      return;
+    }
     _recoverySpent = false;
-    await _connect(target, reconnect: false);
+    await _connect(target, reconnect: reconnect, onReady: onReady);
   }
 
-  Future<void> _connect(BleDevice target, {required bool reconnect}) async {
+  Future<void> _connect(
+    BleDevice target, {
+    required bool reconnect,
+    VoidCallback? onReady,
+  }) async {
     if (busy || _connecting || _scanStarting || _disposed) {
       throw StateError('Operation already in progress');
     }
@@ -374,9 +389,17 @@ class RwfitSession extends ChangeNotifier {
         readyFuture,
       ], eagerError: true);
       final prefs = await SharedPreferences.getInstance();
+      if (!isReadyFor(target)) {
+        throw StateError('스마트링 연결이 변경되었습니다.');
+      }
       await prefs.setString('rwfit.binding.v1', jsonEncode(target.toMap()));
+      if (!isReadyFor(target)) {
+        throw StateError('스마트링 연결이 변경되었습니다.');
+      }
       savedDevice = target;
       _recoverEnabled = true;
+      _changed();
+      onReady?.call();
       try {
         battery = await _sdk.getPower().timeout(const Duration(seconds: 8));
         if (!ready) battery = null;
