@@ -66,13 +66,7 @@ class HealthChartTheme {
     }
   }
 
-  static Color barColorForStress(double value) {
-    if (value < 20) return AppColors.StressBlue;
-    if (value < 40) return AppColors.StressPurple;
-    if (value < 60) return AppColors.StressYellow;
-    if (value < 80) return AppColors.StressOrange;
-    return AppColors.StressRed;
-  }
+  static Color barColorForStress(double value) => const Color(0xffc2a1dd);
 
   static ChartYBounds computeYBounds({
     required DataType dataType,

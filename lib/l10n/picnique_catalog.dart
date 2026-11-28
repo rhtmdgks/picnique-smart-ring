@@ -28,19 +28,32 @@ const _messages = r'''
 수면 단계|Sleep stages|Fases del sueño|Estágios do sono|Fasi del sonno
 최근 측정|Latest reading|Última medición|Última medição|Ultima misurazione
 심박 인사이트|Heart insight|Perspectiva cardíaca|Análise cardíaca|Lettura del battito
+혈중산소 인사이트|Blood oxygen insight|Tus registros de oxígeno|Seus registros de oxigênio|I tuoi dati sull’ossigeno
+스트레스 점수 인사이트|Stress score insight|Tu puntuación de estrés|Sua pontuação de estresse|Il tuo punteggio di stress
+점|points|puntos|pontos|punti
+1점|1 point|1 punto|1 ponto|1 punto
+1%p|1 percentage point|1 punto porcentual|1 ponto percentual|1 punto percentuale
+%p|percentage points|puntos porcentuales|pontos percentuais|punti percentuali
+링 추정 점수|Ring-estimated score|Puntuación estimada por el anillo|Pontuação estimada pelo anel|Punteggio stimato dall’anello
+이 기간에 기록된 산소포화도가 없어요.|No blood oxygen readings were recorded in this period.|No hay mediciones de saturación de oxígeno en este periodo.|Não há medições de saturação de oxigênio neste período.|Non ci sono misurazioni della saturazione di ossigeno in questo periodo.
+이 기간에 기록된 스트레스 점수가 없어요.|The ring recorded no stress scores in this period.|El anillo no registró puntuaciones de estrés en este periodo.|O anel não registrou pontuações de estresse neste período.|L’anello non ha registrato punteggi di stress in questo periodo.
+한 번 기록한 값은 {value}입니다.|The only reading was {value}.|La única medición fue de {value}.|A única medição foi de {value}.|L’unica misurazione è stata di {value}.
+오전과 오후 평균이 비슷했어요.|Your averages before and after noon were similar.|Las medias antes y después del mediodía fueron parecidas.|As médias antes e depois do meio-dia foram parecidas.|Le medie prima e dopo mezzogiorno erano simili.
+오전 평균|Average before noon|Media antes del mediodía|Média antes do meio-dia|Media prima di mezzogiorno
+오후 평균|Average after noon|Media desde el mediodía|Média a partir do meio-dia|Media da mezzogiorno
+오후 평균이 오전보다 {difference} 높았어요.|The average after noon was {difference} higher than before noon.|La media desde el mediodía fue {difference} mayor que la de la mañana.|A média a partir do meio-dia foi {difference} maior que a da manhã.|Da mezzogiorno in poi la media è stata più alta di {difference} rispetto al mattino.
+오후 평균이 오전보다 {difference} 낮았어요.|The average after noon was {difference} lower than before noon.|La media desde el mediodía fue {difference} menor que la de la mañana.|A média a partir do meio-dia foi {difference} menor que a da manhã.|Da mezzogiorno in poi la media è stata più bassa di {difference} rispetto al mattino.
+기록된 값은 모두 {value}입니다.|Every reading was {value}.|Todas las mediciones fueron de {value}.|Todas as medições foram de {value}.|Tutte le misurazioni sono state di {value}.
+측정 범위는 {value}입니다.|Your recorded range was {value}.|Tus mediciones estuvieron en el intervalo de {value}.|Suas medições ficaram na faixa de {value}.|Le tue misurazioni rientrano nell’intervallo {value}.
+기록한 날: {n}일|Days with readings: {n}|Días con mediciones: {n}|Dias com medições: {n}|Giorni con misurazioni: {n}
+다음에는 같은 시간대의 심박을 비교해 보세요.|Next time, compare heart rate readings taken at similar times of day.|La próxima vez, compara mediciones de frecuencia cardíaca tomadas a horas parecidas.|Da próxima vez, compare medições de frequência cardíaca feitas em horários parecidos.|La prossima volta, confronta le misurazioni del battito effettuate a orari simili.
+비슷한 시간과 조건에서 잰 기록을 비교해 보세요.|Compare readings taken at similar times and under similar conditions.|Compara mediciones tomadas a horas parecidas y en condiciones similares.|Compare medições feitas em horários e condições semelhantes.|Confronta misurazioni effettuate a orari simili e nelle stesse condizioni.
+링이 추정한 점수예요. 측정할 때 하던 일을 메모해 보세요.|The ring estimates this score. Try noting what you were doing when it was recorded.|El anillo estima esta puntuación. Puedes anotar qué hacías cuando se registró.|O anel estima essa pontuação. Experimente anotar o que você fazia no momento da medição.|L’anello stima questo punteggio. Puoi annotare cosa stavi facendo al momento della misurazione.
+개인 기록을 위한 정보이며 진단용이 아닙니다.|These personal records are for reflection and have no diagnostic purpose.|Estos datos sirven para revisar tus registros y no tienen fines diagnósticos.|Estes dados servem para acompanhar seus registros e não têm finalidade diagnóstica.|Questi dati servono a rileggere le tue misurazioni e non hanno scopo diagnostico.
 오전|AM|Mañana|Manhã|Mattina
 오후|PM|Tarde|Tarde|Pomeriggio
-오후 평균이 오전보다 약 {n} bpm 높았어요.|The afternoon average was about {n} bpm higher than the morning average.|La media de la tarde fue unos {n} bpm mayor que la de la mañana.|A média da tarde foi cerca de {n} bpm maior que a da manhã.|La media del pomeriggio era di circa {n} bpm superiore a quella del mattino.
-오후 평균이 오전보다 약 {n} bpm 낮았어요.|The afternoon average was about {n} bpm lower than the morning average.|La media de la tarde fue unos {n} bpm menor que la de la mañana.|A média da tarde foi cerca de {n} bpm menor que a da manhã.|La media del pomeriggio era di circa {n} bpm inferiore a quella del mattino.
-오전과 오후의 평균 차이는 1 bpm 미만이었어요.|The morning and afternoon averages differed by less than 1 bpm.|Las medias de la mañana y la tarde difirieron en menos de 1 bpm.|As médias da manhã e da tarde diferiram em menos de 1 bpm.|Le medie del mattino e del pomeriggio differivano di meno di 1 bpm.
-후반 평균이 전반보다 약 {n} bpm 높았어요.|The average was about {n} bpm higher in the second half of this period.|La media de la segunda mitad del periodo fue unos {n} bpm mayor.|A média na segunda metade do período foi cerca de {n} bpm maior.|Nella seconda metà del periodo la media era più alta di circa {n} bpm.
-후반 평균이 전반보다 약 {n} bpm 낮았어요.|The average was about {n} bpm lower in the second half of this period.|La media de la segunda mitad del periodo fue unos {n} bpm menor.|A média na segunda metade do período foi cerca de {n} bpm menor.|Nella seconda metà del periodo la media era più bassa di circa {n} bpm.
-전반과 후반의 평균 차이는 1 bpm 미만이었어요.|The two halves of this period differed by less than 1 bpm on average.|Las medias de las dos mitades del periodo difirieron en menos de 1 bpm.|As médias das duas metades do período diferiram em menos de 1 bpm.|Le medie delle due metà del periodo differivano di meno di 1 bpm.
 이 기간에 기록된 심박수가 없어요.|There are no heart rate readings for this period.|No hay registros de frecuencia cardíaca en este periodo.|Não há registros de frequência cardíaca neste período.|Non ci sono misurazioni del battito per questo periodo.
 기록이 쌓이면 측정 시간대별 차이를 볼 수 있어요.|As readings accumulate, you can compare different parts of the period.|Con más registros podrás comparar distintos momentos del periodo.|Com mais registros, você poderá comparar diferentes momentos do período.|Con più misurazioni potrai confrontare momenti diversi del periodo.
-한 시점의 측정 기록이 있어요.|Readings are available for one point in time.|Hay registros de un solo momento.|Há registros de um único momento.|Ci sono misurazioni per un solo momento.
-이 날짜의 측정은 {start}부터 {end}까지예요.|Readings on this date span {start} to {end}.|Este día se registraron mediciones de {start} a {end}.|Neste dia, as medições vão de {start} a {end}.|Le misurazioni di questa data vanno dalle {start} alle {end}.
-선택한 기간 중 {n}일에 심박을 기록했어요.|Heart rate was recorded on {n} days in this period.|Hubo registros en {n} días de este periodo.|Houve registros em {n} dias deste período.|Ci sono misurazioni in {n} giorni del periodo.
 측정 {n}회|Readings: {n}|Mediciones: {n}|Medições: {n}|Misurazioni: {n}
 이 기간의 측정 {n}회로 계산했어요.|Calculated from {n} readings in this period.|Se calculó con {n} mediciones de este periodo.|Calculada com {n} medições deste período.|Calcolata su {n} misurazioni del periodo.
 처음 관측된 시각|First observed|Primer registro|Primeiro registro|Prima rilevazione
@@ -527,8 +540,8 @@ final _patterns = <(RegExp, List<String>)>[
     ],
   ),
   (
-    RegExp(r'^스트레스 (\d+(?:\.\d+)?)$'),
-    ['Stress: {1}', 'Estrés: {1}', 'Estresse: {1}', 'Stress: {1}'],
+    RegExp(r'^링 추정 스트레스 점수: (\d+(?:\.\d+)?)점$'),
+    ['Ring-estimated stress score: {1} pts', 'Puntuación de estrés estimada por el anillo: {1} pts.', 'Pontuação de estresse estimada pelo anel: {1} pts.', 'Punteggio di stress stimato dall’anello: {1} pt'],
   ),
   (
     RegExp(r'^버전 (.+) \((.+)\)$'),

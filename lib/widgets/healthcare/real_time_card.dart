@@ -79,7 +79,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
         return '혈중산소 $spo2%';
       case DataType.Stress:
         final pressure = (res['pressure'] ?? res['value'] ?? 0).toString();
-        return '스트레스 $pressure';
+        return '링 추정 스트레스 점수: $pressure점';
       default:
         return '측정 완료';
     }

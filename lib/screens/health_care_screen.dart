@@ -8,7 +8,6 @@ import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import '../widgets/picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/BLEUtil.dart';
-import 'package:picnique_rosary_healthcare_smartring/util/stress.dart';
 import 'package:provider/provider.dart'; // deviceAddress를 Provider에서 가져오는 경우
 import 'package:picnique_rosary_healthcare_smartring/services/ring_background_sync.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_live_metrics.dart';
@@ -355,7 +354,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                             ),
                           ),
                           LocalText(
-                            stressToLabel(stressScore.toDouble()),
+                            '링 추정 점수',
                             style: rowStyle.copyWith(
                               color: const Color(0xffe5cfc7),
                             ),
@@ -374,7 +373,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
               const sh.Divider(),
               _MetricTile(
                 '혈중산소포화도',
-                spo2 != null && spo2 > 0 ? '$spo2 %' : null,
+                spo2 != null && spo2 > 0 && spo2 <= 100 ? '$spo2 %' : null,
                 icon: sh.LucideIcons.droplets,
                 color: const Color(0xffa2ccc8),
                 route: '/health-oxygen-detail',

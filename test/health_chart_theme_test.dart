@@ -29,10 +29,10 @@ void main() {
       expect(b.intervalY, 5);
     });
 
-    test('stress bar color zones', () {
+    test('stress bars use a single descriptive color', () {
       expect(
         HealthChartTheme.barColorForStress(15),
-        isNot(equals(HealthChartTheme.barColorForStress(75))),
+        equals(HealthChartTheme.barColorForStress(75)),
       );
     });
 

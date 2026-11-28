@@ -11,31 +11,6 @@ import 'package:picnique_rosary_healthcare_smartring/util/graph.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_chart_empty.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_chart_tooltip.dart';
 
-/// Stress zone background (0–100).
-class StressZonePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final zones = [
-      (0.0, 20.0, AppColors.StressBlue),
-      (20.0, 40.0, AppColors.StressPurple),
-      (40.0, 60.0, AppColors.StressYellow),
-      (60.0, 80.0, AppColors.StressOrange),
-      (80.0, 100.0, AppColors.StressRed),
-    ];
-    for (final (lo, hi, color) in zones) {
-      final top = size.height * (1 - hi / 100);
-      final bottom = size.height * (1 - lo / 100);
-      canvas.drawRect(
-        Rect.fromLTRB(0, top, size.width, bottom),
-        Paint()..color = color.withValues(alpha: 0.12),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
 /// Native BarChart for stress, activity, rosary aggregates.
 class HealthBarChart extends StatelessWidget {
   final List<BarChartGroupData> data;
@@ -43,7 +18,6 @@ class HealthBarChart extends StatelessWidget {
   final ToggleRange range;
   final String unit;
   final double? goalLineY;
-  final bool showStressZones;
   final Future<void> Function()? onRequestMoreLeft;
   final void Function(String)? setWindowXLabel;
   final DateTime selectedDate;
@@ -55,7 +29,6 @@ class HealthBarChart extends StatelessWidget {
     required this.range,
     required this.unit,
     this.goalLineY,
-    this.showStressZones = false,
     this.onRequestMoreLeft,
     this.setWindowXLabel,
     required this.selectedDate,
@@ -106,8 +79,8 @@ class HealthBarChart extends StatelessWidget {
     final bounds = HealthChartTheme.computeYBounds(
       dataType: dataType,
       values: rods,
-      fixedMin: showStressZones ? 0 : null,
-      fixedMax: showStressZones ? 100 : null,
+      fixedMin: dataType == DataType.Stress ? 0 : null,
+      fixedMax: dataType == DataType.Stress ? 100 : null,
     );
 
     final barWidth = getBarWidth(range, dataType);
@@ -260,15 +233,7 @@ class HealthBarChart extends StatelessWidget {
                   : HealthChartTheme.animationDuration,
             );
 
-            return Stack(
-              children: [
-                if (showStressZones)
-                  Positioned.fill(
-                    child: CustomPaint(painter: StressZonePainter()),
-                  ),
-                chart,
-              ],
-            );
+            return chart;
           },
         ),
       ),

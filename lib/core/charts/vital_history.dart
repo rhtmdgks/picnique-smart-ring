@@ -45,8 +45,8 @@ class VitalMark {
 
 /// Counts independent observation times (days in aggregate views) separately
 /// from readings so a single repeated timestamp cannot support a comparison.
-class HeartEvidence {
-  HeartEvidence(VitalWindow window)
+class ObservationEvidence {
+  ObservationEvidence(VitalWindow window)
     : split = window.range == ToggleRange.day
           ? DateTime(
               window.start.year,
@@ -58,7 +58,7 @@ class HeartEvidence {
       minimumTimes = window.range == ToggleRange.day ? 3 : 2;
   final DateTime split;
   final int minimumTimes;
-  final _first = _HeartGroup(), _second = _HeartGroup();
+  final _first = _ObservationGroup(), _second = _ObservationGroup();
   int get firstCount => _first.count;
   int get secondCount => _second.count;
   double get firstMean => _first.sum / _first.count;
@@ -79,19 +79,14 @@ class HeartEvidence {
   }
 }
 
-class _HeartGroup {
+class _ObservationGroup {
   DateTime? first, last;
   int times = 0, count = 0, sum = 0;
 }
 
 class VitalHistory {
-  VitalHistory(
-    this.window,
-    this.marks, {
-    required this.total,
-    this.heartEvidence,
-  });
-  final HeartEvidence? heartEvidence;
+  VitalHistory(this.window, this.marks, {required this.total, this.evidence});
+  final ObservationEvidence? evidence;
   final int total;
   int? get average => marks.isEmpty ? null : (total / count).round();
   final VitalWindow window;
@@ -109,6 +104,7 @@ class VitalHistory {
   ) async {
     final (table, value) = switch (metric) {
       DataType.HeartRate => ('heart_details', 'bpm'),
+      DataType.Stress => ('stress_details', 'stress'),
       DataType.Oxygen => ('blood_oxygen_details', 'spo2'),
       _ => throw ArgumentError.value(metric, 'metric'),
     };
@@ -118,9 +114,7 @@ class VitalHistory {
       Variable.withDateTime(window.start),
       Variable.withDateTime(window.end),
     ];
-    final evidence = metric == DataType.HeartRate
-        ? HeartEvidence(window)
-        : null;
+    final evidence = ObservationEvidence(window);
     if (window.range == ToggleRange.day) {
       final rows = await db
           .customSelect(
@@ -135,9 +129,9 @@ class VitalHistory {
         final reading = row.read<int>('value');
         marks.add(VitalMark(time, time, reading, reading, 1));
         total += reading;
-        evidence?._record(time, reading, 1);
+        evidence._record(time, reading, 1);
       }
-      return VitalHistory(window, marks, total: total, heartEvidence: evidence);
+      return VitalHistory(window, marks, total: total, evidence: evidence);
     }
     final rows = await db
         .customSelect(
@@ -151,7 +145,7 @@ class VitalHistory {
       final groupSum = row.read<int>('total');
       final day = DateTime.parse(row.read<String>('day'));
       total += groupSum;
-      evidence?._record(day, groupSum, row.read<int>('n'));
+      evidence._record(day, groupSum, row.read<int>('n'));
       var start = day, end = _day(day, 1);
       if (window.range == ToggleRange.halfYear) {
         final monday = _day(day, 1 - day.weekday);
@@ -178,6 +172,6 @@ class VitalHistory {
       }
       marks.add(mark);
     }
-    return VitalHistory(window, marks, total: total, heartEvidence: evidence);
+    return VitalHistory(window, marks, total: total, evidence: evidence);
   }
 }

@@ -1,12 +1,12 @@
 import 'package:shadcn_flutter/shadcn_flutter.dart' show Colors;
 import '../../integrations/rwfit/ring_backend.dart';
 import 'dart:async';
+import '../../widgets/healthcare/metric_insight.dart';
 
 import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' hide Column;
-import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_theme.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/bar.dart';
@@ -14,8 +14,6 @@ import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart';
 import '../../widgets/picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/BLEUtil.dart';
-import 'package:picnique_rosary_healthcare_smartring/util/TrendUtil.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/health_message.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/real_time_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_chart_card.dart';
 import 'package:provider/provider.dart';
@@ -46,13 +44,6 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
 
   final platform = const MethodChannel('com.example.picnique_ring/ble');
   HealthDataRefreshNotifier? _healthRefresh;
-
-  /// 날짜/범위와 무관하게 한 번만 로드해 유지
-  late final Future<String> _healthMessageFuture =
-      Future.wait([getSpO2AverageMessage(), getSpO2VariabilityMessage()]).then(
-        (results) =>
-            "하루 간: ${results[0] ?? "(충분한 데이터가 모이지 않았습니다.)"}\n변동폭: ${results[1] ?? "(충분한 데이터가 모이지 않았습니다.)"}",
-      );
 
   @override
   void initState() {
@@ -87,7 +78,7 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
     try {
       final db = DbManager.I.heartDB;
       final q = db.select(db.bloodOxygenDetails)
-        ..where((t) => t.spo2.isBiggerThanValue(0))
+        ..where((t) => t.spo2.isBetweenValues(1, 100))
         ..orderBy([
           (t) => OrderingTerm(expression: t.date, mode: OrderingMode.desc),
         ])
@@ -113,7 +104,7 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
   String _formatAgo(Duration d) {
     if (d.inSeconds < 60) return "방금 전";
     final m = d.inMinutes;
-    if (d.inHours * 60 + m < 200) return "${d.inHours * 60 + m}분 전";
+    if (m < 200) return "${d.inHours * 60 + m}분 전";
     final h = d.inHours;
     if (h < 24) {
       return "$h시간 전";
@@ -133,7 +124,7 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
 
       // 2) spo2 > 0 최신 1건
       final q = db.select(db.bloodOxygenDetails)
-        ..where((t) => t.spo2.isBiggerThanValue(0))
+        ..where((t) => t.spo2.isBetweenValues(1, 100))
         ..orderBy([
           (t) => OrderingTerm(expression: t.date, mode: OrderingMode.desc),
         ])
@@ -157,14 +148,6 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
     }
   }
 
-  Color _latestValueColor() {
-    final v = int.tryParse(_latestValueText);
-    if (v == null) return Colors.white;
-    if (v < HealthChartTheme.oxygenDangerThreshold) return AppColors.StressRed;
-    if (v < 90) return AppColors.StressOrange;
-    return Colors.white;
-  }
-
   @override
   Widget build(BuildContext context) {
     return PicPage(
@@ -184,7 +167,7 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
                     LocalText(
                       _latestValueText,
                       style: TextStyle(
-                        color: _latestValueColor(),
+                        color: Colors.white,
                         fontSize: 38,
                         fontWeight: AppFontWeight.semiBold,
                       ),
@@ -210,72 +193,12 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
                 barType: GraphType.dot,
                 intervalYFunc: calculateIntervalY,
                 dataType: DataType.Oxygen,
-              ),
-              const SizedBox(height: 8),
-              _OxygenChartLegend(),
-              const SizedBox(height: 24),
-              FutureBuilder<String>(
-                future: _healthMessageFuture,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return HealthMessageCard(message: "Loading...");
-                  } else if (snapshot.hasError) {
-                    return HealthMessageCard(message: "Error loading message");
-                  } else {
-                    return HealthMessageCard(message: snapshot.data ?? "");
-                  }
-                },
+                insightBuilder: (history) =>
+                    MetricInsight(history: history, metric: DataType.Oxygen),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _OxygenChartLegend extends StatelessWidget {
-  const _OxygenChartLegend();
-
-  @override
-  Widget build(BuildContext context) {
-    Widget item(Color color, String label) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: LocalText(
-              label,
-              style: TextStyle(
-                color: AppColors.lightGray,
-                fontSize: 16,
-                fontWeight: AppFontWeight.regular,
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 8,
-        children: [
-          item(AppColors.StressRed, '80% 미만 · 주의'),
-          item(AppColors.StressOrange, '80–89%'),
-          item(AppColors.lightPurple, '90% 이상'),
-        ],
       ),
     );
   }

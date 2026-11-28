@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import '../../../core/charts/vital_history.dart';
-import '../../../core/charts/health_chart_theme.dart';
 import '../../../core/enum/data_type.dart';
 import '../../../core/enum/toggle_range.dart';
 import '../../../l10n/picnique_locale.dart';
@@ -282,19 +281,6 @@ class _VitalPainter extends CustomPainter {
       t.paint(canvas, Offset(r.right + 8, y - t.height / 2));
       t.dispose();
     }
-    if (g.metric == DataType.Oxygen) {
-      for (final v in [80, 95]) {
-        if (v <= g.bottom || v >= g.top || v == mid) continue;
-        final y = g.y(v);
-        for (double x = r.left; x < r.right; x += 8) {
-          canvas.drawLine(
-            Offset(x, y),
-            Offset(math.min(x + 3, r.right), y),
-            pen,
-          );
-        }
-      }
-    }
     final marks = g.history.marks;
     if (selected != null) {
       final x = g.x(marks[selected!].center(w));
@@ -326,11 +312,11 @@ class _VitalPainter extends CustomPainter {
                 (g.x(w.position(m.end)) - g.x(w.position(m.start))) * .70,
               ),
       );
-      Color color(int n) => g.metric == DataType.Oxygen
-          ? HealthChartTheme.oxygenSpotColor(n.toDouble())
+      final color = g.metric == DataType.Oxygen
+          ? const Color(0xffa2ccc8)
           : const Color(0xffd1afe8);
       final opacity = selected == null || selected == i ? 1.0 : .65;
-      final fill = Paint()..color = color(m.low).withValues(alpha: opacity);
+      final fill = Paint()..color = color.withValues(alpha: opacity);
       if (m.flat) {
         canvas.drawCircle(Offset(x, yLow), diameter / 2, fill);
       } else {
@@ -344,8 +330,8 @@ class _VitalPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            color(m.high).withValues(alpha: opacity),
-            color(m.low).withValues(alpha: opacity * .8),
+            color.withValues(alpha: opacity),
+            color.withValues(alpha: opacity * .8),
           ],
         ).createShader(shape);
         canvas.drawRRect(

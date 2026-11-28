@@ -1,6 +1,7 @@
 import 'package:shadcn_flutter/shadcn_flutter.dart' show Colors;
 import '../../integrations/rwfit/ring_backend.dart';
 import 'dart:async';
+import '../../widgets/healthcare/metric_insight.dart';
 
 import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
@@ -12,10 +13,8 @@ import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart';
 import '../../widgets/picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/BLEUtil.dart';
-import 'package:picnique_rosary_healthcare_smartring/util/stress.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/real_time_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_chart_card.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/stress_hrv_messages.dart';
 import 'package:provider/provider.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
@@ -39,18 +38,12 @@ class _HealthCareStressScreenState extends State<HealthCareStressScreen> {
   String _latestLabel = "-"; // "5분 전" 등
   String _latestValueText = "-"; // "30" 등
   bool _latestLoading = false;
-  int? _latestStress; // 숫자값 보관(라벨 계산용)
-
-  // stress 라벨(unit) 동적 계산
-  String get unit => stressToLabel((_latestStress ?? 0).toDouble());
+  static const unit = '점';
 
   final platform = BleCommandQueue.channel;
   HealthDataRefreshNotifier? _healthRefresh;
   Ring? _ring;
   bool _stressSyncStarted = false;
-
-  late final Future<StressHrvMessageResult> _healthMessageFuture =
-      buildStressHrvMessages();
 
   @override
   void initState() {
@@ -100,7 +93,7 @@ class _HealthCareStressScreenState extends State<HealthCareStressScreen> {
   String _formatAgo(Duration d) {
     if (d.inSeconds < 60) return "방금 전";
     final m = d.inMinutes;
-    if (d.inHours * 60 + m < 200) return "${d.inHours * 60 + m}분 전";
+    if (m < 200) return "$m분 전";
     final h = d.inHours;
     if (h < 24) {
       final mm = m % 60;
@@ -134,10 +127,8 @@ class _HealthCareStressScreenState extends State<HealthCareStressScreen> {
       if (rows.isEmpty) {
         _latestLabel = "데이터 없음";
         _latestValueText = "-";
-        _latestStress = null;
       } else {
         final r = rows.first;
-        _latestStress = r.stress;
         _latestValueText = r.stress.toString();
 
         final diff = DateTime.now().difference(r.date);
@@ -146,7 +137,6 @@ class _HealthCareStressScreenState extends State<HealthCareStressScreen> {
     } catch (e) {
       _latestLabel = "불러오기 오류";
       _latestValueText = "-";
-      _latestStress = null;
     } finally {
       if (mounted) setState(() => _latestLoading = false);
     }
@@ -190,8 +180,6 @@ class _HealthCareStressScreenState extends State<HealthCareStressScreen> {
                 isButtonExist: true,
               ),
               const SizedBox(height: 24),
-              StressHrvMessages(future: _healthMessageFuture),
-              const SizedBox(height: 24),
               HealthChartCard(
                 unit: unit,
                 selectedRange: _selectedRange,
@@ -199,6 +187,8 @@ class _HealthCareStressScreenState extends State<HealthCareStressScreen> {
                 barType: GraphType.bar,
                 intervalYFunc: calculateIntervalY,
                 dataType: DataType.Stress,
+                insightBuilder: (history) =>
+                    MetricInsight(history: history, metric: DataType.Stress),
               ),
             ],
           ),

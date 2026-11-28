@@ -61,25 +61,6 @@ class SleepStackBar {
 
 DateTime _day0(DateTime d) => DateTime(d.year, d.month, d.day);
 
-double _calculateAverage(Iterable<double> values, {bool excludeZero = true}) {
-  final validValues = values
-      .where((y) => !y.isNaN && !y.isInfinite && (!excludeZero || y != 0))
-      .toList();
-
-  if (validValues.isEmpty) return double.nan;
-  return validValues.reduce((a, b) => a + b) / validValues.length;
-}
-
-double _averageOfBarGroups(
-  List<BarChartGroupData> groups, {
-  bool excludeZero = true,
-}) {
-  if (groups.isEmpty) return double.nan;
-
-  final values = groups.expand((g) => g.barRods.map((rod) => rod.toY));
-  return _calculateAverage(values, excludeZero: excludeZero);
-}
-
 List<BarChartGroupData> _buildMonthlySleepAverageBars({
   required List<SleepData> daily,
   required int months,
@@ -410,8 +391,17 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
   }
 
   Future<void> _fetchBarDB(ToggleRange range) async {
-    setState(() => _dbLoading = true);
+    final request = ++_vitalRequest;
     final endDate = DateTime.now();
+    final window = VitalWindow(
+      range,
+      range == ToggleRange.day ? selectedDate : endDate,
+    );
+    setState(() {
+      _dbLoading = true;
+      _vitalLoadFailed = false;
+    });
+    List<BarChartGroupData> bars;
     try {
       switch (range) {
         case ToggleRange.day:
@@ -429,7 +419,7 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
             baseEndHour = 24;
             baseEndMinute = 0;
           }
-          barData = await fetchDayBarGroups(
+          bars = await fetchDayBarGroups(
             dataType: widget.dataType,
             anchor: selectedDate,
             selectedRange: widget.selectedRange,
@@ -441,24 +431,37 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
           break;
         case ToggleRange.week:
         case ToggleRange.month:
-          barData = await fetchDailyBarGroups(
+          bars = await fetchDailyBarGroups(
             endDate: endDate,
             dataType: widget.dataType,
             selectedRange: widget.selectedRange,
           );
           break;
         case ToggleRange.halfYear:
-          barData = await fetchMonthlyBarGroups(
+          bars = await fetchMonthlyBarGroups(
             endDate: endDate,
             dataType: widget.dataType,
             selectedRange: widget.selectedRange,
           );
           break;
       }
+      final history = widget.insightBuilder == null
+          ? null
+          : await VitalHistory.load(DbManager.I.appDB, widget.dataType, window);
+      if (!mounted || request != _vitalRequest) return;
+      setState(() {
+        barData = bars;
+        _vitals = history;
+        _dbLoading = false;
+      });
     } catch (_) {
-      barData = [];
-    } finally {
-      if (mounted) setState(() => _dbLoading = false);
+      if (!mounted || request != _vitalRequest) return;
+      setState(() {
+        barData = [];
+        _vitals = null;
+        _vitalLoadFailed = true;
+        _dbLoading = false;
+      });
     }
   }
 
@@ -582,12 +585,14 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
           unit: widget.unit,
         );
       case GraphType.bar:
+        if (_vitalLoadFailed) {
+          return const LocalText('불러오기 오류', style: detailStyle);
+        }
         return HealthBarChart(
           data: barData,
           dataType: widget.dataType,
           range: widget.selectedRange,
           unit: widget.unit,
-          showStressZones: widget.dataType == DataType.Stress,
           onRequestMoreLeft: widget.selectedRange == ToggleRange.day
               ? null
               : fetchMoreBarData,
@@ -666,8 +671,8 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
         averageData = '${minutes ~/ 60} h  ${minutes % 60} m';
       }
     } else if (widget.dataType == DataType.Stress) {
-      final value = _averageOfBarGroups(barData);
-      if (value.isFinite) averageData = value.toStringAsFixed(0);
+      final value = _vitals?.average;
+      if (value != null && !_dbLoading) averageData = value.toString();
     }
     final vital = widget.barType == GraphType.dot;
     final fmt = DateFormat.yMMMd(
@@ -677,7 +682,7 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
       widget.selectedRange,
       widget.selectedRange == ToggleRange.day ? selectedDate : DateTime.now(),
     );
-    final effectiveWindowXLabel = vital
+    final effectiveWindowXLabel = vital || widget.dataType == DataType.Stress
         ? (widget.selectedRange == ToggleRange.day
               ? fmt.format(period.start)
               : '${fmt.format(period.start)} – ${DateFormat.MMMd(Localizations.localeOf(context).toLanguageTag()).format(period.lastDay)}')
