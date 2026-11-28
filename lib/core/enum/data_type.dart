@@ -13,6 +13,19 @@ enum DataType {
   Steps,
 }
 
+extension DataTypeLabel on DataType {
+  String get displayName => switch (this) {
+    DataType.HeartRate => '심박수',
+    DataType.Stress => '스트레스',
+    DataType.Oxygen => '혈중산소',
+    DataType.Sleep => '수면',
+    DataType.Rosary => '묵주기도',
+    DataType.Kcal => '칼로리',
+    DataType.Distance => '거리',
+    DataType.Steps => '걸음수',
+  };
+}
+
 extension DataTypeCalcMaxY on DataType {
   num Function(num maxY) get calcMaxY {
     switch (this) {

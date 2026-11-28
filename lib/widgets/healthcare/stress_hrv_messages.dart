@@ -1,7 +1,6 @@
-import 'package:flutter/material.dart';
+import '../picnique_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/TrendUtil.dart';
 
 class StressHrvMessageResult {
@@ -25,10 +24,7 @@ class StressHrvMessages extends StatelessWidget {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           final label = isNightHrvPeriod() ? '야간 HRV' : 'HRV';
-          return _StressMessageTile(
-            label: label,
-            message: '메시지를 불러오고 있어요...',
-          );
+          return _StressMessageTile(label: label, message: '메시지를 불러오고 있어요...');
         }
         if (snapshot.hasError || snapshot.data == null) {
           final label = isNightHrvPeriod() ? '야간 HRV' : 'HRV';
@@ -50,8 +46,7 @@ Future<StressHrvMessageResult> buildStressHrvMessages() async {
 
   if (isNight) {
     final message =
-        await getNightHrvMessage() ??
-        '어젯밤 회복 데이터가 아직 없어요.\n수면 후 다시 확인보면 좋아요.';
+        await getNightHrvMessage() ?? '어젯밤 회복 데이터가 아직 없어요.\n수면 후 다시 확인보면 좋아요.';
     return StressHrvMessageResult(isNight: true, message: message);
   }
 
@@ -69,44 +64,16 @@ class _StressMessageTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return PicPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.lightPurple.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: LocalText(
-              label,
-              style: TextStyle(
-                color: AppColors.lightPurple,
-                fontSize: 12,
-                fontWeight: AppFontWeight.semiBold,
-              ),
-            ),
+          LocalText(
+            label,
+            style: titleStyle.copyWith(color: accentColor, fontSize: 18),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: LocalText(
-              message,
-              style: TextStyle(
-                color: AppColors.lightGray,
-                fontSize: 13,
-                height: 1.45,
-                fontWeight: AppFontWeight.medium,
-              ),
-            ),
-          ),
+          const SizedBox(height: 6),
+          LocalText(message, style: detailStyle),
         ],
       ),
     );

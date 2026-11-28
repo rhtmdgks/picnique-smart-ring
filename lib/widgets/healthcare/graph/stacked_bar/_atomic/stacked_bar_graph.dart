@@ -680,6 +680,9 @@ class _StackedBarGraphState extends State<StackedBarGraph> {
                 minY: minYLabel,
                 maxY: maxYLabel,
               ),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
             ),
           ),
         );

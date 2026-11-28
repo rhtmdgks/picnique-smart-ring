@@ -19,7 +19,7 @@ class HealthChartTooltip {
           text: '$title\n',
           style: TextStyle(
             color: AppColors.lightGray,
-            fontSize: 11,
+            fontSize: 15,
             fontWeight: AppFontWeight.regular,
           ),
         ),
@@ -27,7 +27,7 @@ class HealthChartTooltip {
           text: value,
           style: TextStyle(
             color: Colors.white,
-            fontSize: 14,
+            fontSize: 18,
             fontWeight: AppFontWeight.semiBold,
           ),
         ),
@@ -35,7 +35,7 @@ class HealthChartTooltip {
           text: ' $unit',
           style: TextStyle(
             color: AppColors.lightGray,
-            fontSize: 12,
+            fontSize: 15,
             fontWeight: AppFontWeight.regular,
           ),
         ),
@@ -56,7 +56,7 @@ class HealthChartTooltip {
           text: '$title\n',
           style: TextStyle(
             color: AppColors.lightGray,
-            fontSize: 11,
+            fontSize: 15,
             fontWeight: AppFontWeight.regular,
           ),
         ),
@@ -64,7 +64,7 @@ class HealthChartTooltip {
           text: value,
           style: TextStyle(
             color: Colors.white,
-            fontSize: 14,
+            fontSize: 18,
             fontWeight: AppFontWeight.semiBold,
           ),
         ),
@@ -72,7 +72,7 @@ class HealthChartTooltip {
           text: ' $unit',
           style: TextStyle(
             color: AppColors.lightGray,
-            fontSize: 12,
+            fontSize: 15,
             fontWeight: AppFontWeight.regular,
           ),
         ),

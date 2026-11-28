@@ -13,8 +13,8 @@ class HealthChartTheme {
 
   static const chartHeight = 280.0;
   static const animationDuration = Duration(milliseconds: 250);
-  static const rightAxisSize = 44.0;
-  static const bottomAxisSize = 28.0;
+  static const rightAxisSize = 48.0;
+  static const bottomAxisSize = 30.0;
   static const gridOpacity = 0.25;
 
   /// Phone / tablet / landscape adaptive chart height.
@@ -38,15 +38,12 @@ class HealthChartTheme {
     return base * scale * textScale;
   }
 
-  static double axisFontSizeFor(double chartWidth) {
-    if (chartWidth < 300) return 9;
-    if (chartWidth < 380) return 10;
-    return 11;
-  }
+  static double axisFontSizeFor(double chartWidth) =>
+      chartWidth < 380 ? 14 : 15;
 
   static TextStyle axisLabelStyle({double? fontSize}) => TextStyle(
     color: AppColors.lightGray,
-    fontSize: fontSize ?? 11,
+    fontSize: fontSize ?? 14,
     fontWeight: AppFontWeight.regular,
   );
 
@@ -59,7 +56,7 @@ class HealthChartTheme {
   static Color lineColor(DataType type) {
     switch (type) {
       case DataType.HeartRate:
-        return AppColors.purple;
+        return const Color(0xffcba8de);
       case DataType.Oxygen:
         return AppColors.lightPurple;
       case DataType.Stress:
@@ -157,12 +154,13 @@ class HealthChartTheme {
 
   static SideTitles ySideTitles({
     required ChartYBounds bounds,
+    required TextScaler textScaler,
     required String unit,
     DataType? dataType,
   }) {
     return SideTitles(
       showTitles: true,
-      reservedSize: rightAxisSize,
+      reservedSize: textScaler.scale(rightAxisSize),
       interval: bounds.intervalY,
       getTitlesWidget: (value, meta) {
         if (value < bounds.minY || value > bounds.maxY) {
@@ -174,8 +172,10 @@ class HealthChartTheme {
         return Text(
           value.toInt().toString(),
           style: TextStyle(
-            color: isOxygenDangerTick ? AppColors.StressRed : AppColors.lightGray,
-            fontSize: isOxygenDangerTick ? 12 : 11,
+            color: isOxygenDangerTick
+                ? AppColors.StressRed
+                : AppColors.lightGray,
+            fontSize: 14,
             fontWeight: isOxygenDangerTick
                 ? AppFontWeight.semiBold
                 : AppFontWeight.regular,

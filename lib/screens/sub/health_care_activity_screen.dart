@@ -1,16 +1,15 @@
 import '../../integrations/rwfit/ring_backend.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
-import 'package:picnique_rosary_healthcare_smartring/screens/layouts/background_layout.dart';
+import '../../widgets/picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/BLEUtil.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/TrendUtil.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity/activity_day_graphs_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity/activity_goal_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/health_message.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/sub_app_bar.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_live_activity.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
 import 'package:provider/provider.dart';
@@ -114,7 +113,9 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
     setState(() => _loading = true);
     try {
       // Pull 0x43 slots into SportDetails (was stub no-op after Dart BLE).
-      await RingBackend.refresh(() => syncRecent3DaysSportDetailsToDb(platform));
+      await RingBackend.refresh(
+        () => syncRecent3DaysSportDetailsToDb(platform),
+      );
       if (!mounted) return;
       // Refresh live today totals (initState race: live may bind in didChangeDependencies).
       final live = _liveActivity ?? context.read<RingLiveActivity>();
@@ -215,66 +216,59 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
     final bool notReady =
         _loading || _steps == null || _calories == null || _distanceKm == null;
 
-    return BackgroundLayout(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: const SubAppBar(title: "활동"),
-        body: Padding(
-          padding: const EdgeInsets.all(12),
-          child: notReady
-              ? const Center(
-                  child: SizedBox(
-                    height: 48,
-                    width: 48,
-                    child: CircularProgressIndicator(),
-                  ),
-                )
-              : SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      FutureBuilder<String>(
-                        future: _healthMessageFuture,
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState ==
-                              ConnectionState.waiting) {
-                            return const CircularProgressIndicator();
-                          }
-                          if (snapshot.hasError || !snapshot.hasData) {
-                            return const LocalText("Error loading messages");
-                          }
-                          return HealthMessageCard(message: snapshot.data!);
-                        },
-                      ),
-                      const SizedBox(height: 16),
-                      ActivityGoalCard(
-                        date: _selectedDate,
-                        onDateChanged: _onDateChanged,
-                        // ✅ 전체 일자 합계 맵 전달
-                        allTotals: _totalsByDay,
+    return PicPage(
+      header: PicHeading("활동"),
+      body: Padding(
+        padding: pageInsets,
+        child: notReady
+            ? const Center(
+                child: SizedBox(height: 48, width: 48, child: PicBusy()),
+              )
+            : SingleChildScrollView(
+                child: Column(
+                  children: [
+                    FutureBuilder<String>(
+                      future: _healthMessageFuture,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return const PicBusy();
+                        }
+                        if (snapshot.hasError || !snapshot.hasData) {
+                          return const LocalText("Error loading messages");
+                        }
+                        return HealthMessageCard(message: snapshot.data!);
+                      },
+                    ),
+                    const SizedBox(height: 24),
+                    ActivityGoalCard(
+                      date: _selectedDate,
+                      onDateChanged: _onDateChanged,
+                      // ✅ 전체 일자 합계 맵 전달
+                      allTotals: _totalsByDay,
 
-                        stepGoal: stepGoal,
-                        calorieGoal: calorieGoal,
-                        distanceGoal: distanceGoal,
+                      stepGoal: stepGoal,
+                      calorieGoal: calorieGoal,
+                      distanceGoal: distanceGoal,
 
-                        // 선택일 합계
-                        steps: _steps!,
-                        calories: _calories!,
-                        distance: _distanceKm!,
-                      ),
-                      const SizedBox(height: 16),
-                      ActivityDayGraphsCard(
-                        date: _selectedDate,
-                        stepGoal: stepGoal,
-                        calorieGoal: calorieGoal,
-                        distanceGoal: distanceGoal,
-                        steps: _steps!,
-                        calories: _calories!,
-                        distance: _distanceKm!,
-                      ),
-                    ],
-                  ),
+                      // 선택일 합계
+                      steps: _steps!,
+                      calories: _calories!,
+                      distance: _distanceKm!,
+                    ),
+                    const SizedBox(height: 24),
+                    ActivityDayGraphsCard(
+                      date: _selectedDate,
+                      stepGoal: stepGoal,
+                      calorieGoal: calorieGoal,
+                      distanceGoal: distanceGoal,
+                      steps: _steps!,
+                      calories: _calories!,
+                      distance: _distanceKm!,
+                    ),
+                  ],
                 ),
-        ),
+              ),
       ),
     );
   }

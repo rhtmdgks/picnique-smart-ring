@@ -114,14 +114,18 @@ class HealthBarChart extends StatelessWidget {
     final chartHeight = HealthChartTheme.chartHeightFor(context);
 
     return Semantics(
-      label: '${dataType.name} bar chart',
+      label:
+          '${picniqueTr(context, dataType.displayName)}, ${picniqueTr(context, '차트')}',
       child: SizedBox(
         height: chartHeight,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final chartWidth = constraints.maxWidth;
             final fontSize = HealthChartTheme.axisFontSizeFor(chartWidth);
-            final tickCap = maxBottomAxisTicks(chartWidth, range);
+            final tickCap = maxBottomAxisTicks(
+              chartWidth / (MediaQuery.textScalerOf(context).scale(14) / 14),
+              range,
+            );
             final xs = visible.map((g) => g.x.toDouble()).toList()..sort();
             final xTicks = _isHourlyActivityDay
                 ? _dayXTicks(visible)
@@ -162,6 +166,7 @@ class HealthBarChart extends StatelessWidget {
                   ),
                   rightTitles: AxisTitles(
                     sideTitles: HealthChartTheme.ySideTitles(
+                      textScaler: MediaQuery.textScalerOf(context),
                       bounds: bounds,
                       unit: picniqueTr(context, unit),
                     ),
@@ -169,7 +174,9 @@ class HealthBarChart extends StatelessWidget {
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      reservedSize: HealthChartTheme.bottomAxisSize,
+                      reservedSize: MediaQuery.textScalerOf(
+                        context,
+                      ).scale(HealthChartTheme.bottomAxisSize),
                       interval: xInterval,
                       getTitlesWidget: (v, meta) {
                         if (!isNearChartTick(
@@ -211,7 +218,10 @@ class HealthBarChart extends StatelessWidget {
                     getTooltipItem: (group, groupIndex, rod, rodIndex) {
                       if (rod.toY <= 0) return null;
                       return HealthChartTooltip.barItem(
-                        title: picniqueTr(context, _bottomLabel(group.x.toInt())),
+                        title: picniqueTr(
+                          context,
+                          _bottomLabel(group.x.toInt()),
+                        ),
                         value: rod.toY.toStringAsFixed(
                           dataType == DataType.Distance ? 2 : 0,
                         ),
@@ -227,8 +237,8 @@ class HealthBarChart extends StatelessWidget {
                   final color = isZero
                       ? Colors.transparent
                       : dataType == DataType.Stress
-                          ? HealthChartTheme.barColorForStress(rod.toY)
-                          : (rod.color ?? HealthChartTheme.lineColor(dataType));
+                      ? HealthChartTheme.barColorForStress(rod.toY)
+                      : (rod.color ?? HealthChartTheme.lineColor(dataType));
                   return BarChartGroupData(
                     x: g.x,
                     barRods: [
@@ -245,7 +255,9 @@ class HealthBarChart extends StatelessWidget {
                   );
                 }).toList(),
               ),
-              duration: HealthChartTheme.animationDuration,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : HealthChartTheme.animationDuration,
             );
 
             return Stack(

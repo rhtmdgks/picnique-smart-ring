@@ -16,10 +16,7 @@ class SpO2ZonePainter extends CustomPainter {
   final double minY;
   final double maxY;
 
-  const SpO2ZonePainter({
-    required this.minY,
-    required this.maxY,
-  });
+  const SpO2ZonePainter({required this.minY, required this.maxY});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -31,12 +28,7 @@ class SpO2ZonePainter extends CustomPainter {
     }
 
     final zones = <(double, double, Color, double)>[
-      (
-        minY,
-        HealthChartTheme.oxygenDangerThreshold,
-        AppColors.StressRed,
-        0.28,
-      ),
+      (minY, HealthChartTheme.oxygenDangerThreshold, AppColors.StressRed, 0.28),
       (
         HealthChartTheme.oxygenDangerThreshold,
         90,
@@ -99,16 +91,10 @@ class HealthAreaLineChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final segments = segmentLineSpots(
-      spots,
-      maxGap: _segmentMaxGap(),
-    );
+    final segments = segmentLineSpots(spots, maxGap: _segmentMaxGap());
     final chartHeight = HealthChartTheme.chartHeightFor(context);
     if (segments.isEmpty) {
-      return SizedBox(
-        height: chartHeight,
-        child: const HealthChartEmpty(),
-      );
+      return SizedBox(height: chartHeight, child: const HealthChartEmpty());
     }
 
     final allValid = segments.expand((s) => s).toList();
@@ -128,10 +114,7 @@ class HealthAreaLineChart extends StatelessWidget {
         .where((seg) => seg.isNotEmpty)
         .toList();
     if (clippedSegments.isEmpty) {
-      return SizedBox(
-        height: chartHeight,
-        child: const HealthChartEmpty(),
-      );
+      return SizedBox(height: chartHeight, child: const HealthChartEmpty());
     }
 
     final validSpots = clippedSegments.expand((s) => s).toList();
@@ -153,14 +136,18 @@ class HealthAreaLineChart extends StatelessWidget {
     final primaryIndex = _longestSegmentIndex(clippedSegments);
 
     return Semantics(
-      label: '${dataType.name} chart',
+      label:
+          '${picniqueTr(context, dataType.displayName)}, ${picniqueTr(context, '차트')}',
       child: SizedBox(
         height: chartHeight,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final chartWidth = constraints.maxWidth;
             final fontSize = HealthChartTheme.axisFontSizeFor(chartWidth);
-            final tickCap = maxBottomAxisTicks(chartWidth, range);
+            final tickCap = maxBottomAxisTicks(
+              chartWidth / (MediaQuery.textScalerOf(context).scale(14) / 14),
+              range,
+            );
             final xTicks = computeSparseXTicks(
               minX: xMin,
               maxX: xMax,
@@ -186,7 +173,8 @@ class HealthAreaLineChart extends StatelessWidget {
                 curveSmoothness: 0.22,
                 preventCurveOverShooting: true,
                 color: segmentColor,
-                barWidth: isOxygen &&
+                barWidth:
+                    isOxygen &&
                         spotsForLine.any(
                           (s) =>
                               s.y > 0 &&
@@ -261,6 +249,7 @@ class HealthAreaLineChart extends StatelessWidget {
                   ),
                   rightTitles: AxisTitles(
                     sideTitles: HealthChartTheme.ySideTitles(
+                      textScaler: MediaQuery.textScalerOf(context),
                       bounds: bounds,
                       unit: picniqueTr(context, unit),
                       dataType: dataType,
@@ -269,7 +258,9 @@ class HealthAreaLineChart extends StatelessWidget {
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      reservedSize: HealthChartTheme.bottomAxisSize,
+                      reservedSize: MediaQuery.textScalerOf(
+                        context,
+                      ).scale(HealthChartTheme.bottomAxisSize),
                       interval: xInterval,
                       getTitlesWidget: (v, meta) {
                         if (!isNearChartTick(v, xTicks)) {
@@ -314,12 +305,15 @@ class HealthAreaLineChart extends StatelessWidget {
                     getTooltipItems: (touched) {
                       return touched.map((spot) {
                         return HealthChartTooltip.lineItem(
-                          title: picniqueTr(context, formatTooltipX(
-                            spot.x,
-                            range,
-                            dataType: dataType,
-                            dayAnchor: dayAnchor,
-                          )),
+                          title: picniqueTr(
+                            context,
+                            formatTooltipX(
+                              spot.x,
+                              range,
+                              dataType: dataType,
+                              dayAnchor: dayAnchor,
+                            ),
+                          ),
                           value: spot.y.toStringAsFixed(0),
                           unit: picniqueTr(context, unit),
                         );
@@ -344,7 +338,9 @@ class HealthAreaLineChart extends StatelessWidget {
                 ),
                 lineBarsData: lineBars,
               ),
-              duration: HealthChartTheme.animationDuration,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : HealthChartTheme.animationDuration,
             );
 
             if (!isOxygen) return chart;
@@ -371,10 +367,7 @@ class HealthAreaLineChart extends StatelessWidget {
     if (segmentSpots.length >= 2) return segmentSpots;
     final s = segmentSpots.first;
     final halfWidth = range == ToggleRange.day ? 0.45 : 0.2;
-    return [
-      FlSpot(s.x - halfWidth, s.y),
-      FlSpot(s.x + halfWidth, s.y),
-    ];
+    return [FlSpot(s.x - halfWidth, s.y), FlSpot(s.x + halfWidth, s.y)];
   }
 
   double _xTitleInterval(List<double> ticks) {

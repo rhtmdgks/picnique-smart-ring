@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
@@ -6,10 +8,7 @@ import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 class HealthChartEmpty extends StatelessWidget {
   final String message;
 
-  const HealthChartEmpty({
-    super.key,
-    this.message = '측정 데이터 없음',
-  });
+  const HealthChartEmpty({super.key, this.message = '측정 데이터 없음'});
 
   @override
   Widget build(BuildContext context) {
@@ -18,7 +17,7 @@ class HealthChartEmpty extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.show_chart_outlined,
+            sh.LucideIcons.chartNoAxesCombined,
             size: 40,
             color: AppColors.lightGray.withValues(alpha: 0.5),
           ),
@@ -27,7 +26,7 @@ class HealthChartEmpty extends StatelessWidget {
             message,
             style: TextStyle(
               color: AppColors.lightGray,
-              fontSize: 14,
+              fontSize: 17,
               fontWeight: AppFontWeight.regular,
             ),
           ),
@@ -42,8 +41,6 @@ class HealthChartLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: CircularProgressIndicator(strokeWidth: 2),
-    );
+    return const Center(child: PicBusy());
   }
 }

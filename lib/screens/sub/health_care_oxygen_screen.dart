@@ -1,7 +1,8 @@
+import 'package:shadcn_flutter/shadcn_flutter.dart' show Colors;
 import '../../integrations/rwfit/ring_backend.dart';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' hide Column;
@@ -11,7 +12,7 @@ import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/bar.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart';
-import 'package:picnique_rosary_healthcare_smartring/screens/layouts/background_layout.dart';
+import '../../widgets/picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/BLEUtil.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/TrendUtil.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/health_message.dart';
@@ -19,7 +20,6 @@ import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/real_tim
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_chart_card.dart';
 import 'package:provider/provider.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/sub_app_bar.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
 
 double calculateIntervalY(double localMaxY, double localMinY) {
@@ -167,71 +167,66 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BackgroundLayout(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: const SubAppBar(title: "혈중산소포화도"),
-        body: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              children: [
-                RealTimeDataCard(
-                  dataType: DataType.Oxygen,
-                  iconSvgPath: "assets/icons/oxygen.svg",
-                  realTime: _latestLoading ? "대기 중" : _latestLabel,
-                  realTimeData: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      LocalText(
-                        _latestValueText,
-                        style: TextStyle(
-                          color: _latestValueColor(),
-                          fontSize: 20,
-                          fontWeight: AppFontWeight.semiBold,
-                        ),
+    return PicPage(
+      header: PicHeading("혈중산소포화도"),
+      body: SingleChildScrollView(
+        child: Padding(
+          padding: pageInsets,
+          child: Column(
+            children: [
+              RealTimeDataCard(
+                dataType: DataType.Oxygen,
+                iconSvgPath: "assets/icons/oxygen.svg",
+                realTime: _latestLoading ? "대기 중" : _latestLabel,
+                realTimeData: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  children: [
+                    LocalText(
+                      _latestValueText,
+                      style: TextStyle(
+                        color: _latestValueColor(),
+                        fontSize: 38,
+                        fontWeight: AppFontWeight.semiBold,
                       ),
-                      SizedBox(width: 4),
-                      LocalText(
-                        unit,
-                        style: TextStyle(
-                          color: AppColors.lightGray,
-                          fontSize: 16,
-                          fontWeight: AppFontWeight.regular,
-                        ),
+                    ),
+                    SizedBox(width: 4),
+                    LocalText(
+                      unit,
+                      style: TextStyle(
+                        color: AppColors.lightGray,
+                        fontSize: 16,
+                        fontWeight: AppFontWeight.regular,
                       ),
-                    ],
-                  ),
-                  isButtonExist: true,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                FutureBuilder<String>(
-                  future: _healthMessageFuture,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return HealthMessageCard(message: "Loading...");
-                    } else if (snapshot.hasError) {
-                      return HealthMessageCard(
-                        message: "Error loading message",
-                      );
-                    } else {
-                      return HealthMessageCard(message: snapshot.data ?? "");
-                    }
-                  },
-                ),
-                const SizedBox(height: 16),
-                HealthChartCard(
-                  unit: unit,
-                  selectedRange: _selectedRange,
-                  onChanged: (range) => setState(() => _selectedRange = range),
-                  barType: GraphType.dot,
-                  intervalYFunc: calculateIntervalY,
-                  dataType: DataType.Oxygen,
-                ),
-                const SizedBox(height: 8),
-                _OxygenChartLegend(),
-              ],
-            ),
+                isButtonExist: true,
+              ),
+              const SizedBox(height: 24),
+              HealthChartCard(
+                unit: unit,
+                selectedRange: _selectedRange,
+                onChanged: (range) => setState(() => _selectedRange = range),
+                barType: GraphType.dot,
+                intervalYFunc: calculateIntervalY,
+                dataType: DataType.Oxygen,
+              ),
+              const SizedBox(height: 8),
+              _OxygenChartLegend(),
+              const SizedBox(height: 24),
+              FutureBuilder<String>(
+                future: _healthMessageFuture,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return HealthMessageCard(message: "Loading...");
+                  } else if (snapshot.hasError) {
+                    return HealthMessageCard(message: "Error loading message");
+                  } else {
+                    return HealthMessageCard(message: snapshot.data ?? "");
+                  }
+                },
+              ),
+            ],
           ),
         ),
       ),
@@ -257,12 +252,14 @@ class _OxygenChartLegend extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          LocalText(
-            label,
-            style: TextStyle(
-              color: AppColors.lightGray,
-              fontSize: 12,
-              fontWeight: AppFontWeight.regular,
+          Flexible(
+            child: LocalText(
+              label,
+              style: TextStyle(
+                color: AppColors.lightGray,
+                fontSize: 16,
+                fontWeight: AppFontWeight.regular,
+              ),
             ),
           ),
         ],

@@ -1,7 +1,10 @@
+import 'package:shadcn_flutter/shadcn_flutter.dart' show Colors;
 import '../../integrations/rwfit/ring_backend.dart';
+import '../../core/charts/sleep_history.dart';
+import '../../providers/db/db_manager.dart';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:provider/provider.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
@@ -13,12 +16,11 @@ import 'package:picnique_rosary_healthcare_smartring/core/enum/bar.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/sleep.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart';
-import 'package:picnique_rosary_healthcare_smartring/screens/layouts/background_layout.dart';
+import '../../widgets/picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/TrendUtil.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/health_message.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/real_time_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_chart_card.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/sub_app_bar.dart';
 
 // y축 간격은 간단 고정
 double calculateIntervalY(double localMaxY, double localMinY) {
@@ -50,7 +52,8 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
   bool _loading = false;
   String? _error;
 
-  NightSleepSummary? _night;
+  ({DateTime bedtimeLocal, DateTime wakeLocal, int minutes})? _night;
+  int _nightRequest = 0;
 
   Future<String>? _sleepMessageFuture;
   HealthDataRefreshNotifier? _healthRefresh;
@@ -105,21 +108,58 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
   }
 
   Future<void> _loadSessions() async {
+    final request = ++_nightRequest;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final repo = SleepSessionRepository.instance;
-      final night = await repo.latestNight();
-      if (!mounted) return;
+      final latest = await repo.latestNight();
+      var summary = latest == null
+          ? null
+          : (
+              bedtimeLocal: latest.bedtimeLocal,
+              wakeLocal: latest.wakeLocal,
+              minutes: latest.sleepMinutes,
+            );
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      if (latest == null || latest.wakeLocal.isBefore(today)) {
+        final nights = await loadSleepStages(
+          DbManager.I.appDB,
+          ToggleRange.day,
+          DateTime(now.year, now.month, now.day - 1),
+          SleepSessionKind.night,
+        );
+        final stages = nights.expand((d) => d.sleep);
+        if (stages.isNotEmpty) {
+          final wake = stages
+              .map((s) => s.endTime)
+              .reduce((a, b) => a.isAfter(b) ? a : b);
+          if (summary == null || wake.isAfter(summary.wakeLocal)) {
+            final total = stages
+                .where((s) => s.sleepType != SleepType.awake)
+                .fold(
+                  Duration.zero,
+                  (sum, s) => sum + s.endTime.difference(s.startTime),
+                );
+            summary = (
+              bedtimeLocal: stages.first.startTime,
+              wakeLocal: wake,
+              minutes: total.inMinutes,
+            );
+          }
+        }
+      }
+      if (!mounted || request != _nightRequest) return;
       setState(() {
-        _night = night;
+        _night = summary;
         _loading = false;
       });
     } catch (e) {
       debugPrint('[SLEEP_UI] session load failed: $e');
-      if (!mounted) return;
+      if (!mounted || request != _nightRequest) return;
       setState(() {
         _loading = false;
         _error = '수면 데이터를 불러오지 못했습니다. 다시 시도해 주세요.';
@@ -151,19 +191,16 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BackgroundLayout(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: const SubAppBar(title: "수면"),
-        body: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              children: [
-                if (_error != null) _buildErrorCard(),
-                ..._buildNightView(),
-              ],
-            ),
+    return PicPage(
+      header: PicHeading("수면"),
+      body: SingleChildScrollView(
+        child: Padding(
+          padding: pageInsets,
+          child: Column(
+            children: [
+              if (_error != null) _buildErrorCard(),
+              ..._buildNightView(),
+            ],
           ),
         ),
       ),
@@ -179,7 +216,7 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
 
   List<Widget> _buildNightView() {
     final night = _night;
-    final hm = night?.hm;
+    final minutes = night?.minutes;
     return [
       RealTimeDataCard(
         dataType: DataType.Sleep,
@@ -187,16 +224,16 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
         realTime: _loading
             ? "대기 중"
             : night == null
-                ? "지난 밤 수면 없음"
-                : '취침 ${_hm(night.bedtimeLocal)} · 기상 ${_hm(night.wakeLocal)}',
-        realTimeData: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+            ? "지난 밤 수면 없음"
+            : '취침 ${_hm(night.bedtimeLocal)} · 기상 ${_hm(night.wakeLocal)}',
+        realTimeData: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.end,
           children: [
             LocalText(
-              hm?.$1.toString() ?? "-",
+              minutes == null ? '—' : (minutes ~/ 60).toString(),
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 20,
+                fontSize: 28,
                 fontWeight: AppFontWeight.semiBold,
               ),
             ),
@@ -211,10 +248,10 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
             ),
             const SizedBox(width: 8),
             LocalText(
-              hm?.$2.toString() ?? "-",
+              minutes == null ? '—' : (minutes % 60).toString(),
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 20,
+                fontSize: 28,
                 fontWeight: AppFontWeight.semiBold,
               ),
             ),
@@ -231,7 +268,18 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
         ),
         isButtonExist: false,
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 24),
+      HealthChartCard(
+        unit: "",
+        selectedRange: _selectedRange,
+        onChanged: (range) => setState(() => _selectedRange = range),
+        barType: GraphType.stackedBar,
+        intervalYFunc: calculateIntervalY,
+        dataType: DataType.Sleep,
+        sleepKind: SleepSessionKind.night,
+        widget: _selectedRange == ToggleRange.day ? null : _stageLegend(),
+      ),
+      const SizedBox(height: 24),
       FutureBuilder<String>(
         future: _sleepMessageFuture,
         builder: (context, snapshot) {
@@ -245,41 +293,32 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
           }
         },
       ),
-      const SizedBox(height: 16),
-      HealthChartCard(
-        unit: "",
-        selectedRange: _selectedRange,
-        onChanged: (range) => setState(() => _selectedRange = range),
-        barType: GraphType.stackedBar,
-        intervalYFunc: calculateIntervalY,
-        dataType: DataType.Sleep,
-        sleepKind: SleepSessionKind.night,
-        widget: _stageLegend(),
-      ),
     ];
   }
 
   Widget _stageLegend() {
     Widget item(Color color, String label) => Row(
-          children: [
-            Container(color: color, width: 16, height: 16),
-            const SizedBox(width: 8),
-            LocalText(
-              label,
-              style: const TextStyle(color: Colors.white, fontSize: 12),
-            ),
-          ],
-        );
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(color: color, width: 16, height: 16),
+        const SizedBox(width: 8),
+        Flexible(
+          child: LocalText(
+            label,
+            style: const TextStyle(color: Colors.white, fontSize: 16),
+          ),
+        ),
+      ],
+    );
 
     return Padding(
       padding: const EdgeInsets.only(top: 16),
-      child: Row(
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 8,
         children: [
-          const SizedBox(width: 12),
           item(const Color(0xFFBB8EFA), "얕은 수면"),
-          const SizedBox(width: 12),
           item(AppColors.purple, "렘 수면"),
-          const SizedBox(width: 12),
           item(const Color(0xFF500EAD), "깊은 수면"),
         ],
       ),

@@ -1,211 +1,199 @@
-import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
-import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
-import 'package:flutter/services.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_formatters.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/charts/health_chart_theme.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/enum/sleep.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/models/sleep.dart';
-import 'package:picnique_rosary_healthcare_smartring/util/sleep.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_chart_empty.dart';
+import 'dart:math' as math;
+import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart';
+import '../../../core/enum/sleep.dart';
+import '../../../core/models/sleep.dart';
+import '../../../l10n/picnique_locale.dart';
+import '../../picnique_ui.dart';
+import 'health_chart_empty.dart';
 
-double _sleepStageY(SleepType type) {
-  switch (type) {
-    case SleepType.deep:
-      return 1;
-    case SleepType.rem:
-      return 2;
-    case SleepType.shallow:
-      return 3;
-    case SleepType.awake:
-      return 4;
-  }
+const _lanes = [
+  (SleepType.awake, '깨어', Color(0xffe4bfaf)),
+  (SleepType.rem, 'REM', Color(0xffd5b5e8)),
+  (SleepType.shallow, '얕은', Color(0xffa3bfdc)),
+  (SleepType.deep, '깊은', Color(0xff9988ce)),
+];
+
+class HealthSleepTimelineChart extends StatefulWidget {
+  const HealthSleepTimelineChart({super.key, required this.data});
+  final SleepData data;
+  @override
+  State<HealthSleepTimelineChart> createState() =>
+      _HealthSleepTimelineChartState();
 }
 
-/// Sleep day timeline
-class HealthSleepTimelineChart extends StatelessWidget {
-  final SleepData data;
-
-  const HealthSleepTimelineChart({super.key, required this.data});
+class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
+  int? index;
+  @override
+  void didUpdateWidget(HealthSleepTimelineChart old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.data.sleep, widget.data.sleep)) index = null;
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (data.sleep.isEmpty) {
-      return SizedBox(
-        height: HealthChartTheme.chartHeightFor(context),
-        child: const HealthChartEmpty(message: '수면 데이터 없음'),
+    final stages =
+        widget.data.sleep.where((s) => s.endTime.isAfter(s.startTime)).toList()
+          ..sort((a, b) => a.startTime.compareTo(b.startTime));
+    if (stages.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 36),
+        child: HealthChartEmpty(message: '수면 데이터 없음'),
       );
     }
-
-    final bars = <LineChartBarData>[];
-    for (final s in data.sleep) {
-      final y = _sleepStageY(s.sleepType);
-      final startX = s.startTime.millisecondsSinceEpoch.toDouble();
-      final endX = s.endTime.millisecondsSinceEpoch.toDouble();
-      if (endX <= startX) continue;
-      bars.add(
-        LineChartBarData(
-          spots: [FlSpot(startX, y), FlSpot(endX, y)],
-          isCurved: false,
-          barWidth: 14,
-          color: sleepColor(s.sleepType),
-          dotData: const FlDotData(show: false),
-          belowBarData: BarAreaData(show: false),
-        ),
-      );
+    final start = stages.first.startTime;
+    final end = stages
+        .map((s) => s.endTime)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+    final span = end.difference(start).inMicroseconds;
+    double fraction(DateTime time) =>
+        time.difference(start).inMicroseconds / span;
+    final selected = index == null ? null : stages[index!];
+    final tr = PicniqueStrings.of(context).translate;
+    final clock = DateFormat.Hm(
+      Localizations.localeOf(context).toLanguageTag(),
+    );
+    final caption = selected == null
+        ? tr('수면 단계')
+        : tr(_lanes.firstWhere((l) => l.$1 == selected.sleepType).$2);
+    final time =
+        '${clock.format(selected?.startTime ?? start)} – ${clock.format(selected?.endTime ?? end)}';
+    final large = MediaQuery.textScalerOf(context).scale(16) >= 24;
+    final startLabel = clock.format(start), endLabel = clock.format(end);
+    void change(int? next) {
+      if (index != next) setState(() => index = next);
     }
 
-    if (bars.isEmpty) {
-      return SizedBox(
-        height: HealthChartTheme.chartHeightFor(context),
-        child: const HealthChartEmpty(message: '수면 데이터 없음'),
-      );
-    }
-
-    final allX = data.sleep
-        .expand((s) => [s.startTime, s.endTime])
-        .map((d) => d.millisecondsSinceEpoch.toDouble());
-    final minX = allX.reduce((a, b) => a < b ? a : b);
-    final maxX = allX.reduce((a, b) => a > b ? a : b);
-    final pad = Duration.millisecondsPerHour.toDouble();
-
+    String spoken(SleepStage s) =>
+        '${tr(_lanes.firstWhere((l) => l.$1 == s.sleepType).$2)}, ${clock.format(s.startTime)} – ${clock.format(s.endTime)}';
     return Semantics(
-      label: 'Sleep timeline chart',
-      child: SizedBox(
-        height: HealthChartTheme.chartHeightFor(context),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: LineChart(
-                LineChartData(
-              minX: minX - pad,
-              maxX: maxX + pad,
-              minY: 0.5,
-              maxY: 4.5,
-              clipData: const FlClipData.all(),
-              gridData: HealthChartTheme.grid(horizontalInterval: 1),
-              borderData: HealthChartTheme.border(),
-              titlesData: FlTitlesData(
-                topTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
-                ),
-                rightTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
-                ),
-                leftTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 56,
-                    interval: 1,
-                    getTitlesWidget: (v, _) {
-                      final labels = {
-                        1.0: '깊은',
-                        2.0: 'REM',
-                        3.0: '얕은',
-                        4.0: '깨어',
-                      };
-                      final t = labels[v];
-                      if (t == null) return const SizedBox.shrink();
-                      return LocalText(
-                        t,
-                        style: HealthChartTheme.axisLabelStyle(),
+      label:
+          '${tr('수면 단계')}, ${DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag()).format(start)}',
+      value: '$caption, $time',
+      liveRegion: index != null,
+      increasedValue: index == stages.length - 1
+          ? null
+          : spoken(stages[(index ?? -1) + 1]),
+      decreasedValue: index == 0
+          ? null
+          : spoken(stages[(index ?? stages.length) - 1]),
+      onIncrease: index == stages.length - 1
+          ? null
+          : () => change((index ?? -1) + 1),
+      onDecrease: index == 0
+          ? null
+          : () => change((index ?? stages.length) - 1),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(caption, style: detailStyle),
+          const SizedBox(height: 3),
+          Text(time, style: titleStyle.copyWith(fontSize: 23)),
+          const SizedBox(height: 12),
+          for (final lane in _lanes)
+            Builder(
+              builder: (context) {
+                final name = LocalText(
+                  lane.$2,
+                  style: detailStyle.copyWith(color: inkColor),
+                );
+                final track = LayoutBuilder(
+                  builder: (context, box) => GestureDetector(
+                    key: ValueKey('sleep-lane-${lane.$1.name}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (e) {
+                      final f = (e.localPosition.dx / box.maxWidth).clamp(
+                        0.0,
+                        1.0,
                       );
+                      final found = stages.indexWhere(
+                        (s) =>
+                            s.sleepType == lane.$1 &&
+                            fraction(s.startTime) <= f &&
+                            f < fraction(s.endTime),
+                      );
+                      change(found < 0 ? null : found);
                     },
-                  ),
-                ),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: HealthChartTheme.bottomAxisSize,
-                    interval: (maxX - minX) / 4,
-                    getTitlesWidget: (v, _) => LocalText(
-                      formatChartTime(
-                        DateTime.fromMillisecondsSinceEpoch(v.toInt()),
+                    excludeFromSemantics: true,
+                    child: SizedBox(
+                      height: 48,
+                      child: Center(
+                        child: SizedBox(
+                          height: 17,
+                          child: Stack(
+                            clipBehavior: Clip.hardEdge,
+                            children: [
+                              Positioned.fill(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xff332f37),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                ),
+                              ),
+                              for (var i = 0; i < stages.length; i++)
+                                if (stages[i].sleepType == lane.$1)
+                                  Positioned(
+                                    left:
+                                        box.maxWidth *
+                                        fraction(stages[i].startTime),
+                                    width: math.max(
+                                      0,
+                                      box.maxWidth *
+                                          (fraction(stages[i].endTime) -
+                                              fraction(stages[i].startTime)),
+                                    ),
+                                    top: 0,
+                                    bottom: 0,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: lane.$3.withValues(
+                                          alpha: index == null || i == index
+                                              ? 1
+                                              : .66,
+                                        ),
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: i == index
+                                            ? Border.all(
+                                                color: inkColor,
+                                                width: 2,
+                                              )
+                                            : null,
+                                      ),
+                                    ),
+                                  ),
+                            ],
+                          ),
+                        ),
                       ),
-                      style: HealthChartTheme.axisLabelStyle(),
                     ),
                   ),
-                ),
-              ),
-              lineTouchData: LineTouchData(
-                touchCallback: (event, _) {
-                  if (event is FlTapUpEvent) {
-                    HapticFeedback.selectionClick();
-                  }
-                },
-                touchTooltipData: LineTouchTooltipData(
-                  getTooltipColor: (_) => AppColors.mutePurple,
-                  getTooltipItems: (touched) {
-                    return touched.map((spot) {
-                      return LineTooltipItem(
-                        formatChartTime(
-                          DateTime.fromMillisecondsSinceEpoch(spot.x.toInt()),
-                        ),
-                        TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: AppFontWeight.medium,
-                        ),
+                );
+                return large
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [name, track],
+                      )
+                    : Row(
+                        children: [
+                          SizedBox(width: 76, child: name),
+                          Expanded(child: track),
+                        ],
                       );
-                    }).toList();
-                  },
-                ),
-              ),
-              lineBarsData: bars,
+              },
             ),
-                duration: HealthChartTheme.animationDuration,
-              ),
+          Padding(
+            padding: EdgeInsets.only(left: large ? 0 : 76, top: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(startLabel, style: detailStyle.copyWith(fontSize: 13)),
+                Text(endLabel, style: detailStyle.copyWith(fontSize: 13)),
+              ],
             ),
-            const SizedBox(height: 8),
-            const _SleepLegend(),
-          ],
-        ),
+          ),
+        ],
       ),
-    );
-  }
-}
-
-class _SleepLegend extends StatelessWidget {
-  const _SleepLegend();
-
-  @override
-  Widget build(BuildContext context) {
-    final items = [
-      (SleepType.deep, '깊은'),
-      (SleepType.rem, 'REM'),
-      (SleepType.shallow, '얕은'),
-      (SleepType.awake, '깨어'),
-    ];
-    return Wrap(
-      spacing: 12,
-      runSpacing: 4,
-      children: items.map((e) {
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: sleepColor(e.$1),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(width: 4),
-            LocalText(
-              e.$2,
-              style: TextStyle(
-                color: AppColors.lightGray,
-                fontSize: 11,
-                fontWeight: AppFontWeight.regular,
-              ),
-            ),
-          ],
-        );
-      }).toList(),
     );
   }
 }

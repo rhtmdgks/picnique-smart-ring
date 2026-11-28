@@ -1,3 +1,4 @@
+import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
@@ -160,11 +161,7 @@ class _ActivityDayGraphsCardState extends State<ActivityDayGraphsCard> {
   Widget build(BuildContext context) {
     if (_loading) {
       return const Center(
-        child: SizedBox(
-          width: 40,
-          height: 40,
-          child: CircularProgressIndicator(),
-        ),
+        child: SizedBox(width: 40, height: 40, child: PicBusy()),
       );
     }
     return Column(
@@ -234,13 +231,7 @@ class ActivityGraphCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(16),
-      ),
+    return PicPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -252,8 +243,8 @@ class ActivityGraphCard extends StatelessWidget {
               fontWeight: AppFontWeight.medium,
             ),
           ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.end,
             children: [
               LocalText(
                 dataType == DataType.Kcal || dataType == DataType.Distance
