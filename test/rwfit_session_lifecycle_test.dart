@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +18,17 @@ class _TestStore extends RwfitHistoryStore {
   @override
   Future<void> save(String deviceId, SyncResult result) async {
     samples.add(result);
+  }
+}
+
+class _PendingHistoryStore extends RwfitHistoryStore {
+  _PendingHistoryStore(super.db);
+  final writes = <Completer<void>>[];
+  @override
+  Future<void> save(String deviceId, SyncResult result) {
+    final pending = Completer<void>();
+    writes.add(pending);
+    return pending.future;
   }
 }
 
@@ -138,6 +150,105 @@ void main() {
         commands.where((call) => call.method == 'reconnectDevice'),
         hasLength(1),
       );
+    },
+  );
+  testWidgets(
+    'refresh joins an in-flight request and finishes only after storage',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final store = _PendingHistoryStore(db);
+      final session = RwfitSession(store: store);
+      RingBackend.rwfit = session;
+      final sync = RingSyncController();
+      addTearDown(() {
+        sync.dispose();
+        session.dispose();
+        RingBackend.rwfit = null;
+        return db.close();
+      });
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const rpc = MethodChannel('rwfit_ble/methods');
+      const events = MethodChannel('rwfit_ble/events');
+      const codec = StandardMethodCodec();
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(events, (_) async => null);
+      messenger.setMockMethodCallHandler(rpc, (call) async {
+        calls.add(call.method);
+        return {'code': 0, 'connected': false, 'power': 85};
+      });
+      Future<void> emit(
+        String event, [
+        Map<String, Object?> values = const {},
+      ]) async {
+        await messenger.handlePlatformMessage(
+          events.name,
+          codec.encodeSuccessEnvelope({'event': 'rwfit:$event', ...values}),
+          (_) {},
+        );
+        await tester.pump();
+      }
+
+      await expectLater(
+        session.refreshHistory(userInitiated: true),
+        throwsA(isA<RingHistoryRefreshUnavailable>()),
+      );
+      expect(sync.status, RingSyncStatus.idle);
+      final pairing = session.connect(
+        const BleDevice(
+          name: 'test',
+          mac: 'test-ring',
+          uuid: 'test-uuid',
+          rssi: -55,
+        ),
+      );
+      await tester.pump();
+      await emit('functionMenu', {
+        'uuid': 'test-uuid',
+        'name': 'test',
+        'mac': 'test-ring',
+      });
+      await pairing;
+      expect(sync.status, RingSyncStatus.idle);
+      final first = session.refreshHistory(userInitiated: true);
+      expect(session.refreshHistory(userInitiated: true), same(first));
+      var complete = false;
+      first.then((_) => complete = true);
+      await emit('syncResult', {
+        'type': 'hr',
+        'data': [
+          {'items': <Object>[]},
+        ],
+      });
+      await emit('syncFinish');
+      expect(store.writes, hasLength(1));
+      expect(complete, isFalse);
+      expect(sync.status, RingSyncStatus.syncing);
+      store.writes.single.complete();
+      await tester.pump();
+      await first;
+      expect(complete, isTrue);
+      expect(sync.status, RingSyncStatus.done);
+      expect(calls.where((name) => name == 'syncAllHealthData'), hasLength(1));
+      await session.refreshHistory();
+      expect(calls.where((name) => name == 'syncAllHealthData'), hasLength(1));
+
+      final second = session.refreshHistory(userInitiated: true);
+      final failure = expectLater(second, throwsStateError);
+      await emit('syncResult', {
+        'type': 'hr',
+        'data': [
+          {'items': <Object>[]},
+        ],
+      });
+      await emit('syncFinish');
+      expect(store.writes, hasLength(2));
+      expect(sync.status, RingSyncStatus.syncing);
+      store.writes.last.completeError(StateError('synthetic storage failure'));
+      await tester.pump();
+      await failure;
+      expect(sync.status, RingSyncStatus.error);
+      expect(calls.where((name) => name == 'syncAllHealthData'), hasLength(2));
     },
   );
 }

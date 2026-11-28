@@ -15,6 +15,7 @@ import 'package:picnique_rosary_healthcare_smartring/services/ring_live_activity
 
 import '../providers/ring.dart';
 import '../integrations/rwfit/ring_backend.dart';
+import '../integrations/rwfit/rwfit_session.dart';
 
 class HealthCareScreen extends StatefulWidget {
   const HealthCareScreen({super.key});
@@ -35,6 +36,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
   bool _loading = true;
   String? _error;
   bool _isConnected = false;
+  int _loadRequest = 0;
 
   Ring? _ring;
   RingSyncController? _sync;
@@ -63,7 +65,8 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
   void _onRingChanged() {
     final connected = _ring?.isConnected ?? false;
     if (connected != _isConnected && mounted) {
-      _loadAll();
+      _isConnected = connected;
+      if (!_refreshing) _loadAll();
     }
   }
 
@@ -73,7 +76,8 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
     if (status != _lastSyncStatus) {
       _lastSyncStatus = status;
       if ((status == RingSyncStatus.done || status == RingSyncStatus.error) &&
-          mounted) {
+          mounted &&
+          !_refreshing) {
         _loadAll();
       }
     }
@@ -82,18 +86,25 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
   bool _refreshing = false;
   Future<void> _refreshFromUser() async {
     if (_refreshing) return;
-    setState(() => _refreshing = true);
+    setState(() {
+      _refreshing = true;
+      _error = null;
+    });
     String? failure;
     final session = RingBackend.rwfit;
-    if (session != null && session.ready) {
+    var refreshed = false;
+    if (session != null) {
       try {
-        await session.refreshHistory();
+        await session.refreshHistory(userInitiated: true);
+        refreshed = true;
+      } on RingHistoryRefreshUnavailable catch (blocked) {
+        failure = blocked.message;
       } catch (_) {
         failure = '스마트링 기록을 가져오지 못했습니다.';
       }
     }
     if (!mounted) return;
-    await _loadAll(replaceMetrics: session != null && failure == null);
+    if (failure == null) await _loadAll(replaceMetrics: refreshed);
     if (mounted) {
       setState(() {
         _refreshing = false;
@@ -104,6 +115,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
 
   Future<void> _loadAll({bool replaceMetrics = false}) async {
     if (!mounted) return;
+    final request = ++_loadRequest;
     setState(() {
       _loading = true;
       _error = null;
@@ -134,12 +146,23 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
       final fSp = BleRepository.getLatestSpO2();
       futures.add(fSp);
 
-      final fSport = BleRepository.getTodaySportFromDetail(nullWhenEmpty: true);
+      final session = RingBackend.rwfit;
+      final device = session?.device ?? session?.savedDevice;
+      final fSport = () async {
+        if (session != null && device != null) {
+          final totals = await session.store.activityTotals(
+            session.identity(device),
+            DateTime.now(),
+          );
+          if (totals != null) return totals;
+        }
+        return BleRepository.getTodaySportFromDetail(nullWhenEmpty: true);
+      }();
       futures.add(fSport);
 
       final results = await Future.wait(futures);
 
-      if (!mounted) return;
+      if (!mounted || request != _loadRequest) return;
       // 결과 인덱싱
       int idx = 0;
       final stress = results[idx++] as int?;
@@ -178,10 +201,10 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
           replaceExisting: replaceMetrics,
         );
       }
-    } catch (e) {
-      if (!mounted) return;
+    } catch (_) {
+      if (!mounted || request != _loadRequest) return;
       setState(() {
-        _error = '데이터 조회 중 오류가 발생했습니다: $e';
+        _error = '저장된 기록을 불러오지 못했어요.';
         _loading = false;
       });
     }
@@ -231,18 +254,12 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                     if (mounted) await _loadAll();
                   },
                 ),
-              if (syncing || _refreshing || _loading || _error != null)
+              if (_error != null || (_loading && !syncing && !_refreshing))
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Semantics(
                     liveRegion: true,
-                    child: LocalText(
-                      _error ??
-                          (syncing || _refreshing
-                              ? '최신 데이터를 동기화하고 있습니다…'
-                              : '대기 중'),
-                      style: detailStyle,
-                    ),
+                    child: LocalText(_error ?? '대기 중', style: detailStyle),
                   ),
                 ),
               LayoutBuilder(
@@ -251,13 +268,16 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                     header: true,
                     child: const LocalText('건강 지표', style: titleStyle),
                   );
-                  final refresh = PicAction(
-                    '새로고침',
-                    quiet: true,
-                    icon: sh.LucideIcons.refreshCw,
-                    onPressed: syncing || _loading || _refreshing
-                        ? null
-                        : _refreshFromUser,
+                  final refresh = Semantics(
+                    liveRegion: true,
+                    child: PicAction(
+                      syncing || _refreshing ? '불러오는 중' : '새로고침',
+                      quiet: true,
+                      icon: sh.LucideIcons.refreshCw,
+                      onPressed: syncing || _loading || _refreshing
+                          ? null
+                          : _refreshFromUser,
+                    ),
                   );
                   if (MediaQuery.textScalerOf(context).scale(16) >= 24 ||
                       box.maxWidth < 258) {

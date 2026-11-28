@@ -52,6 +52,51 @@ class RwfitHistoryStore {
     }
   }
 
+  /// Read the vendor's complete-day totals without distributing hourly or
+  /// summary-only firmware data into invented 15-minute chart points.
+  Future<Map<String, int>?> activityTotals(String deviceId, DateTime localDay) async {
+    await _ensureSchema();
+    final day = localDay.toLocal();
+    final first = DateTime(day.year, day.month, day.day);
+    final end = DateTime(day.year, day.month, day.day + 1);
+    final key = '${day.year.toString().padLeft(4, '0')}'
+        '${day.month.toString().padLeft(2, '0')}${day.day.toString().padLeft(2, '0')}';
+    final rows = await db.customSelect(
+      r"""
+      WITH daily_steps AS (
+        SELECT payload, received_at, rowid AS archive_id,
+          REPLACE(TRIM(COALESCE(json_extract(payload, '$.date'), '')), '-', '') AS day_label,
+          json_extract(payload, '$.time') AS day_time
+        FROM rwfit_source_records WHERE device_id = ? AND kind = 'step'
+      )
+      SELECT payload FROM daily_steps
+      WHERE day_label = ? OR (
+        (LENGTH(day_label) <> 8 OR day_label GLOB '*[^0-9]*')
+        AND day_time >= ? AND day_time < ?
+      )
+      ORDER BY received_at DESC, archive_id DESC
+      """,
+      variables: [
+        Variable.withString(deviceId),
+        Variable.withString(key),
+        Variable.withInt(first.millisecondsSinceEpoch ~/ 1000),
+        Variable.withInt(end.millisecondsSinceEpoch ~/ 1000),
+      ],
+    ).get();
+    for (final row in rows) {
+      final payload = jsonDecode(row.read<String>('payload')) as Map;
+      final steps = _integer(payload['totalSteps']);
+      final distance = _integer(payload['totalDistance']);
+      final calorie = payload['totalCalorie'];
+      if (steps == null || steps < 0 || distance == null || distance < 0 ||
+          calorie is! num || !calorie.isFinite || calorie < 0) {
+        continue;
+      }
+      return {'totalSteps': steps, 'walkDistance': distance, 'calorie': calorie.round()};
+    }
+    return null;
+  }
+
   Future<bool> _project(String type, Map<String, dynamic> record) async {
     final source = record['source'] == 'realtime' ? 'appManual' : 'firmwareAuto';
     final raw = record['items'];

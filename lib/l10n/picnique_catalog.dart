@@ -61,9 +61,13 @@ const _messages = r'''
 이전 달|Previous month|Mes anterior|Mês anterior|Mese precedente
 다음 달|Next month|Mes siguiente|Próximo mês|Mese successivo
 닫기|Close|Cerrar|Fechar|Chiudi
+스마트링이 연결된 뒤 다시 새로고침해 주세요.|Connect your ring, then refresh again.|Conecta el anillo y vuelve a actualizar.|Conecte o anel e atualize novamente.|Collega l’anello, poi aggiorna di nuovo.
+다른 스마트링 작업이 끝난 뒤 다시 새로고침해 주세요.|Wait for the current ring task to finish, then refresh again.|Espera a que termine la tarea del anillo y vuelve a actualizar.|Aguarde a tarefa do anel terminar e atualize novamente.|Attendi che l’operazione dell’anello finisca, poi aggiorna di nuovo.
 스마트링 기록을 가져오지 못했습니다.|Couldn’t refresh the ring’s history.|No se pudo actualizar el historial del anillo.|Não foi possível atualizar o histórico do anel.|Impossibile aggiornare la cronologia dell’anello.
 차트|Chart|Gráfico|Gráfico|Grafico
 뒤로|Back|Atrás|Voltar|Indietro
+저장된 기록을 불러오지 못했어요.|Couldn’t load the saved readings.|No se pudieron cargar los registros guardados.|Não foi possível carregar os registros salvos.|Impossibile caricare le misurazioni salvate.
+불러오는 중|Loading|Cargando|Carregando|Caricamento
 새로고침|Refresh|Actualizar|Atualizar|Aggiorna
 기도 기록을 저장하지 못했습니다.|Couldn’t save the prayer session.|No se pudo guardar la oración.|Não foi possível salvar a oração.|Impossibile salvare la preghiera.
 기록 시작|Start recording|Iniciar registro|Iniciar registro|Avvia registrazione

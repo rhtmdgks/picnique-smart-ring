@@ -10,6 +10,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 
+/// A manual refresh that has not started. Cached readings remain available.
+class RingHistoryRefreshUnavailable implements Exception {
+  const RingHistoryRefreshUnavailable(this.message);
+  final String message;
+}
+
 /// RWFit-only session. Never shares a BLE connection with the legacy QRing bridge.
 /// Contract pinned to the SDK snapshot in Picnique Inc. (be17a8f306e19aa3de2e306c044d94e5d76c691f).
 class RwfitSession extends ChangeNotifier {
@@ -20,6 +26,8 @@ class RwfitSession extends ChangeNotifier {
   Object? _writeError;
   Future<void>? _refreshing;
   DateTime? _lastRefresh;
+  int? _lastRefreshEpoch;
+  bool get hasSyncedHistory => _lastRefresh != null;
   final RwfitBle _sdk = RwfitBle.instance;
   final _discovery = RwfitDiscovery();
   Timer? _scanDeadline;
@@ -444,14 +452,36 @@ class RwfitSession extends ChangeNotifier {
     savedDevice = null;
     _changed();
   }
-  Future<void> refreshHistory() {
-    if (_refreshing != null) return _refreshing!;
-    if (!ready || busy || !RingSessionArbiter.instance.backgroundOpsAllowed) {
+  Future<void> refreshHistory({bool userInitiated = false}) {
+    final running = _refreshing;
+    if (running != null) return running;
+    if (!ready) {
+      return userInitiated
+          ? Future.error(const RingHistoryRefreshUnavailable(
+              '스마트링이 연결된 뒤 다시 새로고침해 주세요.'))
+          : Future.value();
+    }
+    if (busy || _connecting || !RingSessionArbiter.instance.backgroundOpsAllowed) {
+      return userInitiated
+          ? Future.error(const RingHistoryRefreshUnavailable(
+              '다른 스마트링 작업이 끝난 뒤 다시 새로고침해 주세요.'))
+          : Future.value();
+    }
+    final epoch = _connectionEpoch;
+    final last = _lastRefresh;
+    if (!userInitiated && _lastRefreshEpoch == epoch &&
+        last != null && DateTime.now().difference(last).inSeconds < 30) {
       return Future.value();
     }
-    if (_lastRefresh != null && DateTime.now().difference(_lastRefresh!).inSeconds < 30) return Future.value();
-    return _refreshing = syncHistory().then((_) { _lastRefresh = DateTime.now(); })
-      .whenComplete(() { _refreshing = null; });
+    return _refreshing = syncHistory()
+        .then((_) {
+          _lastRefresh = DateTime.now();
+          _lastRefreshEpoch = epoch;
+        })
+        .whenComplete(() {
+          _refreshing = null;
+          _changed();
+        });
   }
   static const defaultMonitoringMinutes = 60;
   static const heartRateIntervals = [30, 60];
@@ -629,6 +659,7 @@ class RwfitSession extends ChangeNotifier {
     syncError = null;
     history.clear();
     _writeError = null;
+    final epoch = _connectionEpoch;
     final terminal = _operation!.future.timeout(const Duration(minutes: 3));
     _changed();
     try {
@@ -643,6 +674,9 @@ class RwfitSession extends ChangeNotifier {
       ], eagerError: true);
       await _writes;
       if (_writeError != null) throw StateError('Local history save failed');
+      if (!ready || epoch != _connectionEpoch) {
+        throw StateError('스마트링 연결이 변경되었습니다.');
+      }
     } catch (e) {
       if (e is TimeoutException && connected) _requiresReconnect = true;
       syncError = '스마트링 기록을 가져오지 못했습니다.';

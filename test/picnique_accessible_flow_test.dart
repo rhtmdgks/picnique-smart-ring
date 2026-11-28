@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:async';
+import 'package:picnique_rosary_healthcare_smartring/services/ring_session_arbiter.dart';
 import 'package:rwfit_ble/rwfit_ble.dart' show TimedConfig;
 import 'dart:math' as math;
 import 'package:intl/intl.dart';
@@ -669,8 +670,24 @@ void main() {
       expect(calls.where((c) => c == 'syncAllHealthData'), isEmpty);
       expect(find.text('측정 데이터 없음'), findsOneWidget);
       await capture(t, 'health-empty');
+      final arbiter = RingSessionArbiter.instance;
+      arbiter.enter(RingSessionMode.rosaryTouch);
+      try {
+        await tap(find.text('새로고침'));
+        expect(calls.where((c) => c == 'syncAllHealthData'), isEmpty);
+        expect(find.text('다른 스마트링 작업이 끝난 뒤 다시 새로고침해 주세요.'), findsOneWidget);
+        expect(find.text('불러오는 중'), findsNothing);
+      } finally {
+        arbiter.exitToBackground();
+      }
       await tap(find.text('새로고침'));
-      expect(calls, contains('syncAllHealthData'));
+      expect(calls.where((c) => c == 'syncAllHealthData'), hasLength(1));
+      expect(find.text('불러오는 중'), findsOneWidget);
+      expect(find.text('새로고침'), findsNothing);
+      await t.tap(find.text('불러오는 중'));
+      await t.pump();
+      expect(calls.where((c) => c == 'syncAllHealthData'), hasLength(1));
+      await capture(t, 'health-sync-loading');
       final time = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final now = DateTime.fromMillisecondsSinceEpoch(time * 1000);
       final midnight =
@@ -825,12 +842,88 @@ void main() {
           },
         ],
       });
+      await emit('syncResult', {
+        'type': 'sleep',
+        'data': [
+          {
+            'beginTime': midnight - 360 * 60,
+            'endTime': midnight,
+            'items': [
+              {'len': 260, 'sleepType': 1},
+              {'len': 100, 'sleepType': 2},
+            ],
+          },
+        ],
+      });
+      final today = DateFormat('yyyyMMdd').format(now);
+      await emit('syncResult', {
+        'type': 'step',
+        'data': [
+          {
+            'date': today,
+            'time': midnight,
+            'activityDataInterval': 60,
+            'totalSteps': 987,
+            'totalDistance': 620,
+            'totalCalorie': 31500.0,
+            'items': [
+              {
+                'time': midnight,
+                'steps': 163,
+                'distance': 102,
+                'calorie': 4500,
+              },
+            ],
+          },
+        ],
+      });
+      expect(find.text('불러오는 중'), findsOneWidget);
+      expect(find.text('987'), findsNothing);
       await emit('syncFinish');
       await t.pumpAndSettle();
       expect(
         (await db.select(db.heartDetails).get()).map((sample) => sample.bpm),
         containsAll([68, 71, 81]),
       );
+      expect(find.text('불러오는 중'), findsNothing);
+      expect(find.text('새로고침'), findsOneWidget);
+      await reveal(find.byKey(const ValueKey('health-sleep-section')));
+      expect(find.text('6 h  0 m'), findsOneWidget);
+      expect(find.text('987'), findsOneWidget);
+      expect(find.text('0.62 km'), findsOneWidget);
+      expect(find.text('31.5 kcal'), findsOneWidget);
+      expect(
+        (await db.select(db.sportDetails).get()).map((r) => r.walkSteps),
+        isNot(contains(163)),
+        reason: 'hourly data must not manufacture 15 minute points',
+      );
+
+      await healthTop();
+      // A pull immediately after success is an intentional refresh, not throttled.
+      await t.drag(find.byType(CustomScrollView).first, const Offset(0, 500));
+      for (var i = 0; i < 10 && !session.syncing; i++) {
+        await t.pump(const Duration(milliseconds: 75));
+      }
+      await t.pump(const Duration(milliseconds: 300));
+      expect(calls.where((c) => c == 'syncAllHealthData'), hasLength(2));
+      expect(find.text('불러오는 중'), findsOneWidget);
+      await capture(t, 'health-sync-pull-loading');
+      await emit('syncError', {'code': 1});
+      await t.pumpAndSettle();
+      expect(find.text('불러오는 중'), findsNothing);
+      expect(find.text('스마트링 기록을 가져오지 못했습니다.'), findsOneWidget);
+      expect(find.text('새로고침'), findsOneWidget);
+      await capture(t, 'health-sync-failure');
+      await reveal(find.byKey(const ValueKey('health-activity-section')));
+      expect(
+        find.text('987'),
+        findsOneWidget,
+        reason: 'failure retains the prior saved reading',
+      );
+      await healthTop();
+      // The UI assertions above already exercised real RWFit sleep projection.
+      // Keep the later separate night fixture isolated for exact chart labels.
+      await db.delete(db.sleepDetails).go();
       // Historical fixtures keep the comparison independent of the test clock,
       // including when this test starts just after local midnight.
       final target = DateTime(now.year, now.month, now.day - 1);

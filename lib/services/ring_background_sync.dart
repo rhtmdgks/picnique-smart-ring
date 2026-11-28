@@ -4,14 +4,15 @@ import 'package:flutter/services.dart';
 
 enum RingSyncStatus { idle, syncing, done, error }
 
-/// 스마트링 측정 동기화 로직 제거 상태.
+/// Publishes sync progress and settled outcomes from the selected ring backend.
 class RingSyncController with ChangeNotifier {
   RingSyncController() { RingBackend.rwfit?.addListener(_onRwfit); }
   void _onRwfit() {
     final s = RingBackend.rwfit;
     if (s == null) return;
     final next = s.syncing ? RingSyncStatus.syncing :
-      s.syncError != null ? RingSyncStatus.error : RingSyncStatus.done;
+      s.syncError != null ? RingSyncStatus.error :
+      s.hasSyncedHistory ? RingSyncStatus.done : RingSyncStatus.idle;
     if (_status != next) { _status = next; _error = s.syncError; notifyListeners(); }
   }
   @override
