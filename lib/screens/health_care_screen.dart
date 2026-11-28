@@ -218,17 +218,6 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
           padding: mainTabInsets(context),
           sliver: SliverList.list(
             children: [
-              HeartSummary(
-                value: heartRate,
-                samples: _heartSamples,
-                onPressed: () async {
-                  await Navigator.pushNamed(
-                    context,
-                    '/health-heart-rate-detail',
-                  );
-                  if (mounted) await _loadAll();
-                },
-              ),
               if (!ring.isConnected)
                 PicRow(
                   '연결하기',
@@ -256,13 +245,91 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                     ),
                   ),
                 ),
+              LayoutBuilder(
+                builder: (context, box) {
+                  final heading = Semantics(
+                    header: true,
+                    child: const LocalText('건강 지표', style: titleStyle),
+                  );
+                  final refresh = PicAction(
+                    '새로고침',
+                    quiet: true,
+                    icon: sh.LucideIcons.refreshCw,
+                    onPressed: syncing || _loading || _refreshing
+                        ? null
+                        : _refreshFromUser,
+                  );
+                  if (MediaQuery.textScalerOf(context).scale(16) >= 24 ||
+                      box.maxWidth < 258) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [heading, refresh],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: heading),
+                      refresh,
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              PicPanel(
+                key: const ValueKey('health-vitals-group'),
+                padding: const EdgeInsets.all(8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    HeartSummary(
+                      value: heartRate,
+                      samples: _heartSamples,
+                      onPressed: () async {
+                        await Navigator.pushNamed(
+                          context,
+                          '/health-heart-rate-detail',
+                        );
+                        if (mounted) await _loadAll();
+                      },
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Column(
+                        children: [
+                          _MetricTile(
+                            '스트레스',
+                            stressScore == null || stressScore <= 0
+                                ? null
+                                : digits.format(stressScore),
+                            contextLabel: '링 추정 점수',
+                            icon: sh.LucideIcons.activity,
+                            color: const Color(0xffdfbbb0),
+                            route: '/health-care-stress-detail',
+                          ),
+                          const sh.Divider(),
+                          _MetricTile(
+                            '혈중산소포화도',
+                            spo2 != null && spo2 > 0 && spo2 <= 100
+                                ? '$spo2 %'
+                                : null,
+                            icon: sh.LucideIcons.droplets,
+                            color: const Color(0xffa2ccc8),
+                            route: '/health-oxygen-detail',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 28),
               Semantics(
                 header: true,
-                child: const LocalText('건강 요약', style: titleStyle),
+                child: const LocalText('일상 기록', style: titleStyle),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               _SummaryModule(
+                key: const ValueKey('health-activity-section'),
                 label: '활동',
                 contextLabel: '오늘',
                 icon: sh.LucideIcons.footprints,
@@ -333,60 +400,17 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              _SummaryModule(
-                label: '스트레스',
-                contextLabel: '최근 측정',
-                icon: sh.LucideIcons.activity,
-                color: const Color(0xffdfbbb0),
-                route: '/health-care-stress-detail',
-                child: stressScore == null || stressScore <= 0
-                    ? const LocalText('데이터 없음', style: detailStyle)
-                    : Wrap(
-                        spacing: 12,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            digits.format(stressScore),
-                            style: titleStyle.copyWith(
-                              fontSize: 32,
-                              height: 1.16,
-                            ),
-                          ),
-                          LocalText(
-                            '링 추정 점수',
-                            style: rowStyle.copyWith(
-                              color: const Color(0xffe5cfc7),
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
-              const SizedBox(height: 8),
-              _MetricTile(
-                '수면',
-                slept ? '${_sleep!.$1} h  ${_sleep!.$2} m' : null,
-                icon: sh.LucideIcons.moon,
-                color: const Color(0xffbcc9e3),
-                route: '/health-care-sleep-detail',
-              ),
-              const sh.Divider(),
-              _MetricTile(
-                '혈중산소포화도',
-                spo2 != null && spo2 > 0 && spo2 <= 100 ? '$spo2 %' : null,
-                icon: sh.LucideIcons.droplets,
-                color: const Color(0xffa2ccc8),
-                route: '/health-oxygen-detail',
-              ),
-              const sh.Divider(),
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: PicAction(
-                  '새로고침',
-                  quiet: true,
-                  icon: sh.LucideIcons.refreshCw,
-                  onPressed: _loading || _refreshing ? null : _refreshFromUser,
+              PicPanel(
+                key: const ValueKey('health-sleep-section'),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _MetricTile(
+                  '수면',
+                  slept
+                      ? '${digits.format(_sleep!.$1)} h  ${digits.format(_sleep!.$2)} m'
+                      : null,
+                  icon: sh.LucideIcons.moon,
+                  color: const Color(0xffbcc9e3),
+                  route: '/health-care-sleep-detail',
                 ),
               ),
             ],
@@ -404,9 +428,10 @@ class _MetricTile extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.route,
+    this.contextLabel,
   });
   final String label, route;
-  final String? value;
+  final String? value, contextLabel;
   final IconData icon;
   final Color color;
   @override
@@ -431,6 +456,16 @@ class _MetricTile extends StatelessWidget {
             ),
           )
         : LocalText(label, style: rowStyle);
+    final titleWithContext = contextLabel == null || value == null
+        ? title
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              title,
+              const SizedBox(height: 3),
+              LocalText(contextLabel!, style: detailStyle),
+            ],
+          );
     return sh.GhostButton(
       density: sh.ButtonDensity.compact,
       onPressed: () => Navigator.pushNamed(context, route),
@@ -450,13 +485,13 @@ class _MetricTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (large) ...[
-                    title,
+                    titleWithContext,
                     const SizedBox(height: 6),
                     reading,
                   ] else
                     Row(
                       children: [
-                        Expanded(child: title),
+                        Expanded(child: titleWithContext),
                         const SizedBox(width: 10),
                         Flexible(
                           child: Align(
@@ -487,6 +522,7 @@ class _MetricTile extends StatelessWidget {
 
 class _SummaryModule extends StatelessWidget {
   const _SummaryModule({
+    super.key,
     required this.label,
     required this.contextLabel,
     required this.icon,

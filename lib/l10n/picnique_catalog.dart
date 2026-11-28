@@ -52,6 +52,10 @@ const _messages = r'''
 처음 관측된 시각|First observed|Primer registro|Primeiro registro|Prima rilevazione
 처음 관측된 기간|First observed in|Primer periodo registrado|Primeiro período registrado|Primo periodo rilevato
 측정 요약|Measurement summary|Resumen de mediciones|Resumo das medições|Riepilogo misurazioni
+건강 지표|Health metrics|Indicadores de salud|Indicadores de saúde|Indicatori di salute
+일상 기록|Daily records|Registros diarios|Registros diários|Registri quotidiani
+기기 관리|Device settings|Ajustes del dispositivo|Configurações do dispositivo|Impostazioni del dispositivo
+앱 관리|App settings|Ajustes de la aplicación|Configurações do aplicativo|Impostazioni dell’app
 건강 요약|Health summary|Resumen de salud|Resumo de saúde|Riepilogo salute
 날짜 선택|Choose a date|Elegir fecha|Escolher data|Scegli la data
 이전 달|Previous month|Mes anterior|Mês anterior|Mese precedente
@@ -80,6 +84,7 @@ const _messages = r'''
 아직 발견된 스마트링이 없어요|No rings found yet.|Aún no se han encontrado anillos.|Nenhum anel encontrado ainda.|Non è stato ancora trovato alcun anello.
 최근 연결한 기기|Recently connected|Conectado recientemente|Conectado recentemente|Collegato di recente
 최근 연결된 기기|Recently connected|Conectado recientemente|Conectado recentemente|Collegato di recente
+연결됨|Connected|Conectado|Conectado|Collegato
 연결된 스마트링|Connected ring|Anillo conectado|Anel conectado|Anello collegato
 연결된 스마트링 없음|No ring connected|Ningún anillo conectado|Nenhum anel conectado|Nessun anello collegato
 자동 재연결 대기|Waiting to reconnect|En espera de reconexión|Aguardando reconexão|In attesa di riconnessione
@@ -534,7 +539,12 @@ final _patterns = <(RegExp, List<String>)>[
   ),
   (
     RegExp(r'^링 추정 스트레스 점수: (\d+(?:\.\d+)?)점$'),
-    ['Ring-estimated stress score: {1} pts', 'Puntuación de estrés estimada por el anillo: {1} pts.', 'Pontuação de estresse estimada pelo anel: {1} pts.', 'Punteggio di stress stimato dall’anello: {1} pt'],
+    [
+      'Ring-estimated stress score: {1} pts',
+      'Puntuación de estrés estimada por el anillo: {1} pts.',
+      'Pontuação de estresse estimada pelo anel: {1} pts.',
+      'Punteggio di stress stimato dall’anello: {1} pt',
+    ],
   ),
   (
     RegExp(r'^버전 (.+) \((.+)\)$'),
