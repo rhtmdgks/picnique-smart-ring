@@ -1,9 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show ClipOp;
-
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart' show DateFormat;
-
 import '../../../core/enum/sleep.dart';
 import '../../../core/models/sleep.dart';
 import '../../../l10n/picnique_locale.dart';
@@ -67,8 +65,9 @@ class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
     final tr = PicniqueStrings.of(context).translate;
     final locale = Localizations.localeOf(context);
     final clock = DateFormat.Hm(locale.toLanguageTag());
-    String stageName(SleepType type) =>
-        tr(_lanes.firstWhere((lane) => lane.$1 == type).$2);
+    String stageName(SleepType type) => locale.languageCode == 'ko'
+        ? type.koreanChartLabel
+        : tr(_lanes.firstWhere((lane) => lane.$1 == type).$2);
     final caption = selected == null
         ? tr('수면 단계')
         : stageName(selected.sleepType);

@@ -1,3 +1,4 @@
+import 'package:picnique_rosary_healthcare_smartring/core/enum/sleep.dart';
 import 'dart:math';
 
 import 'package:fl_chart/fl_chart.dart';
@@ -494,17 +495,27 @@ class _StackedBarGraphState extends State<StackedBarGraph> {
                             '${(indexDate.year % 100).toString().padLeft(2, '0')}년 ${indexDate.month}월\n';
                       }
 
-                      final Map<Color, String> sleepStageNames = {
-                        AppColors.lightGray: "깸",
-                        AppColors.lightPurple: '얕은 수면',
-                        AppColors.purple: '렘 수면',
-                        AppColors.darkPurple: '깊은 수면',
+                      final korean =
+                          Localizations.localeOf(context).languageCode == 'ko';
+                      final typesByColor = {
+                        AppColors.lightGray: SleepType.awake,
+                        AppColors.lightPurple: SleepType.shallow,
+                        AppColors.purple: SleepType.rem,
+                        AppColors.darkPurple: SleepType.deep,
                       };
+                      String stageLabel(SleepType stage) => korean
+                          ? stage.koreanChartLabel
+                          : switch (stage) {
+                              SleepType.awake => '깸',
+                              SleepType.shallow => '얕은 수면',
+                              SleepType.rem => '렘 수면',
+                              SleepType.deep => '깊은 수면',
+                            };
 
-                      final Map<String, int> stageDurations = {};
+                      final Map<SleepType, int> stageDurations = {};
                       for (final barRod in group.barRods) {
                         for (final stackItem in barRod.rodStackItems) {
-                          final stageName = sleepStageNames[stackItem.color];
+                          final stageName = typesByColor[stackItem.color];
                           if (stageName != null) {
                             final duration = (stackItem.toY - stackItem.fromY)
                                 .abs()
@@ -572,10 +583,10 @@ class _StackedBarGraphState extends State<StackedBarGraph> {
                       ];
 
                       if (widget.unitX == UnitX.month) {
-                        final shallow = stageDurations['얕은 수면'] ?? 0;
-                        final rem = stageDurations['렘 수면'] ?? 0;
-                        final deep = stageDurations['깊은 수면'] ?? 0;
-                        final awake = stageDurations['깸'] ?? 0;
+                        final shallow = stageDurations[SleepType.shallow] ?? 0;
+                        final rem = stageDurations[SleepType.rem] ?? 0;
+                        final deep = stageDurations[SleepType.deep] ?? 0;
+                        final awake = stageDurations[SleepType.awake] ?? 0;
                         final totalSleep = shallow + rem + deep;
 
                         String addLine(String label, int ms) {
@@ -585,10 +596,38 @@ class _StackedBarGraphState extends State<StackedBarGraph> {
 
                         final tooltipText = StringBuffer()
                           ..write(addLine('평균 총 수면시간', totalSleep))
-                          ..write(addLine('평균 깸 시간', awake))
-                          ..write(addLine('평균 얕은수면시간', shallow))
-                          ..write(addLine('평균 렘수면 시간', rem))
-                          ..write(addLine('평균 깊은수면시간', deep));
+                          ..write(
+                            addLine(
+                              korean
+                                  ? '평균 ${stageLabel(SleepType.awake)}'
+                                  : '평균 깸 시간',
+                              awake,
+                            ),
+                          )
+                          ..write(
+                            addLine(
+                              korean
+                                  ? '평균 ${stageLabel(SleepType.shallow)}'
+                                  : '평균 얕은수면시간',
+                              shallow,
+                            ),
+                          )
+                          ..write(
+                            addLine(
+                              korean
+                                  ? '평균 ${stageLabel(SleepType.rem)}'
+                                  : '평균 렘수면 시간',
+                              rem,
+                            ),
+                          )
+                          ..write(
+                            addLine(
+                              korean
+                                  ? '평균 ${stageLabel(SleepType.deep)}'
+                                  : '평균 깊은수면시간',
+                              deep,
+                            ),
+                          );
 
                         children.add(
                           TextSpan(
@@ -604,18 +643,21 @@ class _StackedBarGraphState extends State<StackedBarGraph> {
                           ),
                         );
 
-                        sleepStageNames.forEach((color, name) {
-                          final duration = stageDurations[name] ?? 0;
+                        for (final stage in typesByColor.values) {
+                          final duration = stageDurations[stage] ?? 0;
                           if (duration > 0) {
                             final durationStr = formatDuration(duration);
                             children.add(
-                              TextSpan(text: '\n$name: ', style: stageStyle),
+                              TextSpan(
+                                text: '\n${stageLabel(stage)}: ',
+                                style: stageStyle,
+                              ),
                             );
                             children.add(
                               TextSpan(text: durationStr, style: durationStyle),
                             );
                           }
-                        });
+                        }
                       }
 
                       return BarTooltipItem(

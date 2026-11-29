@@ -279,14 +279,15 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
   }
 
   Widget _stageLegend() {
-    Widget item(Color color, String label) => Row(
+    final korean = Localizations.localeOf(context).languageCode == 'ko';
+    Widget item(Color color, SleepType stage, String label) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(color: color, width: 16, height: 16),
         const SizedBox(width: 8),
         Flexible(
-          child: LocalText(
-            label,
+          child: Text(
+            korean ? stage.koreanChartLabel : picniqueTr(context, label),
             style: const TextStyle(color: Colors.white, fontSize: 16),
           ),
         ),
@@ -299,9 +300,9 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
         spacing: 12,
         runSpacing: 8,
         children: [
-          item(const Color(0xFFBB8EFA), "얕은 수면"),
-          item(AppColors.purple, "렘 수면"),
-          item(const Color(0xFF500EAD), "깊은 수면"),
+          item(const Color(0xFFBB8EFA), SleepType.shallow, "얕은 수면"),
+          item(AppColors.purple, SleepType.rem, "렘 수면"),
+          item(const Color(0xFF500EAD), SleepType.deep, "깊은 수면"),
         ],
       ),
     );

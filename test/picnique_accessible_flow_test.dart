@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:async';
-
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity/activity_goal_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_bar_chart.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_sleep_timeline_chart.dart';
@@ -8,9 +7,7 @@ import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/vital_history.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_session_arbiter.dart';
 import 'package:rwfit_ble/rwfit_ble.dart' show TimedConfig, SyncResult;
-
 import 'dart:math' as math;
-
 import 'package:intl/intl.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/sub/health_care_activity_screen.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/sub/health_care_stress_screen.dart';
@@ -19,7 +16,6 @@ import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/range_to
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/real_time_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/vital_range_summary.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/vital_history_chart.dart';
-
 import 'dart:ui' as ui;
 
 import 'package:drift/native.dart';
@@ -72,10 +68,12 @@ Future<void> capture(WidgetTester t, String name) async {
     final image = await boundary.toImage(pixelRatio: 2);
     try {
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      final dir = await Directory('build/shadcn-previews')
-          .create(recursive: true);
-      await File('${dir.path}/$name.png')
-          .writeAsBytes(data!.buffer.asUint8List());
+      final dir = await Directory(
+        'build/shadcn-previews',
+      ).create(recursive: true);
+      await File(
+        '${dir.path}/$name.png',
+      ).writeAsBytes(data!.buffer.asUint8List());
     } finally {
       image.dispose();
     }
@@ -171,8 +169,9 @@ Future<void> captureFullPage(
         );
         try {
           final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
-          await File('build/shadcn-previews/$name.png')
-              .writeAsBytes(png.buffer.asUint8List());
+          await File(
+            'build/shadcn-previews/$name.png',
+          ).writeAsBytes(png.buffer.asUint8List());
         } finally {
           image.dispose();
         }
@@ -552,7 +551,8 @@ void main() {
       expect(
         find.text('스마트링 연결'),
         findsNothing,
-        reason: 'selected confirmed ring returns to Settings without waiting for battery',
+        reason:
+            'selected confirmed ring returns to Settings without waiting for battery',
       );
       expect(find.text('시스템 설정'), findsOneWidget);
       expect(pendingBattery.isCompleted, isFalse);
@@ -1580,13 +1580,7 @@ void main() {
             expect(block.top - previous.bottom, 18);
           }
           if (stacked) {
-            final stageName = switch (type) {
-              SleepType.awake => '깨어',
-              SleepType.rem => 'REM',
-              SleepType.shallow => '얕은',
-              SleepType.deep => '깊은',
-            };
-            final label = t.getRect(find.text(stageName));
+            final label = t.getRect(find.text(type.koreanChartLabel));
             expect(block.top - label.bottom, greaterThanOrEqualTo(9));
           }
           for (final (i, stage) in stages.indexed) {
@@ -1608,13 +1602,13 @@ void main() {
 
       checkSleepGeometry(stacked: false);
       await captureFullPage(t, sleepPlot, 'measurement-sleep');
-      for (final label in ['깨어', 'REM', '얕은', '깊은']) {
+      for (final label in ['깨어남', 'REM수면', '가벼운 잠', '깊은잠']) {
         expect(find.text(label), findsOneWidget);
       }
       dispatcher.textScaleFactorTestValue = 2;
       t.view.physicalSize = const Size(320, 780);
       await t.pumpAndSettle();
-      for (final label in ['깨어', 'REM', '얕은', '깊은']) {
+      for (final label in ['깨어남', 'REM수면', '가벼운 잠', '깊은잠']) {
         final text = find.text(label);
         await reveal(text, alignment: .3);
         expect(t.getRect(text).left, greaterThan(0));
@@ -1639,8 +1633,8 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.text('23:30 – 00:25'), findsOneWidget);
-      expect(t.getSemantics(sleepPlot).value, startsWith('깊은'));
-      expect(find.text('깊은'), findsNWidgets(2));
+      expect(t.getSemantics(sleepPlot).value, startsWith('깊은잠'));
+      expect(find.text('깊은잠'), findsNWidgets(2));
       for (var i = 1; i <= 5; i++) {
         final wake = DateTime(now.year, now.month, now.day - i, 7);
         final sleepStart = wake.subtract(const Duration(hours: 5));
@@ -1858,8 +1852,9 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('건강 지표'), findsNothing);
       await tab(1);
-      final bottomScroller = Scrollable.of(t.element(find.text('심박수')))
-          .position;
+      final bottomScroller = Scrollable.of(
+        t.element(find.text('심박수')),
+      ).position;
       bottomScroller.jumpTo(bottomScroller.maxScrollExtent);
       await t.pumpAndSettle();
       expect(
@@ -2089,8 +2084,9 @@ void main() {
         }
         nav.pushNamed('/system-setting');
         await t.pumpAndSettle();
-        final tr = PicniqueStrings.of(t.element(find.byType(sh.Scaffold).last))
-            .translate;
+        final tr = PicniqueStrings.of(
+          t.element(find.byType(sh.Scaffold).last),
+        ).translate;
         for (final title in [
           '개인정보 처리방침',
           '서비스 이용약관',

@@ -1,8 +1,15 @@
 enum SleepType {
   awake, // 깬
   shallow, // 얕은 수면
-  deep,    // 깊은 수면
-  rem,     // 렘 수면
+  deep, // 깊은 수면
+  rem; // 렘 수면
+
+  String get koreanChartLabel => switch (this) {
+    SleepType.awake => '깨어남',
+    SleepType.rem => 'REM수면',
+    SleepType.shallow => '가벼운 잠',
+    SleepType.deep => '깊은잠',
+  };
 }
 
 /// 수면 세션 분류 — 표시 분류는 `user_kind ?? auto_kind`.
