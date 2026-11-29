@@ -38,8 +38,8 @@ checks the callback payload and return code, **not the percentage**:
 | Native callback | Flutter event |
 | --- | --- |
 | code 0, payload other than exact string `Finished` | `rwfit:otaProgress`, even at 1.0 |
-| code 0, payload string `Finished` | `rwfit:otaFinish`, code 0 |
-| any nonzero code | `rwfit:otaFinish`, original numeric error code |
+| code 0, payload string `Finished` | `rwfit:otaFinish`, empty success payload |
+| any nonzero code | `rwfit:otaFinish`, `code` field with the original numeric error |
 
 The patched bridge rejects empty images, overlapping submissions and
 disconnected rings. A binding change or a superseded/terminal attempt may

@@ -205,12 +205,12 @@
                 dispatch_async(dispatch_get_main_queue(), ^{
                     if (![self.otaAttempt isEqual:attempt] || self.bindingGeneration != generation || self.bindingCleared) return;
                     // RWFit demo: upload may reach 100% before validation or reboot.
-                    PicniqueOtaTerminal terminal = PicniqueClassifyOtaCallback(code, data);
-                    if (terminal == PicniqueOtaPending) {
+                    NSDictionary *finish = PicniqueOtaFinishPayload(code, data);
+                    if (!finish) {
                         [self fire:@"rwfit:otaProgress" data:@{@"progress": @(progress)}];
                     } else {
                         self.otaAttempt = nil;
-                        [self fire:@"rwfit:otaFinish" data:@{@"code": @(code)}];
+                        [self fire:@"rwfit:otaFinish" data:finish];
                     }
                 });
             }];

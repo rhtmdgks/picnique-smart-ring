@@ -3,13 +3,13 @@
 #include <assert.h>
 int main(void) {
     @autoreleasepool {
-        assert(PicniqueClassifyOtaCallback(0, nil) == PicniqueOtaPending);
-        assert(PicniqueClassifyOtaCallback(0, @1) == PicniqueOtaPending);
-        assert(PicniqueClassifyOtaCallback(0, @"100%") == PicniqueOtaPending);
-        assert(PicniqueClassifyOtaCallback(0, @"finished") == PicniqueOtaPending);
-        assert(PicniqueClassifyOtaCallback(0, @"Finished") == PicniqueOtaDidFinish);
-        assert(PicniqueClassifyOtaCallback(-1, @"Finished") == PicniqueOtaFailed);
-        assert(PicniqueClassifyOtaCallback(1, nil) == PicniqueOtaFailed);
+        assert(PicniqueOtaFinishPayload(0, nil) == nil);
+        assert(PicniqueOtaFinishPayload(0, @1) == nil);
+        assert(PicniqueOtaFinishPayload(0, @"100%") == nil);
+        assert(PicniqueOtaFinishPayload(0, @"finished") == nil);
+        assert([PicniqueOtaFinishPayload(0, @"Finished") isEqualToDictionary:@{}]);
+        assert([PicniqueOtaFinishPayload(-1, @"Finished") isEqualToDictionary:@{@"code": @(-1)}]);
+        assert([PicniqueOtaFinishPayload(1, nil) isEqualToDictionary:@{@"code": @(1)}]);
     }
     return 0;
 }
