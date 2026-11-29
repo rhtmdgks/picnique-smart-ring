@@ -46,7 +46,9 @@ void main() {
     session.dispose();
   });
 
-  testWidgets('RWFit has no check or enabled install', (tester) async {
+  testWidgets('RWFit without a configured session fails closed', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       sh.ShadcnApp(
         theme: picniqueTheme,

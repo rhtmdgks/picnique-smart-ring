@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 
 import '../ring/firmware_update_check.dart';
+import '../integrations/rwfit/ring_backend.dart';
+import 'rwfit_ota_screen.dart';
 import '../ring/repository/ring_repository.dart';
 import '../widgets/picnique_ui.dart';
 
@@ -35,10 +37,11 @@ class FirmwareUpdateScreen extends StatefulWidget {
     readVersions: () => throw UnsupportedError('Platform/backend'),
   );
 
-  static FirmwareUpdateScreen forBackend({
-    required bool isRwfit,
-    required bool isIOS,
-  }) {
+  static Widget forBackend({required bool isRwfit, required bool isIOS}) {
+    final ring = RingBackend.rwfit;
+    if (isRwfit && ring != null) {
+      return RwfitOtaScreen(ota: ring.ota, linkChanges: ring);
+    }
     final enabled = !isRwfit && isIOS;
     return FirmwareUpdateScreen(
       checker: enabled ? _iosQring : _unsupported,
