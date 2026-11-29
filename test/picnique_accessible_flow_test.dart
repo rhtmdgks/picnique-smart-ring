@@ -16,6 +16,7 @@ import 'package:picnique_rosary_healthcare_smartring/screens/sub/health_care_str
 import 'package:picnique_rosary_healthcare_smartring/core/enum/sleep.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/range_toggle.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/real_time_card.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/vital_range_summary.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/vital_history_chart.dart';
 
 import 'dart:ui' as ui;
@@ -2185,8 +2186,32 @@ void main() {
       expect(history.high, maximum);
       expect(reading(), '$last  $unit');
       final summary = find.byKey(ValueKey('$id-stat-average'));
+      void expectCenteredSummary() {
+        final panel = find.ancestor(
+          of: summary,
+          matching: find.byType(VitalRangeSummary),
+        );
+        final heading = find
+            .descendant(of: panel, matching: find.byType(Text))
+            .first;
+        expect(t.widget<Text>(heading).textAlign, TextAlign.center);
+        expect(t.getCenter(heading).dx, closeTo(t.getCenter(panel).dx, .5));
+        for (final stat in ['minimum', 'average', 'maximum']) {
+          final cell = find.byKey(ValueKey('$id-stat-$stat'));
+          final lines = find.descendant(of: cell, matching: find.byType(Text));
+          expect(lines, findsAtLeastNWidgets(2));
+          for (final line in lines.evaluate()) {
+            expect((line.widget as Text).textAlign, TextAlign.center);
+            final box = line.renderObject! as RenderBox;
+            final x = box.localToGlobal(box.size.center(Offset.zero)).dx;
+            expect(x, closeTo(t.getCenter(cell).dx, .5));
+          }
+        }
+      }
+
       await reveal(chart, alignment: .12);
       expect(find.text('측정 요약'), findsOneWidget);
+      expectCenteredSummary();
       expect(
         t.getSemantics(summary).label,
         contains('${history.average} $unit'),
@@ -2245,6 +2270,7 @@ void main() {
         expect(t.getRect(summary).right, lessThan(320), reason: code);
         expect(t.getSize(plot).width, greaterThan(190), reason: code);
         expect(t.takeException(), isNull, reason: '$metric: $code');
+        expectCenteredSummary();
         if (metric == DataType.Stress && code == 'de') {
           await captureFullPage(t, chart, 'measurement-stress-de-200');
         }

@@ -47,8 +47,9 @@ class VitalRangeSummary extends StatelessWidget {
       return '${tr('처음 관측된 기간')} · $range';
     }
 
-    final averageNote = tr('이 기간의 측정 {n}회로 계산했어요.')
-        .replaceAll('{n}', number.format(history.count));
+    final averageNote = tr(
+      '이 기간의 측정 {n}회로 계산했어요.',
+    ).replaceAll('{n}', number.format(history.count));
     final readings = [
       (
         id: 'minimum',
@@ -100,6 +101,7 @@ class VitalRangeSummary extends StatelessWidget {
         compact && locale == 'de'
             ? title.replaceFirst('Mess', 'Mess\u00ad')
             : title,
+        textAlign: compact ? TextAlign.center : null,
         style: compact
             ? detailStyle.copyWith(fontSize: 14, fontWeight: FontWeight.w600)
             : titleStyle,
@@ -233,13 +235,17 @@ class _Statistic extends StatelessWidget {
     );
     final value = across
         ? Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(reading, style: readingStyle),
-              Text(unit, style: detailStyle.copyWith(fontSize: 12)),
+              Text(reading, textAlign: TextAlign.center, style: readingStyle),
+              Text(
+                unit,
+                textAlign: TextAlign.center,
+                style: detailStyle.copyWith(fontSize: 12),
+              ),
             ],
           )
         : Text.rich(
+            textAlign: compact ? TextAlign.center : null,
             TextSpan(
               children: [
                 TextSpan(text: reading, style: readingStyle),
@@ -254,7 +260,11 @@ class _Statistic extends StatelessWidget {
             ),
           );
     final title = compact
-        ? Text(name, style: detailStyle.copyWith(fontSize: 13, height: 1.2))
+        ? Text(
+            name,
+            textAlign: TextAlign.center,
+            style: detailStyle.copyWith(fontSize: 13, height: 1.2),
+          )
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -279,7 +289,9 @@ class _Statistic extends StatelessWidget {
                 MediaQuery.textScalerOf(context).scale(16) >= 24 ||
                 box.maxWidth < (compact ? 155 : 218);
             return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: compact
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.start,
               children: [
                 if (stacked) ...[
                   title,
@@ -287,10 +299,16 @@ class _Statistic extends StatelessWidget {
                   value,
                 ] else
                   Row(
+                    mainAxisAlignment: compact
+                        ? MainAxisAlignment.center
+                        : MainAxisAlignment.start,
                     children: [
-                      Expanded(child: title),
+                      Flexible(
+                        fit: compact ? FlexFit.loose : FlexFit.tight,
+                        child: title,
+                      ),
                       const SizedBox(width: 8),
-                      value,
+                      if (compact) Flexible(child: value) else value,
                     ],
                   ),
                 if (!compact) ...[
