@@ -110,6 +110,22 @@ class RwfitSession extends ChangeNotifier {
   String identity(BleDevice d) => rwfitIdentity(d);
   void _changed() { if (!_disposed) notifyListeners(); }
 
+  bool _differentPeer(BleDevice target, String? uuid, String? mac) {
+    if ((target.uuid?.isNotEmpty ?? false) && (uuid?.isNotEmpty ?? false)) {
+      return target.uuid!.toLowerCase() != uuid!.toLowerCase();
+    }
+    return target.mac.isNotEmpty && (mac?.isNotEmpty ?? false) &&
+        target.mac.toLowerCase() != mac!.toLowerCase();
+  }
+
+  void _invalidateReadyLink() {
+    if (capabilities == null) return;
+    _connectionEpoch++;
+    capabilities = null;
+    battery = null;
+    _changed();
+  }
+
   Future<void> initialize() => _initializing ??= _initialize().catchError((Object e) async {
     for (final subscription in _subscriptions) { await subscription.cancel(); }
     _subscriptions.clear();
@@ -131,20 +147,20 @@ class RwfitSession extends ChangeNotifier {
     }, onError: _scanStreamError));
     _subscriptions.add(_sdk.onConnectState.listen((event) {
       final target = device;
-      final eventUuid = event.uuid;
-      final eventMac = event.mac;
-      if (target != null) {
-        final expectedUuid = target.uuid;
-        if (expectedUuid != null && expectedUuid.isNotEmpty &&
-            eventUuid != null && eventUuid.isNotEmpty &&
-            eventUuid.toLowerCase() != expectedUuid.toLowerCase()) return;
-        if ((expectedUuid == null || expectedUuid.isEmpty) &&
-            eventMac != null && eventMac.isNotEmpty && target.mac.isNotEmpty &&
-            eventMac.toLowerCase() != target.mac.toLowerCase()) return;
+      if (target != null && _differentPeer(target, event.uuid, event.mac)) {
+        if (event.state == ConnectState.connecting || event.state == ConnectState.connected) {
+          _invalidateReadyLink();
+        }
+        return;
       }
       final wasConnected = connected;
       state = event.state;
       debugPrint('[RWFIT_LINK] native state=${state.name}; operation=${_measurement?.name ?? (syncing ? "history" : "none")}');
+      if (state == ConnectState.connecting && capabilities != null) {
+        // Some native reconnects report connecting without first reporting a loss.
+        _invalidateReadyLink();
+        return;
+      }
       if (state == ConnectState.failed || state == ConnectState.disconnected) {
         _connectionEpoch++;
         capabilities = null;
@@ -162,7 +178,10 @@ class RwfitSession extends ChangeNotifier {
       final same = (current.uuid?.isNotEmpty ?? false)
           ? menu.uuid?.toLowerCase() == current.uuid?.toLowerCase()
           : current.mac.isNotEmpty && menu.mac.toLowerCase() == current.mac.toLowerCase();
-      if (!same) return;
+      if (!same) {
+        if (_differentPeer(current, menu.uuid, menu.mac)) _invalidateReadyLink();
+        return;
+      }
       capabilities = menu;
       state = ConnectState.connected;
       if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();

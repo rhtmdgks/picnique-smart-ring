@@ -80,12 +80,29 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(s.ota.phase, OtaPhase.available);
+      // A native reconnect can begin before a disconnect event reaches Dart.
+      // Old capability data must not arm installation on the next connection.
+      await emit('connectState', {'state': 'connecting', 'mac': d.mac});
+      await emit('connectState', {'state': 'connected', 'mac': d.mac});
+      expect(s.ready, isFalse);
+      await emit('functionMenu', d.toMap());
+      expect(s.ota.fresh, isFalse);
+      expect(find.byKey(const Key('ota-install')), findsNothing);
+      // A different peer reporting ready invalidates cached identity too.
+      await emit('functionMenu', {'mac': 'f0:00:00:00:00:02'});
+      expect(s.ready, isFalse);
+      await emit('functionMenu', d.toMap());
+      await tester.tap(find.text('공식 업데이트 확인'));
+      await tester.pump();
+      expect(s.ota.phase, OtaPhase.available);
       await tester.tap(find.byKey(const Key('ota-install')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('ota-confirm')));
       await tester.pump();
       expect(commands.where((c) => c == 'ringOta'), hasLength(1));
       expect(RingSessionArbiter.instance.mode, RingSessionMode.firmwareUpdate);
+      await expectLater(s.scan(), throwsStateError);
+      await expectLater(s.connect(d), throwsStateError);
       await expectLater(s.measure(RealtimeMetric.hr), throwsStateError);
       await expectLater(s.syncHistory(), throwsStateError);
       await expectLater(s.reconnectSaved(), throwsStateError);
