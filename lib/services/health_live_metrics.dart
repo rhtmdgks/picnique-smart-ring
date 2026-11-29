@@ -6,6 +6,8 @@ class HealthLiveMetrics with ChangeNotifier {
   int? _heartRate;
   int? _spo2;
   int? _stress;
+  int _manualRevision = 0;
+  int get manualRevision => _manualRevision;
 
   int? get heartRate => _heartRate;
   int? get spo2 => _spo2;
@@ -23,6 +25,7 @@ class HealthLiveMetrics with ChangeNotifier {
       default:
         return;
     }
+    _manualRevision++;
     notifyListeners();
   }
 
@@ -58,6 +61,7 @@ class HealthLiveMetrics with ChangeNotifier {
   }
 
   void clear() {
+    _manualRevision++;
     _heartRate = null;
     _spo2 = null;
     _stress = null;

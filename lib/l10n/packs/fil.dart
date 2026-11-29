@@ -1,4 +1,5 @@
 const filMessages = r'''
+측정 데이터|Mga naitalang sukat
 언어|Wika
 시스템 설정 따르기|Sundin ang setting ng telepono
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Gagamitin ang wikang itinakda para sa app o sa telepono.

@@ -85,6 +85,8 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
     }
   }
 
+  int? _provisional;
+
   Future<void> _handleMeasure(BuildContext context) async {
     if (_measuring) return;
     HapticFeedback.lightImpact();
@@ -118,7 +120,18 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
           _ => throw UnsupportedError('지원하지 않는 측정입니다.'),
         };
         // The RWFit session serializes measurement and persists the final sample.
-        await rwfit.measure(metric);
+        void onSample() {
+          if (!mounted) return;
+          final value = rwfit.provisionalMeasurement(metric)?.value.round();
+          if (value != _provisional) setState(() => _provisional = value);
+        }
+
+        rwfit.addListener(onSample);
+        try {
+          await rwfit.measure(metric);
+        } finally {
+          rwfit.removeListener(onSample);
+        }
         final value = rwfit.latestMeasurement?.value;
         if (value == null || !value.isFinite || value <= 0) {
           throw StateError('유효한 측정값을 받지 못했습니다.');
@@ -147,7 +160,11 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
     } catch (e) {
       if (context.mounted) _report('측정 중 문제가 발생했어요.\n잠시 후 다시 시도해 주세요.');
     } finally {
-      if (mounted) setState(() => _measuring = false);
+      if (mounted)
+        setState(() {
+          _measuring = false;
+          _provisional = null;
+        });
     }
   }
 
@@ -182,7 +199,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
               const SizedBox(width: 10),
               Expanded(
                 child: LocalText(
-                  heart ? '최근 측정' : '실시간 데이터',
+                  widget.isButtonExist ? '최근 측정' : '측정 데이터',
                   style: rowStyle.copyWith(color: inkColor),
                 ),
               ),
@@ -197,6 +214,19 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
           if (widget.bottomWidget != null) widget.bottomWidget!,
           if (widget.isButtonExist) ...[
             const SizedBox(height: 16),
+            if (_provisional case final value?)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  '${picniqueTr(context, '측정 중…')}  $value ${switch (widget.dataType) {
+                    DataType.HeartRate => 'bpm',
+                    DataType.Oxygen => '%',
+                    _ => picniqueTr(context, '점'),
+                  }}',
+                  key: const ValueKey('manual-provisional-reading'),
+                  style: supporting,
+                ),
+              ),
             if (_feedback != null || _measuring)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),

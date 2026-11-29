@@ -86,6 +86,10 @@ class RwfitSession extends ChangeNotifier {
   RealtimeMetric? _measurement;
   final List<SyncResult> history = [];
   RealtimeData? latestMeasurement;
+
+  RealtimeData? provisionalMeasurement(RealtimeMetric metric) =>
+      _measurement == metric && _measureArmed && ready && _operation?.isCompleted == false
+      ? latestMeasurement : null;
   TouchEvent? lastTouch;
   int singleTaps = 0;
 
@@ -168,7 +172,8 @@ class RwfitSession extends ChangeNotifier {
         RealtimeMetric.bloodPressure: HealthType.bloodBp,
         RealtimeMetric.temperature: HealthType.temperature,
       }[_measurement];
-      if (data.type != expected || !data.value.isFinite || data.value <= 0) return;
+      if (data.type != expected || !data.value.isFinite || data.value <= 0 ||
+          ((data.type == HealthType.bloodOxy || data.type == HealthType.pressure) && data.value > 100)) return;
       latestMeasurement = data;
       if (_measureFinished) _operation!.complete();
       _changed();
@@ -177,12 +182,16 @@ class RwfitSession extends ChangeNotifier {
       if (!_measureArmed || _measurement == null || _operation?.isCompleted != false) return;
       if (!result.isSuccess) {
         _operation!.completeError(StateError('측정이 완료되지 않았습니다 (SDK ${result.errorCode}).'));
+        _changed();
         return;
       }
       _measureFinished = true;
       // iOS completion contains neither a metric nor a success value.
       // Never persist without a valid sample of the requested metric.
-      if (latestMeasurement != null) _operation!.complete();
+      if (latestMeasurement != null) {
+        _operation!.complete();
+        _changed();
+      }
     }, onError: _recordError));
     _subscriptions.add(_sdk.onSyncResult.listen((result) {
       if (!syncing || _operation?.isCompleted != false) return;

@@ -1,4 +1,5 @@
 const viMessages = r'''
+측정 데이터|Dữ liệu đo đã ghi
 언어|Ngôn ngữ
 시스템 설정 따르기|Theo cài đặt thiết bị
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Dùng ngôn ngữ đã đặt cho ứng dụng hoặc điện thoại.

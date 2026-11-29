@@ -1,4 +1,5 @@
 const deMessages = r'''
+측정 데이터|Aufgezeichnete Messwerte
 언어|Sprache
 시스템 설정 따르기|Sprache des Geräts
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Verwendet die für diese App oder dein Gerät eingestellte Sprache.

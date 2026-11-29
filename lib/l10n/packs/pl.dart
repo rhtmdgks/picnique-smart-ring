@@ -1,4 +1,5 @@
 const plMessages = r'''
+측정 데이터|Zapisane pomiary
 언어|Język
 시스템 설정 따르기|Zgodnie z ustawieniami urządzenia
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Aplikacja używa języka ustawionego dla niej lub dla całego urządzenia.

@@ -14,6 +14,7 @@ const picniqueTranslationCodes = [
 ];
 
 const _messages = r'''
+측정 데이터|Recorded readings|Mediciones registradas|Medições registradas|Misurazioni registrate|Mesures enregistrées
 확인|Confirm|Confirmar|Confirmar|Conferma|Confirmer
 동의|I agree|Doy mi consentimiento|Concordo|Acconsento|J’accepte
 수락|Accept|Aceptar|Aceitar|Accetta|Accepter

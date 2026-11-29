@@ -46,7 +46,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
   @override
   void initState() {
     super.initState();
-    _loadAll();
+    _loadAll(replaceMetrics: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _ring = context.read<Ring>()..addListener(_onRingChanged);
@@ -85,7 +85,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
   }
 
   Future<void> _loadAfterSync(RingSyncStatus status) async {
-    await _loadAll();
+    await _loadAll(replaceMetrics: status == RingSyncStatus.done);
     if (mounted && !_refreshing && _sync?.status == RingSyncStatus.error) {
       setState(() => _error = '스마트링 기록을 가져오지 못했습니다.');
     }
@@ -124,6 +124,8 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
   Future<void> _loadAll({bool replaceMetrics = false}) async {
     if (!mounted) return;
     final request = ++_loadRequest;
+    final metrics = context.read<HealthLiveMetrics>();
+    final revision = metrics.manualRevision;
     setState(() {
       _loading = true;
       _error = null;
@@ -202,11 +204,11 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
       });
 
       if (mounted) {
-        context.read<HealthLiveMetrics>().hydrate(
+        metrics.hydrate(
           heartRate: hr,
           spo2: sp,
           stress: stress,
-          replaceExisting: replaceMetrics,
+          replaceExisting: replaceMetrics && revision == metrics.manualRevision,
         );
       }
     } catch (_) {

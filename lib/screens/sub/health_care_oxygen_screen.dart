@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' show Colors;
 import '../../integrations/rwfit/ring_backend.dart';
 import 'dart:async';
@@ -41,6 +42,8 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
   String _latestLabel = "-";
   String _latestValueText = "-";
   bool _latestLoading = false;
+  DateTime? _sampleDate;
+  int _latestRequest = 0;
 
   final platform = const MethodChannel('com.example.picnique_ring/ble');
   HealthDataRefreshNotifier? _healthRefresh;
@@ -75,6 +78,7 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
   }
 
   Future<void> _reloadLatestFromDb() async {
+    final request = ++_latestRequest;
     try {
       final db = DbManager.I.heartDB;
       final q = db.select(db.bloodOxygenDetails)
@@ -85,35 +89,33 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
         ..limit(1);
 
       final rows = await q.get();
-      if (!mounted) return;
+      if (!mounted || request != _latestRequest) return;
       if (rows.isEmpty) {
         setState(() {
+          _latestLoading = false;
           _latestLabel = '데이터 없음';
+          _sampleDate = null;
           _latestValueText = '-';
         });
         return;
       }
       final r = rows.first;
       setState(() {
+        _latestLoading = false;
         _latestValueText = r.spo2.toString();
-        _latestLabel = _formatAgo(DateTime.now().difference(r.date));
+        _sampleDate = r.date.toLocal();
       });
-    } catch (_) {}
-  }
-
-  String _formatAgo(Duration d) {
-    if (d.inSeconds < 60) return "방금 전";
-    final m = d.inMinutes;
-    if (m < 200) return "${d.inHours * 60 + m}분 전";
-    final h = d.inHours;
-    if (h < 24) {
-      return "$h시간 전";
+    } catch (_) {
+      // Preserve the last successfully loaded measurement.
+    } finally {
+      if (mounted && request == _latestRequest && _latestLoading) {
+        setState(() => _latestLoading = false);
+      }
     }
-    final days = d.inDays;
-    return "$days일 전";
   }
 
   Future<void> _loadLatestOxygen() async {
+    final request = ++_latestRequest;
     setState(() => _latestLoading = true);
     try {
       // 1) 최근 3일 산소 데이터 동기화
@@ -131,20 +133,24 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
         ..limit(1);
 
       final rows = await q.get();
+      if (!mounted || request != _latestRequest) return;
       if (rows.isEmpty) {
         _latestLabel = "데이터 없음";
+        _sampleDate = null;
         _latestValueText = "-";
       } else {
         final r = rows.first;
         _latestValueText = r.spo2.toString();
-        final diff = DateTime.now().difference(r.date);
-        _latestLabel = _formatAgo(diff);
+        _sampleDate = r.date.toLocal();
       }
-    } catch (e) {
+    } catch (_) {
+      if (!mounted || request != _latestRequest) return;
       _latestLabel = "불러오기 오류";
+      _sampleDate = null;
       _latestValueText = "-";
     } finally {
-      if (mounted) setState(() => _latestLoading = false);
+      if (mounted && request == _latestRequest)
+        setState(() => _latestLoading = false);
     }
   }
 
@@ -160,7 +166,13 @@ class _HealthCareOxygenScreenState extends State<HealthCareOxygenScreen> {
               RealTimeDataCard(
                 dataType: DataType.Oxygen,
                 iconSvgPath: "assets/icons/oxygen.svg",
-                realTime: _latestLoading ? "대기 중" : _latestLabel,
+                realTime: _latestLoading
+                    ? "대기 중"
+                    : _sampleDate == null
+                    ? _latestLabel
+                    : DateFormat.yMMMd(
+                        Localizations.localeOf(context).toLanguageTag(),
+                      ).add_jm().format(_sampleDate!),
                 realTimeData: Wrap(
                   crossAxisAlignment: WrapCrossAlignment.end,
                   children: [

@@ -1,4 +1,5 @@
 const swMessages = r'''
+측정 데이터|Vipimo vilivyorekodiwa
 언어|Lugha
 시스템 설정 따르기|Tumia mipangilio ya kifaa
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Inatumia lugha iliyowekwa kwa programu hii au kwenye simu yako.
