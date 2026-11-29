@@ -4,11 +4,15 @@ import 'dart:io';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'rwfit_history_store.dart';
+import 'rwfit_ota.dart';
+import 'rwfit_ota_catalog.dart';
 import 'rwfit_discovery.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
+
+part 'rwfit_session_ota_port.dart';
 
 /// A manual refresh that has not started. Cached readings remain available.
 class RingHistoryRefreshUnavailable implements Exception {
@@ -19,7 +23,14 @@ class RingHistoryRefreshUnavailable implements Exception {
 /// RWFit-only session. Never shares a BLE connection with the legacy QRing bridge.
 /// Contract pinned to the SDK snapshot in Picnique Inc. (be17a8f306e19aa3de2e306c044d94e5d76c691f).
 class RwfitSession extends ChangeNotifier {
-  RwfitSession({required this.store});
+  RwfitSession({required this.store, OtaCatalog? otaCatalog, OtaJournal? otaJournal}) {
+    ota = RwfitOta(_SessionOtaPort(this),
+        catalog: otaCatalog ?? const VendorOtaCatalog(), journal: otaJournal);
+  }
+  late final RwfitOta ota;
+  bool _otaOwner = false;
+  bool _otaQuarantine = false;
+  bool get _otaLocked => _otaOwner || _otaQuarantine;
   final RwfitHistoryStore store;
   BleDevice? savedDevice;
   Future<void> _writes = Future.value();
@@ -28,7 +39,7 @@ class RwfitSession extends ChangeNotifier {
   bool get refreshInFlight => _refreshing != null;
   bool _userDisconnected = false;
   bool get userDisconnected => _userDisconnected;
-  bool get canRefreshHistory => ready && !_userDisconnected && !busy &&
+  bool get canRefreshHistory => ready && !_otaLocked && !_userDisconnected && !busy &&
       !_connecting && !_recovering && !scanInProgress && _pickerDepth == 0 &&
       RingSessionArbiter.instance.backgroundOpsAllowed;
   DateTime? _lastRefresh;
@@ -159,6 +170,7 @@ class RwfitSession extends ChangeNotifier {
     }, onError: _recordError));
     _subscriptions.add(_sdk.onBatteryChanged.listen((b) { battery = b.power; _changed(); }, onError: _recordError));
     _subscriptions.add(_sdk.onTouchEvent.listen((event) {
+      if (_otaLocked) return;
       lastTouch = event;
       if (ready && event.action == TouchAction.singleTap) singleTaps++;
       _changed();
@@ -286,7 +298,7 @@ class RwfitSession extends ChangeNotifier {
 
   Future<void> scan() async {
     if (_scanStarting || scanning) return;
-    if (busy || _connecting || connected) {
+    if (_otaLocked || busy || _connecting || connected) {
       throw StateError('스마트링 연결을 확인하거나 다른 작업이 끝난 뒤 다시 시도해 주세요.');
     }
     _scanStarting = true;
@@ -302,7 +314,7 @@ class RwfitSession extends ChangeNotifier {
       await initialize();
       if (generation != _scanGeneration) return;
       await _waitForIosBluetooth(generation);
-      if (_disposed || _connecting || busy || generation != _scanGeneration) return;
+      if (_otaLocked || _disposed || _connecting || busy || generation != _scanGeneration) return;
       scanning = true;
       _changed();
       await _sdk.startScan();
@@ -351,11 +363,11 @@ class RwfitSession extends ChangeNotifier {
   }
 
   void _scheduleRecovery() {
-    if (_disposed || !_appForeground || !_recoverEnabled || _recovering ||
+    if (_otaLocked || _disposed || !_appForeground || !_recoverEnabled || _recovering ||
         _recoverySpent || _pickerDepth > 0 || _recoveryTimer != null || savedDevice == null) return;
     _recoveryTimer = Timer(const Duration(seconds: 2), () {
       _recoveryTimer = null;
-      if (_disposed || _pickerDepth > 0 || !_appForeground || !_recoverEnabled || connected) return;
+      if (_otaLocked || _disposed || _pickerDepth > 0 || !_appForeground || !_recoverEnabled || connected) return;
       if (busy || _connecting || scanning || _scanStarting ||
           !RingSessionArbiter.instance.backgroundOpsAllowed) {
         // Do not retry forever while another feature owns the transport.
@@ -397,6 +409,7 @@ class RwfitSession extends ChangeNotifier {
     bool reconnect = false,
     VoidCallback? onReady,
   }) async {
+    if (_otaLocked) throw StateError('Firmware update owns this ring');
     if (isReadyFor(target)) {
       onReady?.call();
       return;
@@ -410,7 +423,7 @@ class RwfitSession extends ChangeNotifier {
     required bool reconnect,
     VoidCallback? onReady,
   }) async {
-    if (busy || _connecting || _scanStarting || _disposed) {
+    if (_otaLocked || busy || _connecting || _scanStarting || _disposed) {
       throw StateError('Operation already in progress');
     }
     _connecting = true;
@@ -476,6 +489,7 @@ class RwfitSession extends ChangeNotifier {
   }
 
   Future<void> restoreBinding() async {
+    await ota.restore();
     final prefs = await SharedPreferences.getInstance();
     final encoded = prefs.getString('rwfit.binding.v1');
     if (encoded != null) {
@@ -485,6 +499,7 @@ class RwfitSession extends ChangeNotifier {
     _changed();
   }
   Future<void> reconnectSaved() async {
+    if (_otaLocked) throw StateError('Firmware update owns this ring');
     final saved = savedDevice;
     if (saved == null) throw StateError('저장된 기기가 없습니다.');
     if (ready && device != null &&
@@ -555,7 +570,7 @@ class RwfitSession extends ChangeNotifier {
     Future<T> Function(void Function() checkLink, String preferenceKey) action,
   ) async {
     final current = device;
-    if (!ready || busy || _connecting || current == null ||
+    if (_otaLocked || !ready || busy || _connecting || current == null ||
         !RingSessionArbiter.instance.backgroundOpsAllowed) {
       throw StateError('스마트링 연결을 확인하거나 다른 작업이 끝난 뒤 다시 시도해 주세요.');
     }
@@ -630,7 +645,7 @@ class RwfitSession extends ChangeNotifier {
 
   void _begin() {
     if (!ready) throw StateError('Wait for the device capability table or reconnect');
-    if (busy || _connecting) throw StateError('Only one device operation may run at a time');
+    if (_otaLocked || busy || _connecting) throw StateError('Only one device operation may run at a time');
     busy = true;
     error = null;
     _operation = Completer<void>();
@@ -743,6 +758,7 @@ class RwfitSession extends ChangeNotifier {
     }
   }
   Future<void> disconnect() async {
+    if (_otaLocked) throw StateError('Firmware update owns this ring');
     _userDisconnected = true;
     _recoverEnabled = false;
     _recoveryTimer?.cancel();

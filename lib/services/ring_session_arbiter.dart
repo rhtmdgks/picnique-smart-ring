@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 /// - [background]: 평상시. 자동 측정·백그라운드 sync·모니터링 설정 허용.
 /// - [manualMeasure]: 사용자 수동 측정 중.
 /// - [rosaryTouch]: 묵주기도 터치 기록 중.
-enum RingSessionMode { background, manualMeasure, rosaryTouch }
+enum RingSessionMode { background, manualMeasure, rosaryTouch, firmwareUpdate }
 
 /// 기능 모듈(수동 측정·묵주 터치)의 배타 실행을 중앙에서 조정한다.
 ///
