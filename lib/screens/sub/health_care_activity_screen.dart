@@ -7,6 +7,8 @@ import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
+import '../../providers/user_setting.dart';
+import '../../widgets/healthcare/activity/activity_goal_editor.dart';
 import '../../widgets/picnique_ui.dart';
 import '../../widgets/healthcare/recorded_total_insight.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/BLEUtil.dart';
@@ -36,11 +38,6 @@ class HealthCareActivityScreen extends StatefulWidget {
 }
 
 class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
-  // 목표값
-  final int stepGoal = 10000;
-  final int calorieGoal = 300000;
-  final double distanceGoal = 3;
-
   DateTime _selectedDate = DateTime.now();
 
   // 선택일 합계
@@ -259,6 +256,8 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final settings = context.watch<UserSetting>();
+    final goals = settings.activityGoals;
     final bool notReady =
         _loading || _steps == null || _calories == null || _distanceKm == null;
 
@@ -276,12 +275,15 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
                     ActivityGoalCard(
                       date: _selectedDate,
                       onDateChanged: _onDateChanged,
+                      onEditGoals: settings.isLoaded
+                          ? () => showActivityGoalEditor(context, settings)
+                          : null,
                       // ✅ 전체 일자 합계 맵 전달
                       allTotals: _totalsByDay,
 
-                      stepGoal: stepGoal,
-                      calorieGoal: calorieGoal,
-                      distanceGoal: distanceGoal,
+                      stepGoal: goals.steps,
+                      calorieGoal: goals.caloriesInStorageUnits,
+                      distanceGoal: goals.distanceKm,
 
                       // 선택일 합계
                       steps: _steps!,
@@ -301,9 +303,9 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
                     ],
                     ActivityDayGraphsCard(
                       date: _selectedDate,
-                      stepGoal: stepGoal,
-                      calorieGoal: calorieGoal,
-                      distanceGoal: distanceGoal,
+                      stepGoal: goals.steps,
+                      calorieGoal: goals.caloriesInStorageUnits,
+                      distanceGoal: goals.distanceKm,
                       steps: _steps!,
                       calories: _calories!,
                       distance: _distanceKm!,

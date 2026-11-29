@@ -14,6 +14,12 @@ const picniqueTranslationCodes = [
 ];
 
 const _messages = r'''
+목표 편집|Edit goals|Editar metas|Editar metas|Modifica obiettivi|Modifier les objectifs
+일일 활동 목표|Daily activity goals|Metas diarias de actividad|Metas diárias de atividade|Obiettivi giornalieri di attività|Objectifs d’activité quotidiens
+저장|Save|Guardar|Salvar|Salva|Enregistrer
+정수를 입력해 주세요 ({min}~{max}).|Enter a whole number from {min} to {max}.|Introduce un número entero entre {min} y {max}.|Digite um número inteiro de {min} a {max}.|Inserisci un numero intero da {min} a {max}.|Saisissez un nombre entier de {min} à {max}.
+{min}~{max} km를 소수 둘째 자리까지 입력해 주세요.|Enter {min}–{max} km, with up to two decimal places.|Introduce de {min} a {max} km, con un máximo de dos decimales.|Digite de {min} a {max} km, com até duas casas decimais.|Inserisci da {min} a {max} km, con al massimo due decimali.|Saisissez une distance de {min} à {max} km, avec deux décimales au maximum.
+목표를 저장하지 못했어요.|Couldn’t save your goals.|No se pudieron guardar tus metas.|Não foi possível salvar suas metas.|Impossibile salvare i tuoi obiettivi.|Impossible d’enregistrer vos objectifs.
 측정 데이터|Recorded readings|Mediciones registradas|Medições registradas|Misurazioni registrate|Mesures enregistrées
 다음 {slot}에는 이전과 비슷한 조건에서 재보세요.|For the next {slot} reading, use similar conditions.|En la próxima medición de {slot}, procura repetir las condiciones.|Na próxima medição das {slot}, procure repetir as condições.|Alla prossima misurazione delle {slot}, cerca di ripetere le condizioni.|Lors de la prochaine mesure entre {slot}, reprenez les mêmes conditions.
 다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.|For the next {slot} reading, note what you were doing at the time.|En la próxima medición de {slot}, anota qué estabas haciendo.|Na próxima medição das {slot}, anote o que estava fazendo.|Alla prossima misurazione delle {slot}, annota cosa stavi facendo.|Lors de la prochaine mesure entre {slot}, notez ce que vous faisiez.

@@ -1,4 +1,10 @@
 const filMessages = r'''
+목표 편집|I-edit ang mga target
+일일 활동 목표|Mga target sa aktibidad bawat araw
+저장|I-save
+정수를 입력해 주세요 ({min}~{max}).|Maglagay ng buong bilang mula {min} hanggang {max}.
+{min}~{max} km를 소수 둘째 자리까지 입력해 주세요.|Maglagay ng {min} hanggang {max} km, na may hanggang dalawang digit pagkatapos ng tuldok.
+목표를 저장하지 못했어요.|Hindi na-save ang mga target mo.
 측정 데이터|Mga naitalang sukat
 다음 {slot}에는 이전과 비슷한 조건에서 재보세요.|Sa susunod na pagsukat sa {slot}, subukang gumamit ng kaparehong kondisyon.
 다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.|Sa susunod na pagsukat sa {slot}, itala rin kung ano ang ginagawa mo noon.

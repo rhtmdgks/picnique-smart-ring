@@ -1,4 +1,10 @@
 const viMessages = r'''
+목표 편집|Sửa mục tiêu
+일일 활동 목표|Mục tiêu hoạt động hằng ngày
+저장|Lưu
+정수를 입력해 주세요 ({min}~{max}).|Nhập số nguyên từ {min} đến {max}.
+{min}~{max} km를 소수 둘째 자리까지 입력해 주세요.|Nhập từ {min} đến {max} km, với tối đa hai chữ số thập phân.
+목표를 저장하지 못했어요.|Không lưu được mục tiêu của bạn.
 측정 데이터|Dữ liệu đo đã ghi
 다음 {slot}에는 이전과 비슷한 조건에서 재보세요.|Lần đo {slot} tới, hãy thử đo trong điều kiện tương tự.
 다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.|Lần đo {slot} tới, hãy ghi lại bạn đang làm gì khi đo.

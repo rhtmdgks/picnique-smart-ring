@@ -1,4 +1,10 @@
 const swMessages = r'''
+목표 편집|Hariri malengo
+일일 활동 목표|Malengo ya shughuli za kila siku
+저장|Hifadhi
+정수를 입력해 주세요 ({min}~{max}).|Weka namba kamili kuanzia {min} hadi {max}.
+{min}~{max} km를 소수 둘째 자리까지 입력해 주세요.|Weka km {min} hadi {max} kwa hadi tarakimu mbili baada ya alama ya desimali.
+목표를 저장하지 못했어요.|Imeshindikana kuhifadhi malengo yako.
 측정 데이터|Vipimo vilivyorekodiwa
 다음 {slot}에는 이전과 비슷한 조건에서 재보세요.|Kwa kipimo kijacho cha {slot}, jaribu kupima katika hali zinazofanana.
 다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.|Unapopima tena wakati wa {slot}, andika pia ulichokuwa ukifanya.

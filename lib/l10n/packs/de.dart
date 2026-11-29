@@ -1,4 +1,10 @@
 const deMessages = r'''
+목표 편집|Ziele bearbeiten
+일일 활동 목표|Tägliche Aktivitätsziele
+저장|Speichern
+정수를 입력해 주세요 ({min}~{max}).|Gib eine ganze Zahl von {min} bis {max} ein.
+{min}~{max} km를 소수 둘째 자리까지 입력해 주세요.|Gib {min} bis {max} km mit höchstens zwei Nachkommastellen ein.
+목표를 저장하지 못했어요.|Deine Ziele konnten nicht gespeichert werden.
 측정 데이터|Aufgezeichnete Messwerte
 다음 {slot}에는 이전과 비슷한 조건에서 재보세요.|Miss das nächste Mal ({slot}) unter ähnlichen Bedingungen.
 다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.|Notiere bei der nächsten Messung ({slot}), was du gerade machst.

@@ -1,4 +1,10 @@
 const plMessages = r'''
+목표 편집|Edytuj cele
+일일 활동 목표|Dzienne cele aktywności
+저장|Zapisz
+정수를 입력해 주세요 ({min}~{max}).|Wpisz liczbę całkowitą od {min} do {max}.
+{min}~{max} km를 소수 둘째 자리까지 입력해 주세요.|Wpisz od {min} do {max} km, z maksymalnie dwiema cyframi po przecinku.
+목표를 저장하지 못했어요.|Nie udało się zapisać celów.
 측정 데이터|Zapisane pomiary
 다음 {slot}에는 이전과 비슷한 조건에서 재보세요.|Przy następnym pomiarze ({slot}) postaraj się o podobne warunki.
 다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.|Przy następnym pomiarze ({slot}) zanotuj, co wtedy robisz.

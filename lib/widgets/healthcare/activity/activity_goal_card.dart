@@ -12,6 +12,7 @@ import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity
 class ActivityGoalCard extends StatelessWidget {
   final DateTime date; // 현재 선택일
   final ValueChanged<DateTime> onDateChanged;
+  final VoidCallback? onEditGoals;
 
   final int stepGoal, calorieGoal;
   final double distanceGoal;
@@ -27,6 +28,7 @@ class ActivityGoalCard extends StatelessWidget {
     super.key,
     required this.date,
     required this.onDateChanged,
+    required this.onEditGoals,
     required this.stepGoal,
     required this.calorieGoal,
     required this.distanceGoal,
@@ -72,6 +74,9 @@ class ActivityGoalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final locale = Localizations.localeOf(context).toLanguageTag();
+    final whole = NumberFormat.decimalPattern(locale).format;
+    final decimal = NumberFormat('0.##', locale).format;
+    final kcal = NumberFormat('#,##0.0', locale).format;
     return PicPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -148,20 +153,26 @@ class ActivityGoalCard extends StatelessWidget {
             children: [
               _Metric(
                 label: "칼로리",
-                value: (calories / 1000.0).toStringAsFixed(1),
-                goal: "/ ${(calorieGoal / 1000).toInt()} kcal",
+                value: kcal(calories / 1000),
+                goal: "/ ${whole(calorieGoal / 1000)} kcal",
               ),
               _Metric(
                 label: "걸음수",
-                value: steps.toString(),
-                goal: "/ $stepGoal",
+                value: whole(steps),
+                goal: "/ ${whole(stepGoal)}",
               ),
               _Metric(
                 label: "거리",
-                value: NumberFormat('0.##').format(distance),
-                goal: "/ $distanceGoal km",
+                value: decimal(distance),
+                goal: "/ ${decimal(distanceGoal)} km",
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          PicAction(
+            '목표 편집',
+            icon: sh.LucideIcons.pencil,
+            onPressed: onEditGoals,
           ),
         ],
       ),
