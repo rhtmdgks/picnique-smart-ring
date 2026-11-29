@@ -482,7 +482,7 @@ class _VitalPainter extends CustomPainter {
     final line = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
+      ..strokeWidth = 1.15
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final wash = Paint()
@@ -513,8 +513,8 @@ class _VitalPainter extends CustomPainter {
     final edge = Paint()..color = _chartSurface;
     for (final mark in marks) {
       final point = g.point(mark);
-      canvas.drawCircle(point, 3.7, edge);
-      canvas.drawCircle(point, 2.6, dot);
+      canvas.drawCircle(point, 2.25, edge);
+      canvas.drawCircle(point, 1.5, dot);
     }
 
     if (selected case final i?) {
