@@ -38,6 +38,8 @@ const _messages = r'''
 확인|Confirm|Confirmar|Confirmar|Conferma|Confirmer
 동의|I agree|Doy mi consentimiento|Concordo|Acconsento|J’accepte
 수락|Accept|Aceptar|Aceitar|Accetta|Accepter
+이전 날|Previous day|Día anterior|Dia anterior|Giorno precedente|Jour précédent
+다음 날|Next day|Día siguiente|Próximo dia|Giorno successivo|Jour suivant
 언어|Language|Idioma|Idioma|Lingua|Langue
 시스템 설정 따르기|Follow device settings|Usar el idioma del dispositivo|Usar o idioma do dispositivo|Usa la lingua del dispositivo|Suivre les réglages de l’appareil
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Uses the language set for this app or your phone.|Usa el idioma asignado a esta app o a tu teléfono.|Usa o idioma definido para este app ou para o celular.|Usa la lingua impostata per questa app o per il telefono.|Utilise la langue définie pour cette app ou sur votre téléphone.

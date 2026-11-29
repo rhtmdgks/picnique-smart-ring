@@ -1,5 +1,6 @@
 import 'package:shadcn_flutter/shadcn_flutter.dart' show Colors, LucideIcons;
 import 'history_calendar.dart';
+import 'vital_date_picker.dart';
 export 'history_calendar.dart' show showActivityCalendarSheet;
 import '../picnique_ui.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -606,6 +607,15 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
     }
   }
 
+  void _chooseChartDay(DateTime day) {
+    if (!mounted || selectedDate == day) return;
+    setState(() {
+      selectedDate = day;
+      windowXLabel = _rangeLabel(widget.selectedRange);
+    });
+    refreshDB(anchor: day);
+  }
+
   // RealTimeGraphCard 내부에 헬퍼 추가
   String _fmtYMD(DateTime d) =>
       "${d.year.toString().substring(2)}년 ${d.month.toString().padLeft(2, '0')}월 ${d.day.toString().padLeft(2, '0')}일";
@@ -711,9 +721,12 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
           ),
           SizedBox(height: 16),
           if (widget.selectedRange == ToggleRange.day &&
-              (widget.dataType == DataType.Sleep ||
+              (widget.dataType == DataType.HeartRate ||
                   widget.dataType == DataType.Stress ||
-                  widget.barType == GraphType.dot))
+                  widget.dataType == DataType.Oxygen))
+            VitalDateNavigator(date: selectedDate, onChanged: _chooseChartDay)
+          else if (widget.selectedRange == ToggleRange.day &&
+              widget.dataType == DataType.Sleep)
             Semantics(
               label: picniqueTr(context, '날짜 선택'),
               child: PicAction(

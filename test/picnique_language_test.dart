@@ -175,6 +175,17 @@ void main() {
         expect(find.textContaining('예배'), findsNothing);
         navigator.pop();
         await tester.pumpAndSettle();
+        navigator.pushNamed('/health-heart-rate-detail');
+        await tester.pumpAndSettle();
+        final calendar = find.byKey(const ValueKey('vital-date-open-calendar'));
+        await tester.ensureVisible(calendar);
+        await tester.tap(calendar);
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel(tr('다음 달')), findsOneWidget, reason: code);
+        navigator.pop();
+        await tester.pumpAndSettle();
+        navigator.pop();
+        await tester.pumpAndSettle();
       }
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());

@@ -467,6 +467,8 @@ WYD 커뮤니티 기능은 준비 중입니다.|Tính năng cộng đồng WYD s
 확인|Xác nhận
 동의|Tôi đồng ý
 수락|Chấp nhận
+이전 날|Ngày trước
+다음 날|Ngày sau
 ''';
 
 const viPatterns = r'''

@@ -467,6 +467,8 @@ WYD 커뮤니티 기능은 준비 중입니다.|Parating na ang komunidad ng WYD
 확인|Kumpirmahin
 동의|Sumasang-ayon ako
 수락|Tanggapin
+이전 날|Nakaraang araw
+다음 날|Susunod na araw
 ''';
 
 const filPatterns = r'''

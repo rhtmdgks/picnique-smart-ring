@@ -467,6 +467,8 @@ WYD 커뮤니티 기능은 준비 중입니다.|Die Weltjugendtags-Community ist
 확인|Bestätigen
 동의|Ich stimme zu
 수락|Annehmen
+이전 날|Vorheriger Tag
+다음 날|Nächster Tag
 ''';
 
 const dePatterns = r'''

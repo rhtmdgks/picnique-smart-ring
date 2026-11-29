@@ -1,0 +1,61 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
+import 'package:picnique_rosary_healthcare_smartring/core/charts/vital_history.dart';
+import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
+import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/vital_history_chart.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
+
+void main() {
+  testWidgets('sample skips differ from day navigation and remain 48px', (
+    t,
+  ) async {
+    final date = DateTime(2026, 11, 29);
+    Future<void> pump(ToggleRange range) => t.pumpWidget(
+      sh.ShadcnApp(
+        theme: picniqueTheme,
+        home: Center(
+          child: SizedBox(
+            width: 320,
+            child: VitalHistoryChart(
+              history: VitalHistory(VitalWindow(range, date), [
+                VitalMark(date, date, 72, 72, 1),
+                VitalMark(
+                  date.add(const Duration(hours: 1)),
+                  date.add(const Duration(hours: 1)),
+                  84,
+                  84,
+                  1,
+                ),
+              ], total: 156),
+              metric: DataType.HeartRate,
+              unit: 'bpm',
+            ),
+          ),
+        ),
+      ),
+    );
+    final next = find.byKey(const ValueKey('vital-next'));
+    final prev = find.byKey(const ValueKey('vital-previous'));
+    final semantics = t.ensureSemantics();
+    try {
+      await pump(ToggleRange.day);
+      expect(t.getSize(next), const Size(48, 48));
+      expect(t.getSize(prev), const Size(48, 48));
+      expect(find.byIcon(sh.LucideIcons.skipBack), findsOneWidget);
+      expect(find.byIcon(sh.LucideIcons.skipForward), findsOneWidget);
+      expect(find.bySemanticsLabel('다음 측정'), findsOneWidget);
+      expect(find.byType(sh.Tooltip), findsNWidgets(2));
+      await t.tap(next);
+      await t.pumpAndSettle();
+      expect(find.textContaining('72', findRichText: true), findsOneWidget);
+
+      await pump(ToggleRange.week);
+      expect(find.byIcon(sh.LucideIcons.skipForward), findsNothing);
+      expect(find.byIcon(sh.LucideIcons.chevronRight), findsOneWidget);
+    } finally {
+      semantics.dispose();
+    }
+  });
+}

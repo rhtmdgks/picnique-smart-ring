@@ -467,6 +467,8 @@ WYD 커뮤니티 기능은 준비 중입니다.|Jumuiya ya WYD itapatikana hivi 
 확인|Thibitisha
 동의|Ninakubali
 수락|Kubali
+이전 날|Siku iliyotangulia
+다음 날|Siku inayofuata
 ''';
 
 const swPatterns = r'''

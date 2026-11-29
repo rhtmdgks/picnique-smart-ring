@@ -467,6 +467,8 @@ WYD 커뮤니티 기능은 준비 중입니다.|Społeczność ŚDM będzie wkr�
 확인|Potwierdź
 동의|Wyrażam zgodę
 수락|Zaakceptuj
+이전 날|Poprzedni dzień
+다음 날|Następny dzień
 ''';
 
 const plPatterns = r'''

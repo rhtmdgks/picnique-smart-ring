@@ -89,8 +89,16 @@ class _VitalHistoryChartState extends State<VitalHistoryChart> {
     final controls = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _StepButton(previous: true, onTap: prev ? () => move(-1) : null),
-        _StepButton(previous: false, onTap: next ? () => move(1) : null),
+        _StepButton(
+          previous: true,
+          distinctReading: w.range == ToggleRange.day,
+          onTap: prev ? () => move(-1) : null,
+        ),
+        _StepButton(
+          previous: false,
+          distinctReading: w.range == ToggleRange.day,
+          onTap: next ? () => move(1) : null,
+        ),
       ],
     );
     final heading = Column(
@@ -177,28 +185,57 @@ class _VitalHistoryChartState extends State<VitalHistoryChart> {
 }
 
 class _StepButton extends StatelessWidget {
-  const _StepButton({required this.previous, required this.onTap});
-  final bool previous;
+  const _StepButton({
+    required this.previous,
+    required this.distinctReading,
+    required this.onTap,
+  });
+  final bool previous, distinctReading;
   final VoidCallback? onTap;
+
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: picniqueTr(context, previous ? '이전 측정' : '다음 측정'),
-    button: true,
-    child: SizedBox.square(
+  Widget build(BuildContext context) {
+    final label = picniqueTr(context, previous ? '이전 측정' : '다음 측정');
+    final icon = PicIcon(
+      distinctReading
+          ? (previous ? sh.LucideIcons.skipBack : sh.LucideIcons.skipForward)
+          : (previous ? sh.LucideIcons.chevronLeft : sh.LucideIcons.chevronRight),
+      size: distinctReading ? 16 : 19,
+      color: onTap == null ? borderColor : distinctReading ? inkColor : accentColor,
+    );
+    final control = SizedBox.square(
       dimension: 48,
       child: sh.GhostButton(
         key: ValueKey(previous ? 'vital-previous' : 'vital-next'),
         density: sh.ButtonDensity.compact,
         onPressed: onTap,
         disableTransition: MediaQuery.disableAnimationsOf(context),
-        child: PicIcon(
-          previous ? sh.LucideIcons.chevronLeft : sh.LucideIcons.chevronRight,
-          size: 19,
-          color: onTap == null ? borderColor : accentColor,
-        ),
+        child: distinctReading
+            ? DecoratedBox(
+                decoration: BoxDecoration(
+                  color: canvasColor,
+                  border: Border.all(color: borderColor),
+                  shape: BoxShape.circle,
+                ),
+                child: Padding(padding: const EdgeInsets.all(7), child: icon),
+              )
+            : icon,
       ),
-    ),
-  );
+    );
+    return Semantics(
+      label: label,
+      button: true,
+      enabled: onTap != null,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: distinctReading
+          ? sh.Tooltip(
+              tooltip: (_) => sh.TooltipContainer(child: Text(label)),
+              child: control,
+            )
+          : control,
+    );
+  }
 }
 
 class _Plot {
