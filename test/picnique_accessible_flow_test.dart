@@ -1,17 +1,23 @@
 import 'dart:io';
 import 'dart:async';
+
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity/activity_goal_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_bar_chart.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
+import 'package:picnique_rosary_healthcare_smartring/core/charts/vital_history.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_session_arbiter.dart';
 import 'package:rwfit_ble/rwfit_ble.dart' show TimedConfig, SyncResult;
+
 import 'dart:math' as math;
+
 import 'package:intl/intl.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/sub/health_care_activity_screen.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/sub/health_care_stress_screen.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/sleep.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/range_toggle.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/real_time_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/vital_history_chart.dart';
+
 import 'dart:ui' as ui;
 
 import 'package:drift/native.dart';
@@ -64,12 +70,10 @@ Future<void> capture(WidgetTester t, String name) async {
     final image = await boundary.toImage(pixelRatio: 2);
     try {
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      final dir = await Directory(
-        'build/shadcn-previews',
-      ).create(recursive: true);
-      await File(
-        '${dir.path}/$name.png',
-      ).writeAsBytes(data!.buffer.asUint8List());
+      final dir = await Directory('build/shadcn-previews')
+          .create(recursive: true);
+      await File('${dir.path}/$name.png')
+          .writeAsBytes(data!.buffer.asUint8List());
     } finally {
       image.dispose();
     }
@@ -165,9 +169,8 @@ Future<void> captureFullPage(
         );
         try {
           final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
-          await File(
-            'build/shadcn-previews/$name.png',
-          ).writeAsBytes(png.buffer.asUint8List());
+          await File('build/shadcn-previews/$name.png')
+              .writeAsBytes(png.buffer.asUint8List());
         } finally {
           image.dispose();
         }
@@ -547,8 +550,7 @@ void main() {
       expect(
         find.text('스마트링 연결'),
         findsNothing,
-        reason:
-            'selected confirmed ring returns to Settings without waiting for battery',
+        reason: 'selected confirmed ring returns to Settings without waiting for battery',
       );
       expect(find.text('시스템 설정'), findsOneWidget);
       expect(pendingBattery.isCompleted, isFalse);
@@ -1140,7 +1142,13 @@ void main() {
       autoFinishSync = true;
       final beforeDetail = syncCalls();
       await tap(find.text('혈중산소포화도'));
-      expect(find.text('96'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(RealTimeDataCard),
+          matching: find.text('96'),
+        ),
+        findsOneWidget,
+      );
       await back();
       expect(
         syncCalls(),
@@ -1761,9 +1769,8 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('건강 지표'), findsNothing);
       await tab(1);
-      final bottomScroller = Scrollable.of(
-        t.element(find.text('심박수')),
-      ).position;
+      final bottomScroller = Scrollable.of(t.element(find.text('심박수')))
+          .position;
       bottomScroller.jumpTo(bottomScroller.maxScrollExtent);
       await t.pumpAndSettle();
       expect(
@@ -1993,9 +2000,8 @@ void main() {
         }
         nav.pushNamed('/system-setting');
         await t.pumpAndSettle();
-        final tr = PicniqueStrings.of(
-          t.element(find.byType(sh.Scaffold).last),
-        ).translate;
+        final tr = PicniqueStrings.of(t.element(find.byType(sh.Scaffold).last))
+            .translate;
         for (final title in [
           '개인정보 처리방침',
           '서비스 이용약관',
@@ -2051,4 +2057,249 @@ void main() {
       await t.pump();
     },
   );
+
+  testWidgets('measurement charts on the real detail routes', (t) async {
+    await t.runAsync(loadFonts);
+    final dispatcher = t.binding.platformDispatcher;
+    dispatcher.localesTestValue = const [Locale('ko')];
+    dispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    SharedPreferences.setMockInitialValues({});
+    final language = PicniqueLanguage(await SharedPreferences.getInstance());
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    final session = RwfitSession(store: RwfitHistoryStore(db));
+    DbManager.I.setForTesting(db);
+    RingBackend.rwfit = session;
+    addTearDown(() async {
+      session.dispose();
+      RingBackend.rwfit = null;
+      await DbManager.I.close();
+      language.dispose();
+      t.view.reset();
+      dispatcher.clearAllTestValues();
+    });
+    final now = DateTime.now();
+    final day = DateTime(now.year, now.month, now.day - 1);
+    final sparse = DateTime(now.year, now.month, now.day - 2);
+    final nextDay = ValueKey('vital-date-next-day');
+    final previousDay = ValueKey('vital-date-previous-day');
+    final records = [
+      (5, 15, 66, 96, 27),
+      (6, 10, 73, 97, 35),
+      (7, 15, 71, 97, 40),
+      (8, 20, 92, 98, 43),
+      (9, 25, 78, 96, 35),
+      (10, 30, 83, 97, 48),
+      (13, 45, 74, 94, 41),
+      (14, 30, 84, 96, 51),
+      (15, 35, 104, 97, 69),
+      (16, 25, 89, 97, 60),
+      (17, 30, 94, 98, 65),
+      (18, 15, 80, 95, 50),
+      (19, 20, 68, 97, 39),
+      (20, 15, 76, 99, 43),
+      (21, 20, 70, 98, 31),
+    ];
+    for (final (hour, minute, bpm, oxygen, stress) in records) {
+      final at = DateTime(day.year, day.month, day.day, hour, minute);
+      await db.insertHeartDetail(
+        HeartDetailsCompanion.insert(date: at, bpm: bpm),
+      );
+      await db.insertSpO2(
+        BloodOxygenDetailsCompanion.insert(date: at, spo2: oxygen),
+      );
+      await db.insertStress(
+        StressDetailsCompanion.insert(date: at, stress: stress),
+      );
+    }
+    for (final bpm in [72, 85]) {
+      await db.insertHeartDetail(
+        HeartDetailsCompanion.insert(
+          date: DateTime(sparse.year, sparse.month, sparse.day, 9, 23, 17),
+          bpm: bpm,
+        ),
+      );
+    }
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: _boundary,
+        child: PicniqueApp(language: language),
+      ),
+    );
+    await t.pumpAndSettle();
+    final chart = find.byType(VitalHistoryChart);
+    final plot = find.byKey(const ValueKey('vital-plot'));
+    final value = find.byKey(const ValueKey('vital-value'));
+    final time = find.byKey(const ValueKey('vital-time'));
+    final rootTab = find.byKey(const ValueKey('main-tab-1'));
+    final navigation = Navigator.of(t.element(rootTab));
+    final semantics = t.ensureSemantics();
+
+    Future<void> reveal(Finder finder, {double alignment = 0}) async {
+      await Scrollable.ensureVisible(t.element(finder), alignment: alignment);
+      await t.pumpAndSettle();
+    }
+
+    Future<void> step(ValueKey<String> key) async {
+      final target = find.byKey(key);
+      await reveal(target, alignment: .16);
+      await t.tap(target);
+      await t.pumpAndSettle();
+    }
+
+    String reading() => t.widget<Text>(value).textSpan!.toPlainText();
+    String timeAt(DateTime date) => DateFormat.jms('ko').format(date);
+    for (final (route, id, metric, unit, last, minimum, maximum) in [
+      (
+        '/health-heart-rate-detail',
+        'heart',
+        DataType.HeartRate,
+        'bpm',
+        70,
+        66,
+        104,
+      ),
+      ('/health-oxygen-detail', 'oxygen', DataType.Oxygen, '%', 98, 94, 99),
+      (
+        '/health-care-stress-detail',
+        'stress',
+        DataType.Stress,
+        '점',
+        31,
+        27,
+        69,
+      ),
+    ]) {
+      unawaited(navigation.pushNamed<void>(route));
+      await t.pumpAndSettle();
+      await step(previousDay);
+      final history = t.widget<VitalHistoryChart>(chart).history;
+      expect(history.window.start, day);
+      expect(history.marks, hasLength(records.length));
+      expect(history.marks.map((m) => m.count), everyElement(1));
+      expect(vitalDayLineRuns(history.marks).map((r) => r.length), [6, 9]);
+      expect(history.low, minimum);
+      expect(history.high, maximum);
+      expect(reading(), '$last  $unit');
+      final summary = find.byKey(ValueKey('$id-stat-average'));
+      await reveal(chart, alignment: .12);
+      expect(find.text('측정 요약'), findsOneWidget);
+      expect(
+        t.getSemantics(summary).label,
+        contains('${history.average} $unit'),
+      );
+      expect(t.getSemantics(plot).value, contains('$last $unit'));
+      if (metric == DataType.Stress) {
+        expect(t.getSemantics(plot).label, contains('링 추정 스트레스 점수'));
+      }
+      await captureFullPage(t, chart, 'measurement-$id');
+
+      if (metric == DataType.HeartRate) {
+        final rect = t.getRect(plot);
+        Offset atTime(double hour) => Offset(
+          rect.left + 6 + (rect.width - 35) * hour / 24,
+          rect.center.dy,
+        );
+        final drag = await t.startGesture(atTime(5.25));
+        await drag.moveTo(atTime(8 + 20 / 60));
+        await t.pump();
+        expect(reading(), '92  bpm');
+        expect(
+          t.widget<Text>(time).data,
+          timeAt(day.add(const Duration(hours: 8, minutes: 20))),
+        );
+        expect(t.getSemantics(plot).value, contains('92 bpm'));
+        await drag.up();
+        await t.pumpAndSettle();
+        await captureFullPage(t, chart, 'measurement-heart-scrub');
+        final afterCapture = t.getRect(plot);
+        await t.tapAt(
+          Offset(
+            afterCapture.left + 6 + (afterCapture.width - 35) / 2,
+            afterCapture.center.dy,
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(reading(), '70  bpm', reason: 'a gap clears the scrub');
+      }
+
+      dispatcher.textScaleFactorTestValue = 2;
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(
+            disableAnimations: true,
+            highContrast: true,
+          );
+      t.view.physicalSize = const Size(320, 780);
+      for (final code in PicniqueLanguage.names.keys) {
+        await language.select(code);
+        await t.pumpAndSettle();
+        await reveal(summary, alignment: .25);
+        final tr = PicniqueStrings.of(t.element(summary)).translate;
+        final spoken = t.getSemantics(summary).label;
+        expect(spoken, startsWith(tr('평균')), reason: code);
+        expect(spoken, contains(tr(unit)), reason: code);
+        expect(t.getRect(summary).left, greaterThan(0), reason: code);
+        expect(t.getRect(summary).right, lessThan(320), reason: code);
+        expect(t.getSize(plot).width, greaterThan(190), reason: code);
+        expect(t.takeException(), isNull, reason: '$metric: $code');
+        if (metric == DataType.Stress && code == 'de') {
+          await captureFullPage(t, chart, 'measurement-stress-de-200');
+        }
+      }
+      await language.select('ko');
+      dispatcher.clearTextScaleFactorTestValue();
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      t.view.physicalSize = const Size(390, 844);
+      await t.pumpAndSettle();
+
+      if (metric == DataType.HeartRate) {
+        await step(previousDay);
+        expect(
+          vitalDayLineRuns(t.widget<VitalHistoryChart>(chart).history.marks),
+          isEmpty,
+        );
+        expect(reading(), '85  bpm');
+        await step(const ValueKey('vital-previous'));
+        expect(reading(), '72  bpm');
+        expect(
+          t.widget<Text>(time).data,
+          timeAt(
+            sparse.add(const Duration(hours: 9, minutes: 23, seconds: 17)),
+          ),
+        );
+        await reveal(chart, alignment: .12);
+        await captureFullPage(t, chart, 'measurement-heart-sparse');
+        await step(nextDay);
+        await step(nextDay);
+        await step(nextDay);
+        expect(t.widget<VitalHistoryChart>(chart).history.marks, isEmpty);
+        expect(plot, findsNothing);
+        expect(find.byKey(ValueKey('$id-stat-average')), findsNothing);
+        await reveal(chart, alignment: .12);
+        await captureFullPage(t, chart, 'measurement-heart-future');
+      }
+      if (metric == DataType.Oxygen) {
+        final week = find.text('1주');
+        await reveal(week, alignment: .15);
+        await t.tap(week);
+        await t.pumpAndSettle();
+        await reveal(chart, alignment: .12);
+        final aggregate = t.widget<VitalHistoryChart>(chart).history;
+        expect(aggregate.marks.single.low, 94);
+        expect(aggregate.marks.single.high, 99);
+        expect(find.text('일별 측정 범위'), findsOneWidget);
+        await captureFullPage(t, chart, 'measurement-oxygen-week');
+      }
+      navigation.pop();
+      await t.pumpAndSettle();
+    }
+    expect(t.takeException(), isNull);
+    semantics.dispose();
+    await t.pumpWidget(const SizedBox());
+    await t.pump();
+  });
 }

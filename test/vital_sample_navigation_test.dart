@@ -47,9 +47,16 @@ void main() {
       expect(find.byIcon(sh.LucideIcons.skipForward), findsOneWidget);
       expect(find.bySemanticsLabel('다음 측정'), findsOneWidget);
       expect(find.byType(sh.Tooltip), findsNWidgets(2));
-      await t.tap(next);
+      await t.tap(prev);
       await t.pumpAndSettle();
-      expect(find.textContaining('72', findRichText: true), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('vital-value')),
+          matching: find.textContaining('72', findRichText: true),
+          matchRoot: true,
+        ),
+        findsOneWidget,
+      );
 
       await pump(ToggleRange.week);
       expect(find.byIcon(sh.LucideIcons.skipForward), findsNothing);

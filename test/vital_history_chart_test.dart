@@ -85,6 +85,59 @@ void main() {
       ]);
     },
   );
+  test(
+    'day runs stop at gaps and coincident times without dropping records',
+    () {
+      final readings = <VitalMark>[
+        for (final (minutes, value) in [
+          (0, 74),
+          (90, 58),
+          (181, 62),
+          (241, 64),
+          (241, 71),
+          (255, 82),
+          (285, 76),
+          (600, 64),
+        ])
+          VitalMark(
+            day.add(Duration(minutes: minutes)),
+            day.add(Duration(minutes: minutes)),
+            value,
+            value,
+            1,
+          ),
+      ];
+      expect(
+        vitalDayLineRuns(readings).map((run) => run.map((m) => m.low).toList()),
+        [
+          [74, 58],
+          [82, 76],
+        ],
+      );
+      expect(readings, hasLength(8));
+    },
+  );
+  test('future-dated rows stay out of day and aggregate summaries', () async {
+    final now = DateTime.now();
+    final future = DateTime(now.year, now.month, now.day + 1, 12);
+    final observed = DateTime(now.year, now.month, now.day - 1, 12);
+    await hr(future, 205);
+    await hr(observed, 71);
+    final day = await VitalHistory.load(
+      db,
+      DataType.HeartRate,
+      VitalWindow(ToggleRange.day, future),
+    );
+    final week = await VitalHistory.load(
+      db,
+      DataType.HeartRate,
+      VitalWindow(ToggleRange.week, future),
+    );
+    expect(day.marks, isEmpty);
+    expect(week.marks, hasLength(1));
+    expect(week.high, 71);
+    expect(week.average, 71);
+  });
   testWidgets(
     'touch selects the actual bucket, gaps clear it and step controls visit only recorded entries',
     (t) async {
@@ -158,10 +211,14 @@ void main() {
       expect(find.byKey(const ValueKey('vital-plot')), findsNothing);
       final at = DateTime(day.year, day.month, day.day, 9, 23, 17);
       await show([VitalMark(at, at, 100, 100, 1)]);
-      await t.tap(find.byKey(const ValueKey('vital-next')));
-      await t.pumpAndSettle();
       expect(find.textContaining('9:23:17'), findsOneWidget);
-      expect(find.textContaining('100  %', findRichText: true), findsOneWidget);
+      expect(
+        t
+            .widget<Text>(find.byKey(const ValueKey('vital-value')))
+            .textSpan!
+            .toPlainText(),
+        '100  %',
+      );
       for (final key in ['vital-next', 'vital-previous']) {
         expect(
           t.widget<sh.GhostButton>(find.byKey(ValueKey(key))).onPressed,

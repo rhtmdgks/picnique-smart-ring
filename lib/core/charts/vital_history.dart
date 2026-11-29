@@ -45,6 +45,30 @@ class VitalMark {
   double center(VitalWindow w) => (w.position(start) + w.position(end)) / 2;
 }
 
+/// A visual bridge is limited to nearby, distinct observation times. This is
+/// a chart rendering choice and does not describe the ring's sampling cadence.
+const vitalDayBridgeLimit = Duration(minutes: 90);
+
+/// Runs of unambiguous observations for the day-line painter. Every reading,
+/// including those at a shared instant, remains available as an exact marker.
+Iterable<List<VitalMark>> vitalDayLineRuns(List<VitalMark> marks) sync* {
+  var run = <VitalMark>[];
+  for (var i = 0; i < marks.length; i++) {
+    final mark = marks[i];
+    final coincident =
+        (i > 0 && marks[i - 1].start == mark.start) ||
+        (i + 1 < marks.length && marks[i + 1].start == mark.start);
+    if (coincident ||
+        (run.isNotEmpty &&
+            mark.start.difference(run.last.start) > vitalDayBridgeLimit)) {
+      if (run.length > 1) yield run;
+      run = <VitalMark>[];
+    }
+    if (!coincident) run.add(mark);
+  }
+  if (run.length > 1) yield run;
+}
+
 class VitalHistory {
   VitalHistory(this.window, this.marks, {required this.total, this.finding});
   final PersonalFinding? finding;
@@ -69,8 +93,12 @@ class VitalHistory {
       DataType.Oxygen => ('blood_oxygen_details', 'spo2'),
       _ => throw ArgumentError.value(metric, 'metric'),
     };
+    // The calendar can advance beyond today; device-clock skew can also leave
+    // future-dated rows in storage. Keep those rows out of visual summaries.
     final where =
-        'FROM $table WHERE date >= ? AND date < ? AND $value > 0${metric == DataType.Oxygen || metric == DataType.Stress ? ' AND $value <= 100' : ''}';
+        'FROM $table WHERE date >= ? AND date < ? '
+        "AND date <= CAST(strftime('%s','now') AS INTEGER) "
+        'AND $value > 0${metric == DataType.Oxygen || metric == DataType.Stress ? ' AND $value <= 100' : ''}';
     final variables = [
       Variable.withDateTime(window.start),
       Variable.withDateTime(window.end),

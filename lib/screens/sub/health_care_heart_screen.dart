@@ -10,7 +10,7 @@ import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart
 import '../../widgets/picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/BLEUtil.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/metric_insight.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/heart_rate_range_messages.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/vital_range_summary.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/real_time_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_chart_card.dart';
 import 'package:provider/provider.dart';
@@ -187,8 +187,11 @@ class _HealthCareHeartScreenState extends State<HealthCareHeartScreen> {
                 dataType: DataType.HeartRate,
                 insightBuilder: (history) =>
                     MetricInsight(history: history, metric: DataType.HeartRate),
-                summaryBuilder: (history) =>
-                    HeartRateRangeMessages(history: history),
+                summaryBuilder: (history) => VitalRangeSummary(
+                  history: history,
+                  metric: DataType.HeartRate,
+                  unit: unit,
+                ),
               ),
             ],
           ),

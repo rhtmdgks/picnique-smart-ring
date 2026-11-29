@@ -752,7 +752,9 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
             )
           else
             LocalText(effectiveWindowXLabel, style: detailStyle),
-          if ((!vital || widget.dataType == DataType.Stress) &&
+          if ((!vital ||
+                  widget.dataType == DataType.Stress &&
+                      widget.selectedRange != ToggleRange.day) &&
               (!sleepDay || _stackedBarScore != null) &&
               !(sleep && _dbLoading))
             Wrap(
@@ -800,7 +802,9 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
           const SizedBox(height: 24),
         ],
         chart,
-        if (summary != null && history.marks.isNotEmpty) ...[
+        if (summary != null &&
+            history.window.range != ToggleRange.day &&
+            history.marks.isNotEmpty) ...[
           const SizedBox(height: 24),
           summary(history),
         ],
