@@ -251,6 +251,29 @@ WYD 커뮤니티|Cộng đồng WYD
 WYD 커뮤니티 기능은 준비 중입니다.|Tính năng cộng đồng WYD sắp ra mắt.
 연결된 반지의 버전을 확인하는 중입니다.|Đang kiểm tra firmware của nhẫn đã kết nối…
 반지 버전 확인 중|Đang kiểm tra phiên bản firmware
+반지 업데이트|Cập nhật nhẫn
+공식 업데이트 확인|Kiểm tra bản cập nhật chính thức
+공식 펌웨어를 확인하고 있어요.|Đang kiểm tra firmware chính thức…
+설치할 새 버전이 있어요.|Đã có phiên bản mới để cài đặt.
+이 반지는 최신 버전이에요.|Nhẫn của bạn đang dùng phiên bản mới nhất.
+공식 펌웨어를 내려받고 확인하고 있어요.|Đang tải xuống và kiểm tra firmware chính thức…
+반지에 펌웨어를 전송하고 있어요.|Đang chuyển firmware sang nhẫn…
+반지가 다시 연결되면 설치된 버전을 확인해요.|Ứng dụng sẽ kiểm tra phiên bản đã cài khi nhẫn kết nối lại.
+새 펌웨어 버전을 확인했어요.|Đã xác nhận nhẫn đang dùng phiên bản firmware mới.
+업데이트를 확인하지 못했어요. 연결과 공식 펌웨어 정보를 확인해 주세요.|Không kiểm tra được bản cập nhật. Hãy kiểm tra kết nối và thông tin firmware của nhà sản xuất.
+설치 결과를 확인하지 못했어요. 반지를 다시 연결한 후 버전을 확인해 주세요. 다시 설치하지 마세요.|Chưa xác nhận được kết quả cài đặt. Hãy kết nối lại nhẫn rồi kiểm tra phiên bản đã cài. Không cài lại bản cập nhật.
+다른 반지 작업이 끝나면 다시 시도해 주세요.|Hãy thử lại khi nhẫn hoàn tất tác vụ hiện tại.
+이 앱에는 이 기기에 필요한 업데이트 모듈이 없어요.|Ứng dụng này không có mô-đun cập nhật cần thiết cho thiết bị của bạn.
+업데이트하려면 반지 배터리가 50% 이상이어야 해요.|Hãy sạc nhẫn đến ít nhất 50% trước khi cập nhật.
+설치를 시작한 후에는 취소할 수 없어요. 앱을 열어 두고 반지를 휴대폰 가까이에 두세요.|Không thể hủy sau khi bắt đầu cài đặt. Hãy giữ ứng dụng mở và đặt nhẫn gần điện thoại.
+설치할 버전|Phiên bản sẽ cài
+설치된 버전 확인|Kiểm tra phiên bản đã cài
+설치 전 확인|Trước khi cài đặt
+설치가 거부되었어요. 반지 상태와 업데이트 모듈을 확인해 주세요.|Yêu cầu cài đặt bị từ chối. Hãy kiểm tra trạng thái của nhẫn và mô-đun cập nhật.
+반지 소프트웨어|Phần mềm của nhẫn
+이 반지에 설치할 더 최신의 공식 업데이트가 없어요.|Không có bản cập nhật chính thức nào mới hơn dành cho nhẫn này.
+설치 결과가 확인되기 전에는 반지의 다른 기능을 사용할 수 없어요. 버전 확인이 계속 실패하면 고객지원에 문의해 주세요.|Các tính năng khác của nhẫn sẽ tạm thời không dùng được cho đến khi xác nhận kết quả cài đặt. Nếu vẫn không kiểm tra được phiên bản, hãy liên hệ bộ phận hỗ trợ khách hàng.
+제조사 서버에는 반지 모델명만 보내요. 건강 기록은 보내지 않아요.|Ứng dụng chỉ gửi tên mẫu nhẫn đến máy chủ của nhà sản xuất, không gửi dữ liệu sức khỏe của bạn.
 현재 펌웨어|Firmware hiện tại
 하드웨어 리비전|Bản sửa đổi phần cứng
 업데이트 가능 여부 확인|Kiểm tra bản cập nhật

@@ -251,6 +251,29 @@ WYD 커뮤니티|Społeczność ŚDM
 WYD 커뮤니티 기능은 준비 중입니다.|Społeczność ŚDM będzie wkrótce dostępna.
 연결된 반지의 버전을 확인하는 중입니다.|Trwa sprawdzanie oprogramowania pierścienia…
 반지 버전 확인 중|Sprawdzanie oprogramowania pierścienia
+반지 업데이트|Aktualizacja pierścienia
+공식 업데이트 확인|Sprawdź dostępność oficjalnej aktualizacji
+공식 펌웨어를 확인하고 있어요.|Sprawdzanie oficjalnego oprogramowania…
+설치할 새 버전이 있어요.|Dostępna jest nowa wersja do zainstalowania.
+이 반지는 최신 버전이에요.|Twój pierścień ma najnowszą wersję oprogramowania.
+공식 펌웨어를 내려받고 확인하고 있어요.|Pobieranie i sprawdzanie oficjalnego oprogramowania…
+반지에 펌웨어를 전송하고 있어요.|Przesyłanie oprogramowania do pierścienia…
+반지가 다시 연결되면 설치된 버전을 확인해요.|Gdy pierścień ponownie się połączy, sprawdzimy zainstalowaną wersję.
+새 펌웨어 버전을 확인했어요.|Potwierdzono, że na pierścieniu jest już nowa wersja oprogramowania.
+업데이트를 확인하지 못했어요. 연결과 공식 펌웨어 정보를 확인해 주세요.|Nie udało się sprawdzić dostępności aktualizacji. Sprawdź połączenie i informacje producenta o oprogramowaniu.
+설치 결과를 확인하지 못했어요. 반지를 다시 연결한 후 버전을 확인해 주세요. 다시 설치하지 마세요.|Nie udało się potwierdzić instalacji. Połącz pierścień ponownie i sprawdź zainstalowaną wersję. Nie instaluj aktualizacji ponownie.
+다른 반지 작업이 끝나면 다시 시도해 주세요.|Spróbuj ponownie, gdy pierścień zakończy bieżącą operację.
+이 앱에는 이 기기에 필요한 업데이트 모듈이 없어요.|Ta aplikacja nie zawiera modułu potrzebnego do aktualizacji tego urządzenia.
+업데이트하려면 반지 배터리가 50% 이상이어야 해요.|Przed aktualizacją naładuj pierścień do co najmniej 50%.
+설치를 시작한 후에는 취소할 수 없어요. 앱을 열어 두고 반지를 휴대폰 가까이에 두세요.|Po rozpoczęciu instalacji nie można jej anulować. Nie zamykaj aplikacji i trzymaj pierścień blisko telefonu.
+설치할 버전|Wersja do zainstalowania
+설치된 버전 확인|Sprawdź zainstalowaną wersję
+설치 전 확인|Przed instalacją
+설치가 거부되었어요. 반지 상태와 업데이트 모듈을 확인해 주세요.|Instalacja została odrzucona. Sprawdź stan pierścienia i moduł aktualizacji.
+반지 소프트웨어|Oprogramowanie pierścienia
+이 반지에 설치할 더 최신의 공식 업데이트가 없어요.|Dla tego pierścienia nie ma nowszej oficjalnej aktualizacji.
+설치 결과가 확인되기 전에는 반지의 다른 기능을 사용할 수 없어요. 버전 확인이 계속 실패하면 고객지원에 문의해 주세요.|Pozostałe funkcje pierścienia są niedostępne do czasu potwierdzenia wyniku instalacji. Jeśli nadal nie możesz sprawdzić wersji, skontaktuj się z pomocą techniczną.
+제조사 서버에는 반지 모델명만 보내요. 건강 기록은 보내지 않아요.|Na serwer producenta wysyłamy tylko nazwę modelu pierścienia. Nie przesyłamy danych o Twoim zdrowiu.
 현재 펌웨어|Bieżąca wersja oprogramowania
 하드웨어 리비전|Wersja sprzętu
 업데이트 가능 여부 확인|Sprawdź dostępność aktualizacji

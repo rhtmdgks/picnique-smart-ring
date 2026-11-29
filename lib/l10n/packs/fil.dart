@@ -251,6 +251,29 @@ WYD 커뮤니티|Komunidad ng WYD
 WYD 커뮤니티 기능은 준비 중입니다.|Parating na ang komunidad ng WYD.
 연결된 반지의 버전을 확인하는 중입니다.|Tinitingnan ang firmware ng nakakonektang singsing…
 반지 버전 확인 중|Tinitingnan ang firmware ng singsing
+반지 업데이트|Update ng singsing
+공식 업데이트 확인|Tingnan kung may opisyal na update
+공식 펌웨어를 확인하고 있어요.|Hinahanap ang opisyal na firmware…
+설치할 새 버전이 있어요.|May bagong bersyong puwedeng i-install.
+이 반지는 최신 버전이에요.|Nasa pinakabagong bersyon na ang singsing mo.
+공식 펌웨어를 내려받고 확인하고 있어요.|Dina-download at sinusuri ang opisyal na firmware…
+반지에 펌웨어를 전송하고 있어요.|Ipinapadala ang firmware sa singsing mo…
+반지가 다시 연결되면 설치된 버전을 확인해요.|Susuriin ang naka-install na bersyon kapag nakakonekta na ulit ang singsing mo.
+새 펌웨어 버전을 확인했어요.|Nakumpirmang naka-install na ang bagong firmware sa singsing mo.
+업데이트를 확인하지 못했어요. 연결과 공식 펌웨어 정보를 확인해 주세요.|Hindi matiyak kung may update. Tingnan ang koneksyon at ang impormasyon ng gumawa tungkol sa firmware.
+설치 결과를 확인하지 못했어요. 반지를 다시 연결한 후 버전을 확인해 주세요. 다시 설치하지 마세요.|Hindi makumpirma ang pag-install. Ikonekta muli ang singsing at tingnan ang naka-install na bersyon. Huwag i-install muli ang update.
+다른 반지 작업이 끝나면 다시 시도해 주세요.|Subukan ulit kapag tapos na ang kasalukuyang gawain ng singsing.
+이 앱에는 이 기기에 필요한 업데이트 모듈이 없어요.|Wala sa app na ito ang update module na kailangan ng device mo.
+업데이트하려면 반지 배터리가 50% 이상이어야 해요.|I-charge muna ang singsing hanggang sa hindi bababa sa 50% bago mag-update.
+설치를 시작한 후에는 취소할 수 없어요. 앱을 열어 두고 반지를 휴대폰 가까이에 두세요.|Hindi na makakansela ang pag-install kapag nagsimula na ito. Panatilihing bukas ang app at ilapit ang singsing sa telepono.
+설치할 버전|Bersyong i-install
+설치된 버전 확인|Tingnan ang naka-install na bersyon
+설치 전 확인|Bago mag-install
+설치가 거부되었어요. 반지 상태와 업데이트 모듈을 확인해 주세요.|Hindi tinanggap ang pag-install. Tingnan ang katayuan ng singsing at ang update module.
+반지 소프트웨어|Software ng singsing
+이 반지에 설치할 더 최신의 공식 업데이트가 없어요.|Walang mas bagong opisyal na update na available para sa singsing na ito.
+설치 결과가 확인되기 전에는 반지의 다른 기능을 사용할 수 없어요. 버전 확인이 계속 실패하면 고객지원에 문의해 주세요.|Hindi muna magagamit ang iba pang feature ng singsing hangga’t hindi nakukumpirma ang resulta ng pag-install. Kung hindi pa rin makumpirma ang bersyon, makipag-ugnayan sa customer support.
+제조사 서버에는 반지 모델명만 보내요. 건강 기록은 보내지 않아요.|Pangalan lang ng modelo ng singsing ang ipinapadala namin sa server ng gumawa. Hindi namin ipinapadala ang mga tala mo sa kalusugan.
 현재 펌웨어|Kasalukuyang firmware
 하드웨어 리비전|Bersiyon ng hardware
 업데이트 가능 여부 확인|Tingnan kung may update

@@ -251,6 +251,29 @@ WYD 커뮤니티|Jumuiya ya WYD
 WYD 커뮤니티 기능은 준비 중입니다.|Jumuiya ya WYD itapatikana hivi karibuni.
 연결된 반지의 버전을 확인하는 중입니다.|Inakagua toleo la programu ya ndani ya pete…
 반지 버전 확인 중|Inakagua programu ya ndani ya pete
+반지 업데이트|Sasisho la pete
+공식 업데이트 확인|Angalia kama kuna sasisho rasmi
+공식 펌웨어를 확인하고 있어요.|Inatafuta programu rasmi ya pete…
+설치할 새 버전이 있어요.|Kuna toleo jipya la kusakinisha.
+이 반지는 최신 버전이에요.|Pete yako tayari ina toleo la karibuni.
+공식 펌웨어를 내려받고 확인하고 있어요.|Inapakua na kukagua programu rasmi ya pete…
+반지에 펌웨어를 전송하고 있어요.|Inatuma programu kwenye pete yako…
+반지가 다시 연결되면 설치된 버전을 확인해요.|Tutakagua toleo lililosakinishwa pete itakapounganishwa tena.
+새 펌웨어 버전을 확인했어요.|Tumethibitisha kuwa toleo jipya limesakinishwa kwenye pete yako.
+업데이트를 확인하지 못했어요. 연결과 공식 펌웨어 정보를 확인해 주세요.|Imeshindikana kuangalia kama kuna sasisho. Kagua muunganisho na maelezo ya programu kutoka kwa mtengenezaji.
+설치 결과를 확인하지 못했어요. 반지를 다시 연결한 후 버전을 확인해 주세요. 다시 설치하지 마세요.|Imeshindikana kuthibitisha usakinishaji. Unganisha pete tena kisha ukague toleo lililosakinishwa. Usisakinishe sasisho hilo tena.
+다른 반지 작업이 끝나면 다시 시도해 주세요.|Jaribu tena baada ya pete kumaliza kazi inayoendelea.
+이 앱에는 이 기기에 필요한 업데이트 모듈이 없어요.|Programu hii haina kipengele kinachohitajika kusasisha kifaa chako.
+업데이트하려면 반지 배터리가 50% 이상이어야 해요.|Chaji ya betri ya pete lazima iwe angalau 50% kabla ya kusasisha.
+설치를 시작한 후에는 취소할 수 없어요. 앱을 열어 두고 반지를 휴대폰 가까이에 두세요.|Huwezi kughairi usakinishaji baada ya kuanza. Acha programu wazi na uweke pete karibu na simu yako.
+설치할 버전|Toleo la kusakinisha
+설치된 버전 확인|Kagua toleo lililosakinishwa
+설치 전 확인|Kabla ya kusakinisha
+설치가 거부되었어요. 반지 상태와 업데이트 모듈을 확인해 주세요.|Usakinishaji umekataliwa. Kagua hali ya pete na kipengele cha kusasisha.
+반지 소프트웨어|Programu ya pete
+이 반지에 설치할 더 최신의 공식 업데이트가 없어요.|Hakuna sasisho rasmi jipya zaidi kwa pete hii.
+설치 결과가 확인되기 전에는 반지의 다른 기능을 사용할 수 없어요. 버전 확인이 계속 실패하면 고객지원에 문의해 주세요.|Vipengele vingine vya pete havitapatikana hadi matokeo ya usakinishaji yatakapothibitishwa. Ikiwa bado huwezi kuthibitisha toleo, wasiliana na huduma kwa wateja.
+제조사 서버에는 반지 모델명만 보내요. 건강 기록은 보내지 않아요.|Tunatuma jina la modeli ya pete pekee kwenye seva ya mtengenezaji. Hatutumi rekodi zako za afya.
 현재 펌웨어|Toleo la sasa la programu ya ndani
 하드웨어 리비전|Toleo la kifaa
 업데이트 가능 여부 확인|Angalia kama kuna sasisho

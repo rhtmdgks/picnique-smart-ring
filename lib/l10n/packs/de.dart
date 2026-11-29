@@ -251,6 +251,29 @@ WYD 커뮤니티|Weltjugendtags-Community
 WYD 커뮤니티 기능은 준비 중입니다.|Die Weltjugendtags-Community ist bald verfügbar.
 연결된 반지의 버전을 확인하는 중입니다.|Die Firmware deines Rings wird geprüft …
 반지 버전 확인 중|Ring-Firmware wird geprüft
+반지 업데이트|Ring-Update
+공식 업데이트 확인|Nach offiziellem Update suchen
+공식 펌웨어를 확인하고 있어요.|Offizielle Firmware wird geprüft…
+설치할 새 버전이 있어요.|Eine neue Version steht zur Installation bereit.
+이 반지는 최신 버전이에요.|Die Firmware deines Rings ist aktuell.
+공식 펌웨어를 내려받고 확인하고 있어요.|Offizielle Firmware wird heruntergeladen und geprüft…
+반지에 펌웨어를 전송하고 있어요.|Firmware wird auf deinen Ring übertragen…
+반지가 다시 연결되면 설치된 버전을 확인해요.|Sobald dein Ring wieder verbunden ist, prüfen wir die installierte Version.
+새 펌웨어 버전을 확인했어요.|Die neue Firmware-Version ist auf deinem Ring bestätigt.
+업데이트를 확인하지 못했어요. 연결과 공식 펌웨어 정보를 확인해 주세요.|Es ließ sich nicht prüfen, ob ein Update verfügbar ist. Prüfe die Verbindung und die Firmware-Angaben des Herstellers.
+설치 결과를 확인하지 못했어요. 반지를 다시 연결한 후 버전을 확인해 주세요. 다시 설치하지 마세요.|Die Installation ließ sich nicht bestätigen. Verbinde deinen Ring erneut und prüfe die installierte Version. Installiere das Update nicht noch einmal.
+다른 반지 작업이 끝나면 다시 시도해 주세요.|Versuche es erneut, sobald der Ring den aktuellen Vorgang abgeschlossen hat.
+이 앱에는 이 기기에 필요한 업데이트 모듈이 없어요.|Dieser App fehlt das für dein Gerät benötigte Update-Modul.
+업데이트하려면 반지 배터리가 50% 이상이어야 해요.|Lade deinen Ring vor dem Update auf mindestens 50 % auf.
+설치를 시작한 후에는 취소할 수 없어요. 앱을 열어 두고 반지를 휴대폰 가까이에 두세요.|Nach dem Start lässt sich die Installation nicht abbrechen. Lass die App geöffnet und den Ring in der Nähe deines Handys.
+설치할 버전|Zu installierende Version
+설치된 버전 확인|Installierte Version prüfen
+설치 전 확인|Vor der Installation
+설치가 거부되었어요. 반지 상태와 업데이트 모듈을 확인해 주세요.|Die Installation wurde abgelehnt. Prüfe den Status des Rings und das Update-Modul.
+반지 소프트웨어|Ringsoftware
+이 반지에 설치할 더 최신의 공식 업데이트가 없어요.|Für diesen Ring ist kein neueres offizielles Update verfügbar.
+설치 결과가 확인되기 전에는 반지의 다른 기능을 사용할 수 없어요. 버전 확인이 계속 실패하면 고객지원에 문의해 주세요.|Die anderen Ringfunktionen stehen erst wieder zur Verfügung, wenn das Ergebnis der Installation bestätigt wurde. Wenn du die Version weiterhin nicht prüfen kannst, wende dich an den Kundendienst.
+제조사 서버에는 반지 모델명만 보내요. 건강 기록은 보내지 않아요.|Wir senden nur den Modellnamen des Rings an den Server des Herstellers, keine Gesundheitsdaten.
 현재 펌웨어|Aktuelle Firmware
 하드웨어 리비전|Hardware-Revision
 업데이트 가능 여부 확인|Nach Updates suchen
