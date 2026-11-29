@@ -1,4 +1,5 @@
 #import "RwfitBlePlugin.h"
+#import "PicniqueOtaTerminal.h"
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <DHBleSDK/DHBleSDK.h>
 
@@ -17,6 +18,9 @@
 @property (nonatomic, assign) BOOL forwardHealthSyncEvents;
 @property (nonatomic, assign) BOOL bindingCleared;
 @property (nonatomic, assign) NSUInteger bindingGeneration;
+// Main queue only; nil after a terminal callback. Never overlap writes to the same ring.
+@property (nonatomic, copy) NSUUID *otaAttempt;
+@property (nonatomic, assign) NSUInteger otaBindingGeneration;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, DHPeripheralModel *> *discoveredDevices;
 // 录音：列表元数据缓存（transfer 进度事件里补齐 duration/timestamp/fileSize）
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSDictionary *> *recordFileMetadata;
@@ -186,16 +190,29 @@
         [self ok:result extra:nil];
     } else if ([m isEqualToString:@"ringOta"]) {
         NSData *fileData = [self fileDataFromOptions:args];
-        if (fileData == nil) {
-            [self fail:result code:-1 msg:@"ota file not found"];
+        if (fileData.length == 0) {
+            [self fail:result code:-1 msg:@"ota file not found or empty"];
+        } else if (self.otaAttempt && self.otaBindingGeneration == self.bindingGeneration) {
+            [self fail:result code:-2 msg:@"ota already in progress"];
+        } else if (self.bindingCleared || ![DHBleCentralManager isConnected]) {
+            [self fail:result code:-3 msg:@"ring not connected"];
         } else {
+            NSUUID *attempt = [NSUUID UUID];
+            NSUInteger generation = self.bindingGeneration;
+            self.otaAttempt = attempt;
+            self.otaBindingGeneration = generation;
             [DHBleCommand ringOtaWithFileData:fileData block:^(int code, CGFloat progress, id data) {
-                [self fire:@"rwfit:otaProgress" data:@{@"progress": @(progress)}];
-                if (progress >= 1.0f && code == 0) {
-                    [self fire:@"rwfit:otaFinish" data:@{}];
-                } else if (code != 0) {
-                    [self fire:@"rwfit:otaFinish" data:@{@"code": @(code)}];
-                }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (![self.otaAttempt isEqual:attempt] || self.bindingGeneration != generation || self.bindingCleared) return;
+                    // RWFit demo: upload may reach 100% before validation or reboot.
+                    PicniqueOtaTerminal terminal = PicniqueClassifyOtaCallback(code, data);
+                    if (terminal == PicniqueOtaPending) {
+                        [self fire:@"rwfit:otaProgress" data:@{@"progress": @(progress)}];
+                    } else {
+                        self.otaAttempt = nil;
+                        [self fire:@"rwfit:otaFinish" data:@{@"code": @(code)}];
+                    }
+                });
             }];
             [self ok:result extra:nil];
         }

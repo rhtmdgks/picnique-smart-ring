@@ -14,7 +14,7 @@ Pod::Spec.new do |s|
 
   s.source_files     = 'rwfit_ble/Sources/rwfit_ble/**/*'
   s.public_header_files = 'rwfit_ble/Sources/rwfit_ble/include/**/*.h'
-  s.vendored_frameworks = 'Frameworks/DHBleSDK.xcframework'
+  s.vendored_frameworks = 'Frameworks/nordic/DHBleSDK.xcframework'
   s.frameworks       = 'CoreBluetooth'
 
   s.dependency 'Flutter'

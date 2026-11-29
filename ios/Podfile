@@ -30,7 +30,7 @@ flutter_ios_podfile_setup
 target 'Runner' do
   use_frameworks! :linkage => :static
 
-  pod 'QCBandSDKLegacy', :path => __dir__
+  pod 'QCBandSDKLegacy', :path => '.'
 
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
   target 'RunnerTests' do

@@ -91,6 +91,15 @@ private final class TransparencyPreference: NSObject, FlutterStreamHandler {
         result(FlutterError(code: "backend_unavailable", message: "Application delegate unavailable", details: nil))
         return
       }
+      if call.method == "rwfitOtaAvailable" {
+        // Link capability, not a claim that this ring or firmware is eligible.
+        #if canImport(iOSMcuManagerLibrary)
+        result(self.selectedBackend == "rwfit" && NSClassFromString("DHNordicOtaManager") != nil)
+        #else
+        result(false)
+        #endif
+        return
+      }
       if call.method == "rwfitBluetoothState", self.selectedBackend == "rwfit" {
         result(self.rwfitBluetooth.currentState())
         return

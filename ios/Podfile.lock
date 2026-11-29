@@ -6,22 +6,22 @@ PODS:
 
 DEPENDENCIES:
   - Flutter (from `Flutter`)
-  - QCBandSDKLegacy (from `/Users/edmond104/Documents/GitHub/picnique_rosary_healthcare_smartring/ios`)
+  - QCBandSDKLegacy (from `.`)
   - rwfit_ble (from `.symlinks/plugins/rwfit_ble/ios`)
 
 EXTERNAL SOURCES:
   Flutter:
     :path: Flutter
   QCBandSDKLegacy:
-    :path: "/Users/edmond104/Documents/GitHub/picnique_rosary_healthcare_smartring/ios"
+    :path: "."
   rwfit_ble:
     :path: ".symlinks/plugins/rwfit_ble/ios"
 
 SPEC CHECKSUMS:
   Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
   QCBandSDKLegacy: 85215b153caccc96e461f5e235186ab6cd5953cf
-  rwfit_ble: 383bb87a12ecb38b5c24c0ca412dbd999a099a5b
+  rwfit_ble: f821ac49794f66745116bf1014158885b9df382b
 
-PODFILE CHECKSUM: 62df060940b10224b914d1ccd8cf21ff21673498
+PODFILE CHECKSUM: 82b6faf53c792e02e3c03e48277ff5b472033220
 
 COCOAPODS: 1.16.2
