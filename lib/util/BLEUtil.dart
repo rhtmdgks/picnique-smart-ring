@@ -1,3 +1,4 @@
+import '../core/charts/sleep_history.dart';
 // ignore_for_file: file_names
 
 import 'dart:async';
@@ -1342,36 +1343,13 @@ class BleRepository {
 
   // ────────────────────────────────────────────────────────────────────────────
   /// 수면 합계(분)를 시:분으로 변환하여 반환
-  /// 오늘(wake day 기준) 야간 주 수면 시간 — 낮잠 미합산.
-  /// 세션 데이터가 없으면 legacy 18~18 윈도우 합산으로 폴백.
+  /// Today’s main sleep, grouped by the local date at wake.
   static Future<(int? hours, int? minutes)> getTodayNightSleepHM() async {
     final now = DateTime.now();
-    final todayKey = now.year * 10000 + now.month * 100 + now.day;
-    final nights = await SleepSessionRepository.instance.sessionsForKind(
-      SleepSessionKind.night,
-      fromDayKey: todayKey,
-      toDayKey: todayKey,
-    );
-    if (nights.isEmpty) {
-      final anySession = await DbManager.I.appDB
-          .fetchSessionsByWakeDayRange(todayKey, todayKey);
-      if (anySession.isNotEmpty) return (0, 0); // 세션은 있으나 night 없음
-      return getTodaySleepHM(dayOffset: 0); // legacy fallback
-    }
-    nights.sort(
-      (a, b) => b.endAtUtc
-          .difference(b.startAtUtc)
-          .compareTo(a.endAtUtc.difference(a.startAtUtc)),
-    );
-    final stages =
-        await DbManager.I.appDB.fetchStagesForSession(nights.first.id);
-    var minutes = 0;
-    for (final st in stages) {
-      if (st.type == 2 || st.type == 3 || st.type == 4) {
-        minutes += st.end.difference(st.start).inMinutes;
-      }
-    }
-    return (minutes ~/ 60, minutes % 60);
+    final day = DateTime(now.year, now.month, now.day);
+    final nights = await loadSleepDays(DbManager.I.appDB, day, day, SleepSessionKind.night);
+    final minutes = nights.firstOrNull?.sleepMinutes;
+    return minutes == null ? (null, null) : (minutes ~/ 60, minutes % 60);
   }
 
   /// Legacy 18:00~18:00 윈도우 합산 — 야간+낮잠이 섞이므로 UI 에서 직접 쓰지

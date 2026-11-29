@@ -41,10 +41,10 @@ class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
         child: HealthChartEmpty(message: '수면 데이터 없음'),
       );
     }
-    final start = stages.first.startTime;
-    final end = stages
-        .map((s) => s.endTime)
-        .reduce((a, b) => a.isAfter(b) ? a : b);
+    final start = widget.data.observedStart ?? stages.first.startTime;
+    final end =
+        widget.data.observedEnd ??
+        stages.map((s) => s.endTime).reduce((a, b) => a.isAfter(b) ? a : b);
     final span = end.difference(start).inMicroseconds;
     double fraction(DateTime time) =>
         time.difference(start).inMicroseconds / span;
@@ -68,7 +68,7 @@ class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
         '${tr(_lanes.firstWhere((l) => l.$1 == s.sleepType).$2)}, ${clock.format(s.startTime)} – ${clock.format(s.endTime)}';
     return Semantics(
       label:
-          '${tr('수면 단계')}, ${DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag()).format(start)}',
+          '${tr('수면 단계')}, ${DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag()).format(widget.data.date)}',
       value: '$caption, $time',
       liveRegion: index != null,
       increasedValue: index == stages.length - 1

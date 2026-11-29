@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 import '../../db/app_db.dart';
+import '../../ring/time/ring_clock_codec.dart';
+import '../../services/sleep_session_classifier.dart';
 
 /// SDK-normalized values, NOT raw MiniProgram packet values.
 /// Unknown shapes are archived verbatim and are never guessed into chart rows.
@@ -15,7 +17,34 @@ class RwfitHistoryStore {
       received_at INTEGER NOT NULL, projection TEXT NOT NULL,
       PRIMARY KEY(device_id, kind, payload))
   ''');
-  Future<void> prepare() => _ensureSchema();
+  Future<void>? _sleepBackfill;
+
+  Future<void> prepare() async {
+    await _ensureSchema();
+    await (_sleepBackfill ??= _backfillSleep().catchError((Object error, StackTrace stack) {
+      _sleepBackfill = null;
+      Error.throwWithStackTrace(error, stack);
+    }));
+  }
+
+  Future<void> _backfillSleep() async {
+    final old = await db.customSelect(
+      "SELECT device_id, payload FROM rwfit_source_records WHERE kind = 'sleep' "
+      "AND projection IN ('chart', 'raw_only') ORDER BY received_at, rowid",
+    ).get();
+    for (final row in old) {
+      await db.transaction(() async {
+        final device = row.read<String>('device_id');
+        final payload = row.read<String>('payload');
+        final record = Map<String, dynamic>.from(jsonDecode(payload) as Map);
+        final projected = await _project(device, 'sleep', record);
+        await db.customStatement(
+          "UPDATE rwfit_source_records SET projection = ? WHERE device_id = ? AND kind = 'sleep' AND payload = ?",
+          [projected ? 'sleep_v2' : 'sleep_unprojected', device, payload],
+        );
+      });
+    }
+  }
   int? _integer(dynamic value) => value is int ? value :
       value is num && value.isFinite && value == value.roundToDouble() ? value.toInt() : null;
   DateTime? _time(dynamic value) {
@@ -33,7 +62,7 @@ class RwfitHistoryStore {
   }
 
   Future<void> save(String deviceId, SyncResult result) async {
-    await _ensureSchema();
+    await prepare();
     for (final record in result.data) {
       final payload = jsonEncode(_canonical(record));
       await db.transaction(() async {
@@ -42,11 +71,13 @@ class RwfitHistoryStore {
           variables: [Variable.withString(deviceId), Variable.withString(result.type), Variable.withString(payload)],
         ).get();
         if (existing.isNotEmpty) return;
-        final projected = await _project(result.type, record);
+        final projected = await _project(deviceId, result.type, record);
         await db.customStatement(
           'INSERT INTO rwfit_source_records(device_id, kind, payload, received_at, projection) VALUES (?, ?, ?, ?, ?)',
           [deviceId, result.type, payload, DateTime.now().millisecondsSinceEpoch ~/ 1000,
-           projected ? 'chart' : 'raw_only'],
+           result.type == 'sleep'
+               ? (projected ? 'sleep_v2' : 'sleep_unprojected')
+               : (projected ? 'chart' : 'raw_only')],
         );
       });
     }
@@ -172,7 +203,7 @@ class RwfitHistoryStore {
     return byTime.values.toList()..sort((a, b) => a.at.compareTo(b.at));
   }
 
-  Future<bool> _project(String type, Map<String, dynamic> record) async {
+  Future<bool> _project(String device, String type, Map<String, dynamic> record) async {
     final source = record['source'] == 'realtime' ? 'appManual' : 'firmwareAuto';
     final raw = record['items'];
     if (raw is! List || raw.isEmpty) return false;
@@ -203,25 +234,7 @@ class RwfitHistoryStore {
       return validSample;
     }
     if (items.length != raw.length) return false;
-    if (type == 'sleep') {
-      final start = _time(record['beginTime']);
-      final end = _time(record['endTime']);
-      const stages = {0: 5, 1: 2, 2: 3, 3: 4};
-      if (start == null || end == null || !end.isAfter(start)) return false;
-      if (items.any((item) => (_integer(item['len']) ?? 0) <= 0 || !stages.containsKey(_integer(item['sleepType'])))) return false;
-      final minutes = items.fold<int>(0, (sum, item) => sum + _integer(item['len'])!);
-      if (start.add(Duration(minutes: minutes)) != end) return false;
-      var cursor = start;
-      final day = DateTime(end.year, end.month, end.day);
-      for (final item in items) {
-        final next = cursor.add(Duration(minutes: _integer(item['len'])!));
-        await db.into(db.sleepDetails).insert(SleepDetailsCompanion.insert(
-          date: day, start: cursor, end: next, type: stages[_integer(item['sleepType'])]!),
-          mode: InsertMode.insertOrIgnore);
-        cursor = next;
-      }
-      return true;
-    }
+    if (type == 'sleep') return _projectSleep(device, record, items);
     // Existing charts assume 15-minute bins. Do not invent distribution for
     // devices whose SDK supplies a different activityDataInterval.
     if (type == 'step') {
@@ -241,6 +254,52 @@ class RwfitHistoryStore {
       return true;
     }
     return false;
+  }
+  Future<bool> _projectSleep(String device, Map<String, dynamic> record,
+      List<Map<String,dynamic>> items) async {
+    final start = _time(record['beginTime']);
+    final end = _time(record['endTime']);
+    if (start == null || end == null || !end.isAfter(start)) return false;
+    final elapsed = end.difference(start);
+    const stages = {0: 5, 1: 2, 2: 3, 3: 4};
+    if (items.any((item) => (_integer(item['len']) ?? 0) <= 0 ||
+        !stages.containsKey(_integer(item['sleepType'])))) return false;
+    final minutes = items.fold<int>(0, (sum, item) => sum + _integer(item['len'])!);
+    // Durations in the SDK's stage list have minute precision. Keep both
+    // observed endpoint instants and leave an unclassified sub-minute tail.
+    if ((elapsed.inSeconds - minutes * 60).abs() >= 60) return false;
+    final day = RingClockCodec.localDayStart(end);
+    final span = SleepSessionSpan(startLocal: start, endLocal: end);
+    // RWFit history describes stages, not night/nap type. Use the existing
+    // duration/overlap policy and retain excluded sessions in storage.
+    final kind = const SleepSessionClassifier().classify(span);
+    final key = 'rwfit|${jsonEncode(device)}|${start.millisecondsSinceEpoch ~/ 1000}';
+    final previous = await db.sessionBySourceKey(key);
+    if (previous != null && end.isBefore(previous.endAtUtc)) return true;
+    final rows = <SleepDetailsCompanion>[];
+    var cursor = start;
+    for (final item in items) {
+      final recorded = cursor.add(Duration(minutes: _integer(item['len'])!));
+      final next = recorded.isAfter(end) ? end : recorded;
+      if (!next.isAfter(cursor)) return false;
+      rows.add(SleepDetailsCompanion.insert(
+        date: day, start: cursor.toUtc(), end: next.toUtc(),
+        type: stages[_integer(item['sleepType'])]!,
+      ));
+      cursor = next;
+    }
+    final id = await db.upsertSleepSession(
+      sourceKey: key,
+      deviceAddress: device,
+      startAtUtc: start.toUtc(),
+      endAtUtc: end.toUtc(),
+      wakeDayKey: RingClockCodec.localDayKey(end),
+      timezoneOffsetMinutes: end.timeZoneOffset.inMinutes,
+      autoKind: kind,
+      source: 'rwfitFirmware',
+    );
+    await db.replaceSessionStages(id, rows);
+    return true;
   }
 }
 

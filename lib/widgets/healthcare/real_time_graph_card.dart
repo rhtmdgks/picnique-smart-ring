@@ -219,20 +219,9 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
 
   HealthDataRefreshNotifier? _healthRefresh;
 
-  /// 수면 1일 뷰 기본 앵커 = 어제.
-  /// 수면은 자고 난 뒤 보므로 "지난 밤" 기록을 기본으로 연다.
-  static DateTime _defaultSleepDayAnchor() {
-    final now = DateTime.now();
-    final yesterday = now.subtract(const Duration(days: 1));
-    return DateTime(yesterday.year, yesterday.month, yesterday.day);
-  }
-
   @override
   void initState() {
     super.initState();
-    if (widget.dataType == DataType.Sleep) {
-      selectedDate = _defaultSleepDayAnchor();
-    }
     _stackedAnchor = selectedDate;
     refreshDB(anchor: selectedDate);
     windowXLabel = _rangeLabel(widget.selectedRange);
@@ -352,25 +341,26 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
       );
       int? score;
       if (range == ToggleRange.day) {
-        final stages = data
-            .where((d) => _day0(d.date) == anchor)
-            .expand((d) => d.sleep);
+        final stages = data.firstOrNull?.sleep ?? const <SleepStage>[];
         if (stages.isNotEmpty) {
-          final wake = stages
-              .map((s) => s.endTime.toLocal())
-              .reduce((a, b) => a.isAfter(b) ? a : b);
-          final today = DateTime.now();
-          final offset = DateTime.utc(
-            today.year,
-            today.month,
-            today.day,
-          ).difference(DateTime.utc(wake.year, wake.month, wake.day)).inDays;
-          if (offset >= 0) {
-            final result = await computeSleepScoreFromDb(dayOffset: offset);
-            if (result['status'] == 'ok') {
-              score = (result['S_total'] as num?)?.toInt();
-            }
-          }
+          final result = computeSleepScoreFromList(
+            [
+              for (final stage in stages)
+                {
+                  'type': switch (stage.sleepType) {
+                    SleepType.deep => 1,
+                    SleepType.awake => 3,
+                    _ => 2,
+                  },
+                  'sleepStart': stage.startTime.millisecondsSinceEpoch ~/ 1000,
+                  'sleepEnd': stage.endTime.millisecondsSinceEpoch ~/ 1000,
+                },
+            ],
+            inputIsSeconds: true,
+            keysAreEpoch: true,
+          );
+          if (result['status'] == 'ok')
+            score = (result['S_total'] as num?)?.toInt();
         }
       }
       if (!mounted || request != _sleepRequest) return;

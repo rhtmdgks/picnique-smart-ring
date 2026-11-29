@@ -155,8 +155,8 @@ class SleepSessionClassifier {
   int _coreWindowOverlapMinutes(SleepSessionSpan span) {
     var overlap = 0;
     // Core windows anchored on each day the session may straddle.
-    var anchor = RingClockCodec.localDayStart(span.startLocal)
-        .subtract(const Duration(days: 1));
+    final start = span.startLocal;
+    var anchor = DateTime(start.year, start.month, start.day - 1);
     final lastAnchor = RingClockCodec.localDayStart(span.endLocal);
     while (!anchor.isAfter(lastAnchor)) {
       final windowStart = DateTime(anchor.year, anchor.month, anchor.day,
@@ -165,7 +165,7 @@ class SleepSessionClassifier {
           policy.nightCoreWindowEndHour);
       overlap += _overlapMinutes(
           span.startLocal, span.endLocal, windowStart, windowEnd);
-      anchor = anchor.add(const Duration(days: 1));
+      anchor = DateTime(anchor.year, anchor.month, anchor.day + 1);
     }
     return overlap;
   }

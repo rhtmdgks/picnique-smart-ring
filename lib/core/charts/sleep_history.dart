@@ -4,6 +4,8 @@ import '../enum/toggle_range.dart';
 import '../models/sleep.dart';
 import '../../db/app_db.dart';
 import '../../services/sleep_session_repository.dart';
+import '../../services/sleep_session_classifier.dart';
+import '../../ring/time/ring_clock_codec.dart';
 import 'vital_history.dart';
 
 Future<List<SleepData>> loadSleepStages(
@@ -13,85 +15,97 @@ Future<List<SleepData>> loadSleepStages(
   SleepSessionKind kind,
 ) async {
   final window = VitalWindow(range, anchor);
-  final bedtimeView =
-      kind == SleepSessionKind.night && range == ToggleRange.day;
-  final lastWakeDay = bedtimeView ? window.end : window.lastDay;
-  int key(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
+  return loadSleepDays(db, window.start, window.lastDay, kind);
+}
+
+/// A day is the local date of the observed wake instant. One main episode per
+/// night avoids summing naps, overlapping sync records and superseded versions.
+Future<List<SleepData>> loadSleepDays(
+  AppDatabase db,
+  DateTime firstDay,
+  DateTime lastDay,
+  SleepSessionKind kind,
+) async {
+  int key(DateTime date) => RingClockCodec.localDayKey(date);
   final sessions = await db.fetchSessionsByWakeDayRange(
-    key(window.start),
-    key(lastWakeDay),
+    key(firstDay),
+    key(lastDay),
   );
-  final byDay = <DateTime, List<SleepStage>>{};
-  for (final session in sessions) {
-    if (SleepSessionRepository.effectiveKind(session) != kind) continue;
-    final wakeKey = session.wakeDayKey;
-    final day = bedtimeView
-        ? _day0(session.startAtUtc.toLocal())
-        : DateTime(wakeKey ~/ 10000, wakeKey ~/ 100 % 100, wakeKey % 100);
-    if (day.isBefore(window.start) || !day.isBefore(window.end)) continue;
-    for (final row in await db.fetchStagesForSession(session.id)) {
-      final stage = _mapDbRowToStage(row);
-      if (stage != null) (byDay[day] ??= []).add(stage);
+  final candidates = <DateTime, SleepData>{};
+  void offer(SleepData next) {
+    final current = candidates[next.date];
+    if (current == null ||
+        next.wakeTime.difference(next.bedtime) >
+            current.wakeTime.difference(current.bedtime)) {
+      candidates[next.date] = next;
     }
   }
 
-  if (kind == SleepSessionKind.night) {
-    final end = DateTime(
-      lastWakeDay.year,
-      lastWakeDay.month,
-      lastWakeDay.day + 1,
+  for (final session in sessions) {
+    if (SleepSessionRepository.effectiveKind(session) != kind) continue;
+    final day = RingClockCodec.dayStartFromKey(session.wakeDayKey);
+    final rows = await db.fetchStagesForSession(session.id);
+    final stages = rows.map(_mapDbRowToStage).whereType<SleepStage>().toList();
+    if (stages.isEmpty) continue;
+    offer(
+      SleepData(
+        date: day,
+        sleep: stages,
+        observedStart: session.startAtUtc.toLocal(),
+        observedEnd: session.endAtUtc.toLocal(),
+      ),
     );
+  }
+  if (kind == SleepSessionKind.night) {
+    final previous = DateTime(firstDay.year, firstDay.month, firstDay.day - 1);
+    final end = DateTime(lastDay.year, lastDay.month, lastDay.day + 1);
     final rows =
         await (db.select(db.sleepDetails)
               ..where(
                 (t) =>
                     t.sessionId.isNull() &
-                    t.date.isBiggerOrEqualValue(window.start) &
-                    t.date.isSmallerThanValue(end),
+                    t.end.isBiggerOrEqualValue(previous) &
+                    t.start.isSmallerThanValue(end),
               )
-              ..orderBy([
-                (t) => OrderingTerm.asc(t.date),
-                (t) => OrderingTerm.asc(t.start),
-              ]))
+              ..orderBy([(t) => OrderingTerm.asc(t.start)]))
             .get();
-    DateTime? storedDay, runDay, runEnd;
+    final knownDays = candidates.keys.toSet();
+    var run = <SleepStage>[];
+    DateTime? runEnd;
+    void finish() {
+      if (run.isEmpty) return;
+      final start = run.first.startTime, wake = runEnd!;
+      final day = RingClockCodec.localDayStart(wake);
+      if (day.isBefore(firstDay) || day.isAfter(lastDay)) return;
+      if (knownDays.contains(day)) return; // Prefer known session metadata.
+      final span = SleepSessionSpan(startLocal: start, endLocal: wake);
+      if (const SleepSessionClassifier().classify(span) != kind) return;
+      offer(
+        SleepData(
+          date: day,
+          sleep: run,
+          observedStart: start,
+          observedEnd: wake,
+        ),
+      );
+    }
+
     for (final row in rows) {
       final stage = _mapDbRowToStage(row);
       if (stage == null) continue;
-      final date = _day0(row.date.toLocal());
-      // RWFit saves each contiguous stage run under the record's wake date.
-      // Only carry its bedtime across midnight while the stages actually touch.
-      if (date != storedDay ||
-          runEnd == null ||
-          stage.startTime.isAfter(runEnd)) {
-        storedDay = date;
-        runDay = bedtimeView && stage.startTime.isBefore(date)
-            ? _day0(stage.startTime)
-            : date;
-        runEnd = stage.endTime;
-      } else if (stage.endTime.isAfter(runEnd)) {
-        runEnd = stage.endTime;
+      if (runEnd != null && stage.startTime.isAfter(runEnd)) {
+        finish();
+        run = [];
+        runEnd = null;
       }
-      if (runDay != null &&
-          !runDay.isBefore(window.start) &&
-          runDay.isBefore(window.end)) {
-        (byDay[runDay] ??= []).add(stage);
-      }
+      run.add(stage);
+      if (runEnd == null || stage.endTime.isAfter(runEnd))
+        runEnd = stage.endTime;
     }
+    finish();
   }
-
-  return byDay.entries
-      .map(
-        (day) => SleepData(
-          date: day.key,
-          sleep: day.value..sort((a, b) => a.startTime.compareTo(b.startTime)),
-        ),
-      )
-      .toList()
-    ..sort((a, b) => a.date.compareTo(b.date));
+  return candidates.values.toList()..sort((a, b) => a.date.compareTo(b.date));
 }
-
-DateTime _day0(DateTime d) => DateTime(d.year, d.month, d.day);
 
 /// Unknown stages and reversed intervals carry no drawable observation.
 SleepStage? _mapDbRowToStage(SleepDetail e) {

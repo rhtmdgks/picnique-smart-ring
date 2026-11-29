@@ -75,6 +75,11 @@ Future<void> runPicnique({required bool useRwfit}) async {
       store: RwfitHistoryStore(DbManager.I.appDB),
     );
     await RingBackend.rwfit!.restoreBinding();
+    try {
+      await RingBackend.rwfit!.store.prepare();
+    } catch (error) {
+      debugPrint('RWFit history preparation failed: ${error.runtimeType}');
+    }
   } else {
     await _ensureBatteryOptExclusion();
     await BatteryNotificationService.initialize();

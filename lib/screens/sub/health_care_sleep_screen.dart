@@ -1,6 +1,7 @@
 import 'package:shadcn_flutter/shadcn_flutter.dart' show Colors;
 import '../../integrations/rwfit/ring_backend.dart';
 import '../../core/charts/sleep_history.dart';
+import '../../core/models/sleep.dart';
 import '../../providers/db/db_manager.dart';
 import 'dart:async';
 
@@ -9,7 +10,6 @@ import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:provider/provider.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_sleep_sync_service.dart';
-import 'package:picnique_rosary_healthcare_smartring/services/sleep_session_repository.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/fonts.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/bar.dart';
@@ -17,7 +17,6 @@ import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/sleep.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/toggle_range.dart';
 import '../../widgets/picnique_ui.dart';
-import 'package:picnique_rosary_healthcare_smartring/util/TrendUtil.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/health_message.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/real_time_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_chart_card.dart';
@@ -55,7 +54,6 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
   ({DateTime bedtimeLocal, DateTime wakeLocal, int minutes})? _night;
   int _nightRequest = 0;
 
-  Future<String>? _sleepMessageFuture;
   HealthDataRefreshNotifier? _healthRefresh;
 
   @override
@@ -87,9 +85,6 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_loadSessions());
-      setState(() {
-        _sleepMessageFuture = _loadSleepMessages();
-      });
     });
   }
 
@@ -103,7 +98,6 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
       debugPrint('[SLEEP_UI] sync failed: $e');
     }
     if (!mounted) return;
-    _sleepMessageFuture = _loadSleepMessages();
     await _loadSessions();
   }
 
@@ -114,44 +108,27 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
       _error = null;
     });
     try {
-      final repo = SleepSessionRepository.instance;
-      final latest = await repo.latestNight();
-      var summary = latest == null
-          ? null
-          : (
-              bedtimeLocal: latest.bedtimeLocal,
-              wakeLocal: latest.wakeLocal,
-              minutes: latest.sleepMinutes,
-            );
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
-      if (latest == null || latest.wakeLocal.isBefore(today)) {
-        final nights = await loadSleepStages(
-          DbManager.I.appDB,
-          ToggleRange.day,
-          DateTime(now.year, now.month, now.day - 1),
-          SleepSessionKind.night,
-        );
-        final stages = nights.expand((d) => d.sleep);
-        if (stages.isNotEmpty) {
-          final wake = stages
-              .map((s) => s.endTime)
-              .reduce((a, b) => a.isAfter(b) ? a : b);
-          if (summary == null || wake.isAfter(summary.wakeLocal)) {
-            final total = stages
-                .where((s) => s.sleepType != SleepType.awake)
-                .fold(
-                  Duration.zero,
-                  (sum, s) => sum + s.endTime.difference(s.startTime),
-                );
-            summary = (
-              bedtimeLocal: stages.first.startTime,
-              wakeLocal: wake,
-              minutes: total.inMinutes,
+      final first = DateTime(now.year, now.month, now.day - 7);
+      final nights = await loadSleepDays(
+        DbManager.I.appDB,
+        first,
+        today,
+        SleepSessionKind.night,
+      );
+      final recent = DateTime(now.year, now.month, now.day - 7);
+      final SleepData? latest = nights.lastOrNull;
+      final day = latest != null && !latest.date.isBefore(recent)
+          ? latest.date
+          : null;
+      final summary = day == null
+          ? null
+          : (
+              bedtimeLocal: latest!.bedtime,
+              wakeLocal: latest.wakeTime,
+              minutes: latest.sleepMinutes,
             );
-          }
-        }
-      }
       if (!mounted || request != _nightRequest) return;
       setState(() {
         _night = summary;
@@ -165,25 +142,6 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
         _error = '수면 데이터를 불러오지 못했습니다. 다시 시도해 주세요.';
       });
     }
-  }
-
-  Future<String> _safeMessage(Future<String?> future, String label) async {
-    try {
-      final result = await future.timeout(const Duration(seconds: 5));
-      return result ?? '-';
-    } catch (_) {
-      return '-';
-    }
-  }
-
-  Future<String> _loadSleepMessages() async {
-    final results = await Future.wait<String>([
-      _safeMessage(getTotalSleepMessageFromDb(), "total"),
-      _safeMessage(getAwakeCountMessageFromDb(), "awake"),
-      _safeMessage(getBedtimeRegularityMessageFromDb(), "regularity"),
-    ]);
-
-    return "총 수면 시간: ${results[0]}\n깸 횟수: ${results[1]}\n취침 규칙성: ${results[2]}";
   }
 
   static String _hm(DateTime t) =>
@@ -278,20 +236,6 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
         dataType: DataType.Sleep,
         sleepKind: SleepSessionKind.night,
         widget: _selectedRange == ToggleRange.day ? null : _stageLegend(),
-      ),
-      const SizedBox(height: 24),
-      FutureBuilder<String>(
-        future: _sleepMessageFuture,
-        builder: (context, snapshot) {
-          if (_sleepMessageFuture == null ||
-              snapshot.connectionState == ConnectionState.waiting) {
-            return HealthMessageCard(message: "Loading...");
-          } else if (snapshot.hasError) {
-            return HealthMessageCard(message: "Error loading message");
-          } else {
-            return HealthMessageCard(message: snapshot.data ?? "");
-          }
-        },
       ),
     ];
   }
