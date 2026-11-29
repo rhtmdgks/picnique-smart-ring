@@ -4,7 +4,7 @@ import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_bar_chart.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_session_arbiter.dart';
-import 'package:rwfit_ble/rwfit_ble.dart' show TimedConfig;
+import 'package:rwfit_ble/rwfit_ble.dart' show TimedConfig, SyncResult;
 import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/sub/health_care_activity_screen.dart';
@@ -20,6 +20,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 
@@ -39,6 +41,9 @@ Future<void> loadFonts() async {
     text.addFont(rootBundle.load('lib/assets/fonts/Paperlogy-$face.ttf'));
   }
   await text.load();
+  await (FontLoader(
+    'Picnique Noto Sans',
+  )..addFont(rootBundle.load('lib/assets/fonts/NotoSans-Variable.ttf'))).load();
   await (FontLoader('packages/shadcn_flutter/LucideIcons')..addFont(
         rootBundle.load('packages/shadcn_flutter/lib/icons/LucideIcons.ttf'),
       ))
@@ -217,6 +222,8 @@ void main() {
       final calls = <String>[];
       Completer<Map<String, Object>>? pendingBattery;
       var failScanOnce = false;
+      var autoFinishSync = true;
+      int syncCalls() => calls.where((c) => c == 'syncAllHealthData').length;
       messenger.setMockMethodCallHandler(backend, (_) async => 'on');
       messenger.setMockMethodCallHandler(events, (_) async => null);
       final settings = <String, TimedConfig>{
@@ -226,6 +233,17 @@ void main() {
       };
       messenger.setMockMethodCallHandler(commands, (call) async {
         calls.add(call.method);
+        if (call.method == 'syncAllHealthData' && autoFinishSync) {
+          scheduleMicrotask(
+            () => messenger.handlePlatformMessage(
+              events.name,
+              const StandardMethodCodec().encodeSuccessEnvelope({
+                'event': 'rwfit:syncFinish',
+              }),
+              (_) {},
+            ),
+          );
+        }
         if (call.method == 'startScan' && failScanOnce) {
           failScanOnce = false;
           return {'code': 7};
@@ -360,6 +378,16 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.byType(sh.ShadcnApp), findsOneWidget);
+      dispatcher.localesTestValue = const [Locale('fr', 'FR')];
+      await t.pumpAndSettle();
+      expect(find.text('Chapelet'), findsWidgets);
+      expect(language.value, isNull);
+      await language.select('ko');
+      await t.pumpAndSettle();
+      expect(find.text('묵주기도'), findsWidgets);
+      await language.select(null);
+      dispatcher.localesTestValue = const [Locale('ko')];
+      await t.pumpAndSettle();
       await t.runAsync(() async {
         final context = t.element(find.byType(sh.ShadcnApp));
         await Future.wait([
@@ -388,6 +416,11 @@ void main() {
           const FakeAccessibilityFeatures(disableAnimations: true);
       await t.pumpAndSettle();
       await capture(t, '01-catholic');
+      dispatcher.localesTestValue = const [Locale('fr', 'FR')];
+      await t.pumpAndSettle();
+      await capture(t, 'fr-catholic-device');
+      dispatcher.localesTestValue = const [Locale('ko')];
+      await t.pumpAndSettle();
       await tab(2);
       await capture(t, '02-settings');
       expect(
@@ -526,6 +559,11 @@ void main() {
       pendingBattery.complete({'code': 0, 'power': 84});
       pendingBattery = null;
       await t.pumpAndSettle();
+      expect(
+        syncCalls(),
+        1,
+        reason: 'cold-start request waits for pairing readiness',
+      );
       expect(prefs.containsKey('rwfit.binding.v1'), isTrue);
       expect(find.text('연결 끊기'), findsOneWidget);
       void checkConnectionAlignment() {
@@ -663,6 +701,12 @@ void main() {
       expect(find.bySemanticsLabel('1 단'), findsOneWidget);
       expect(t.getCenter(beads), idleCenter);
       await capture(t, '04-rosary');
+      await language.select('fr');
+      await t.pumpAndSettle();
+      expect(find.bySemanticsLabel('1 dizaine'), findsOneWidget);
+      await capture(t, 'fr-rosary');
+      await language.select('ko');
+      await t.pumpAndSettle();
       await page('rosary-recording');
       expect(
         t.widget<TweenAnimationBuilder<double>>(beads).duration,
@@ -723,14 +767,31 @@ void main() {
       await back();
 
       await tab(1);
-      expect(calls.where((c) => c == 'syncAllHealthData'), isEmpty);
+      expect(syncCalls(), 2);
+      final afterEntry = syncCalls();
+      await tab(1);
+      await language.select('fr');
+      await t.pumpAndSettle();
+      expect(find.text('Aucune mesure'), findsWidgets);
+      await capture(t, 'fr-health-override');
+      await language.select('ko');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(
+        syncCalls(),
+        afterEntry,
+        reason: 'same tab, locale and OS resume must not request history',
+      );
+      final beforeManual = syncCalls();
+      autoFinishSync = false;
       expect(find.text('측정 데이터 없음'), findsOneWidget);
       await capture(t, 'health-empty');
       final arbiter = RingSessionArbiter.instance;
       arbiter.enter(RingSessionMode.rosaryTouch);
       try {
         await tap(find.text('새로고침'));
-        expect(calls.where((c) => c == 'syncAllHealthData'), isEmpty);
+        expect(syncCalls(), beforeManual);
         expect(find.text('다른 스마트링 작업이 끝난 뒤 다시 새로고침해 주세요.'), findsOneWidget);
         expect(find.text('불러오는 중'), findsNothing);
       } finally {
@@ -754,7 +815,7 @@ void main() {
       await press.up();
       await t.pump();
       await t.pump(const Duration(milliseconds: 120));
-      expect(calls.where((c) => c == 'syncAllHealthData'), hasLength(1));
+      expect(syncCalls(), beforeManual + 1);
       expect(find.text('불러오는 중'), findsOneWidget);
       expect(find.text('새로고침'), findsNothing);
       final firstTurn = t.widget<RotationTransition>(spin).turns.value;
@@ -764,7 +825,7 @@ void main() {
       await capture(t, 'device-follow-health-loading-frame-2');
       await t.tap(find.text('불러오는 중'));
       await t.pump();
-      expect(calls.where((c) => c == 'syncAllHealthData'), hasLength(1));
+      expect(syncCalls(), beforeManual + 1);
       dispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);
       await t.pump();
@@ -1019,7 +1080,7 @@ void main() {
         await t.pump(const Duration(milliseconds: 75));
       }
       await t.pump(const Duration(milliseconds: 300));
-      expect(calls.where((c) => c == 'syncAllHealthData'), hasLength(2));
+      expect(syncCalls(), beforeManual + 2);
       expect(find.text('불러오는 중'), findsOneWidget);
       await capture(t, 'health-sync-pull-loading');
       await emit('syncError', {'code': 1});
@@ -1028,6 +1089,64 @@ void main() {
       expect(find.text('스마트링 기록을 가져오지 못했습니다.'), findsOneWidget);
       expect(find.text('새로고침'), findsOneWidget);
       await capture(t, 'health-sync-failure');
+
+      final beforeRetry = syncCalls();
+      arbiter.enter(RingSessionMode.rosaryTouch);
+      final sensorCalls = calls.where((m) => m == 'controlHealthData').length;
+      await tab(0);
+      await tab(1);
+      expect(syncCalls(), beforeRetry);
+      arbiter.exitToBackground();
+      await t.pumpAndSettle();
+      expect(syncCalls(), beforeRetry + 1);
+      expect(find.text('불러오는 중'), findsOneWidget);
+      await tab(0);
+      await tab(1);
+      await t.drag(find.byType(CustomScrollView).first, const Offset(0, 400));
+      await t.pump(const Duration(milliseconds: 350));
+      expect(
+        syncCalls(),
+        beforeRetry + 1,
+        reason: 're-entry and pull share the active history operation',
+      );
+      await emit('syncResult', {
+        'type': 'bo',
+        'data': [
+          {
+            'items': [
+              {'time': time + 1, 'bloodOxy': 96},
+            ],
+          },
+        ],
+      });
+      await emit('syncResult', {
+        'type': 'pressure',
+        'data': [
+          {
+            'items': [
+              {'time': time + 1, 'pressure': 57},
+            ],
+          },
+        ],
+      });
+      await emit('syncFinish');
+      await t.pumpAndSettle();
+      expect(find.text('스마트링 기록을 가져오지 못했습니다.'), findsNothing);
+      expect(find.text('96 %'), findsOneWidget);
+      await reveal(find.text('스트레스'));
+      expect(find.text('57'), findsOneWidget);
+      expect(calls.where((m) => m == 'controlHealthData').length, sensorCalls);
+      await healthTop();
+      autoFinishSync = true;
+      final beforeDetail = syncCalls();
+      await tap(find.text('혈중산소포화도'));
+      expect(find.text('96'), findsOneWidget);
+      await back();
+      expect(
+        syncCalls(),
+        beforeDetail + 1,
+        reason: 'real route return to healthcare requests once',
+      );
       await reveal(find.byKey(const ValueKey('health-activity-section')));
       expect(
         find.text('987'),
@@ -1066,6 +1185,16 @@ void main() {
             StressDetailsCompanion.insert(
               date: at,
               stress: (selected ? 52 : 38) + (hour >= 16 ? 15 : 0),
+            ),
+          );
+        }
+      }
+      for (final daysBack in [2, 3]) {
+        for (final hour in [10, 11]) {
+          await db.insertSpO2(
+            BloodOxygenDetailsCompanion.insert(
+              date: DateTime(now.year, now.month, now.day - daysBack, hour, 20),
+              spo2: 94,
             ),
           );
         }
@@ -1197,7 +1326,16 @@ void main() {
       await tap(find.text('심박수'));
       await tap(find.text('측정하기'));
       expect(calls, contains('controlHealthData'));
+      await emit('healthData', {'dataType': 2, 'dataValue': 99, 'time': time});
+      expect(
+        find.byKey(const ValueKey('manual-provisional-reading')),
+        findsNothing,
+      );
       await emit('healthData', {'dataType': 1, 'dataValue': 73, 'time': time});
+      expect(
+        find.byKey(const ValueKey('manual-provisional-reading')),
+        findsOneWidget,
+      );
       await emit('realtimeMeasureComplete');
       await t.pump(const Duration(seconds: 3));
       await t.pumpAndSettle();
@@ -1336,13 +1474,14 @@ void main() {
       await chooseDay(now, target);
       expect(
         t.widget<Text>(find.byKey(const ValueKey('oxygen-insight-lead'))).data,
-        contains('4%p'),
+        contains('3일 연속'),
       );
       await reveal(
         find.byKey(const ValueKey('oxygen-insight')),
         alignment: .08,
       );
       await capture(t, 'insight-oxygen');
+      expect(find.textContaining('4%p'), findsWidgets);
       expect(find.textContaining('미만 · 주의'), findsNothing);
       await reveal(range);
       await capture(t, 'chart-oxygen-day');
@@ -1394,6 +1533,10 @@ void main() {
       await reveal(range);
       await capture(t, 'chart-sleep');
       await page('sleep');
+      final sleepInsight = find.byKey(const ValueKey('sleep-insight'));
+      await reveal(sleepInsight, alignment: .05);
+      await capture(t, 'sleep-insight-insufficient');
+      await reveal(range);
       final deepLane = find.byKey(const ValueKey('sleep-lane-deep'));
       final laneBox = t.getRect(deepLane);
       await t.tapAt(
@@ -1401,6 +1544,71 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.text('23:30 – 00:25'), findsOneWidget);
+      for (var i = 1; i <= 5; i++) {
+        final wake = DateTime(now.year, now.month, now.day - i, 7);
+        final sleepStart = wake.subtract(const Duration(hours: 5));
+        await session.store.save(
+          session.identity(session.device!),
+          SyncResult(
+            type: 'sleep',
+            data: [
+              {
+                'beginTime': sleepStart.millisecondsSinceEpoch ~/ 1000,
+                'endTime': wake.millisecondsSinceEpoch ~/ 1000,
+                'items': [
+                  {'len': 300, 'sleepType': 1},
+                ],
+              },
+            ],
+          ),
+        );
+      }
+      t
+          .element(sleepInsight)
+          .read<HealthDataRefreshNotifier>()
+          .notifyChanged(DataType.Sleep);
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('recorded-total-insight-action')),
+        findsOneWidget,
+      );
+      await reveal(sleepInsight, alignment: .05);
+      await capture(t, 'sleep-insight-populated');
+      await page('sleep');
+      t.view.physicalSize = const Size(320, 780);
+      dispatcher.textScaleFactorTestValue = 2;
+      await language.select('fr');
+      await t.pumpAndSettle();
+      await reveal(sleepInsight, alignment: .05);
+      expect(find.text('Votre sommeil'), findsOneWidget);
+      await capture(t, 'fr-sleep-insight-200');
+      expect(t.takeException(), isNull);
+      await language.select('ko');
+      dispatcher.clearTextScaleFactorTestValue();
+      t.view.physicalSize = const Size(390, 844);
+      await t.pumpAndSettle();
+      await reveal(range);
+      await tap(find.bySemanticsLabel(RegExp('날짜 선택')).first);
+      if (target.month != now.month || target.year != now.year) {
+        await tap(find.bySemanticsLabel('이전 달'));
+      }
+      await tap(
+        find.bySemanticsLabel(DateFormat.yMMMMEEEEd('ko').format(target)),
+      );
+      expect(find.text('02:00 – 07:00'), findsOneWidget);
+      await reveal(sleepInsight, alignment: .1);
+      expect(
+        find.descendant(
+          of: sleepInsight,
+          matching: find.text(DateFormat.yMMMd('ko').format(target)),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('recorded-total-insight-action')),
+        findsNothing,
+      );
+      await capture(t, 'sleep-after-midnight');
       await back();
 
       // Capture every app-owned route with Korean locale and the same fixture.
@@ -1563,6 +1771,7 @@ void main() {
         lessThan(t.getRect(glass).top),
       );
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await tab(2);
       await tab(1);
       expect(glass, findsNothing);
       t
@@ -1675,16 +1884,76 @@ void main() {
         await tap(find.text(entry.value));
         expect(PicniqueLanguage(prefs).value?.languageCode, entry.key);
       }
+      await language.select('fr');
+      await t.pumpAndSettle();
       final languageScroll = Scrollable.of(
-        t.element(find.text('Usa la lingua del dispositivo')),
+        t.element(find.text('Suivre les réglages de l’appareil')),
       ).position;
       languageScroll.jumpTo(languageScroll.minScrollExtent);
       await t.pumpAndSettle();
+      t.view.physicalSize = const Size(320, 780);
+      await t.pumpAndSettle();
+
+      void expectWordOnOneLine(Finder text, String word) {
+        final paragraph = t.renderObject<RenderParagraph>(
+          find.descendant(of: text, matching: find.byType(RichText)),
+        );
+        final start = paragraph.text.toPlainText().indexOf(word);
+        expect(start, greaterThanOrEqualTo(0));
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: start, extentOffset: start + word.length),
+        );
+        expect(boxes, isNotEmpty);
+        expect(
+          boxes.map((box) => box.bottom).toSet(),
+          hasLength(1),
+          reason: word,
+        );
+      }
+
       await capture(t, '07-language-200');
+      await capture(t, 'fr-language-200');
+      for (final code in ['fil', 'pl', 'de', 'sw', 'vi']) {
+        await language.select(code);
+        await t.pumpAndSettle();
+        if (code == 'de') {
+          final title = find.text('Sprache des Geräts');
+          for (final word in ['Sprache', 'des', 'Geräts']) {
+            expectWordOnOneLine(title, word);
+          }
+        }
+        await capture(t, 'language-$code-200');
+      }
+      await language.select('fr');
+      await t.pumpAndSettle();
       await back();
       await back();
       await tab(0);
       await capture(t, '08-catholic-200');
+      for (final code in ['fil', 'pl', 'de', 'sw', 'vi']) {
+        await language.select(code);
+        await t.pumpAndSettle();
+        if (code == 'fil') {
+          final tabLabel = find.descendant(
+            of: find.byKey(const ValueKey('main-tab-0')),
+            matching: find.text('Katoliko'),
+          );
+          expectWordOnOneLine(tabLabel, 'Katoliko');
+          expect(t.widget<Text>(tabLabel).semanticsLabel, 'Buhay Katoliko');
+          final title = find.text('Buhay Katoliko');
+          expectWordOnOneLine(title, 'Buhay');
+          expectWordOnOneLine(title, 'Katoliko');
+        }
+        if (code == 'de') {
+          final title = find.text('Rosen\u00adkranz');
+          expectWordOnOneLine(title, 'Rosen');
+          expectWordOnOneLine(title, 'kranz');
+          expect(t.widget<Text>(title).semanticsLabel, 'Rosenkranz');
+        }
+        await capture(t, 'catholic-$code-200');
+      }
+      await language.select('fr');
+      await t.pumpAndSettle();
       for (var i = 0; i < 3; i++) {
         final size = t.getSize(find.byKey(ValueKey('main-tab-$i')));
         expect(size.height, greaterThanOrEqualTo(48));
@@ -1713,8 +1982,9 @@ void main() {
           await t.pumpAndSettle();
           expect(t.takeException(), isNull, reason: path);
           if (path == '/health-heart-rate-detail') {
-            await tap(find.bySemanticsLabel(RegExp('Scegli la data')));
-            final next = find.bySemanticsLabel('Mese successivo');
+            await tap(find.bySemanticsLabel(RegExp('Choisir une date')));
+            await capture(t, 'fr-calendar-200');
+            final next = find.bySemanticsLabel('Mois suivant');
             expect(next, findsOneWidget);
             await tap(next);
             await back();
@@ -1772,6 +2042,10 @@ void main() {
         findsNothing,
       );
       await capture(t, 'settings-ring-disconnected-after-action');
+      final afterDisconnect = syncCalls();
+      await tab(1);
+      expect(syncCalls(), afterDisconnect);
+      expect(session.userDisconnected, isTrue);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
       await t.pump();
