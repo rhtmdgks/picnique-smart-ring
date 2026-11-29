@@ -21,6 +21,15 @@ class MainActivity : FlutterActivity() {
 
     private var selectedBackend: String? = null
 
+    private fun rwfitNordicTransportPresent(): Boolean = try {
+        Class.forName("no.nordicsemi.android.mcumgr.ble.McuMgrBleTransport", false, javaClass.classLoader)
+        true
+    } catch (_: ClassNotFoundException) {
+        false
+    } catch (_: LinkageError) {
+        false
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // Both SDKs are selected by Dart. Never resurrect the retired OEM bridge.
@@ -28,6 +37,9 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 if (call.method == "androidSdkInt") {
                     result.success(Build.VERSION.SDK_INT)
+                } else if (call.method == "rwfitOtaAvailable") {
+                    // This is a build capability, never a claim about the attached ring.
+                    result.success(selectedBackend == "rwfit" && rwfitNordicTransportPresent())
                 } else if (call.method != "selectBackend") {
                     result.notImplemented()
                 } else {

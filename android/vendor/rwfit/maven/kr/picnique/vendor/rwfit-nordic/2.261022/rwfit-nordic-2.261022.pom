@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>kr.picnique.vendor</groupId>
+  <artifactId>rwfit-nordic</artifactId>
+  <version>2.261022</version>
+  <packaging>aar</packaging>
+  <name>RWFit Android SDK, Nordic variant (unmodified vendor binary)</name>
+  <dependencies>
+    <dependency>
+      <groupId>no.nordicsemi.android</groupId>
+      <artifactId>mcumgr-ble</artifactId>
+      <version>3.3.1</version>
+      <scope>compile</scope>
+    </dependency>
+  </dependencies>
+</project>

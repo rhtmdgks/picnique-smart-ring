@@ -7,8 +7,8 @@ plugins {
 
 android {
     namespace = "kr.picnique.smartring.picnique_rosary_healthcare_smartring"
-    // Android 16 Live Updates (ProgressStyle) requires compileSdk 36+.
-    compileSdk = maxOf(flutter.compileSdkVersion, 36)
+    // Nordic RWFit OTA requires compileSdk 37; minSdk and targetSdk stay independent.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -17,9 +17,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
@@ -38,6 +35,12 @@ android {
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 
