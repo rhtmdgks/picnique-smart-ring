@@ -11,28 +11,57 @@ class PicniqueLanguage extends ValueNotifier<Locale?> {
   static const preferenceKey = 'picnique.display-language.v1';
   final SharedPreferences _prefs;
 
-  static const supportedLocales = [
-    Locale('en'),
-    Locale('ko'),
-    Locale('es'),
-    Locale('pt'),
-    Locale('it'),
-  ];
-
+  // Display order follows product priority. English is the fallback
+  // only when none of the phone's preferred languages are supported.
+  // Spanish uses one neutral catalog; Portuguese uses Brazilian usage.
   static const names = {
     'ko': '한국어',
-    'en': 'English',
     'es': 'Español',
     'pt': 'Português',
+    'en': 'English',
+    'fr': 'Français',
     'it': 'Italiano',
+    'fil': 'Filipino',
+    'pl': 'Polski',
+    'de': 'Deutsch',
+    'sw': 'Kiswahili',
+    'vi': 'Tiếng Việt',
   };
 
+  static final supportedLocales = List<Locale>.unmodifiable(
+    names.keys.map(Locale.new),
+  );
+
+  static String? canonicalCode(String? code) => code == 'tl' ? 'fil' : code;
+
+  static Locale resolveDeviceLocales(
+    List<Locale>? preferred,
+    Iterable<Locale> supported,
+  ) {
+    final normalized = preferred
+        ?.map(
+          (locale) => locale.languageCode == 'tl'
+              ? Locale.fromSubtags(
+                  languageCode: 'fil',
+                  scriptCode: locale.scriptCode,
+                  countryCode: locale.countryCode,
+                )
+              : locale,
+        )
+        .toList();
+    return basicLocaleListResolution(normalized, [
+      const Locale('en'),
+      ...supported.where((locale) => locale.languageCode != 'en'),
+    ]);
+  }
+
   static Locale? _restore(SharedPreferences prefs) {
-    final code = prefs.getString(preferenceKey);
+    final code = canonicalCode(prefs.getString(preferenceKey));
     return names.containsKey(code) ? Locale(code!) : null;
   }
 
   Future<void> select(String? code) async {
+    code = canonicalCode(code);
     if (code != null && !names.containsKey(code)) {
       throw ArgumentError.value(code, 'code');
     }
@@ -57,8 +86,10 @@ class PicniqueStrings {
   String get code => locale.languageCode;
 
   String translate(String source) {
-    final language = const {'en': 0, 'es': 1, 'pt': 2, 'it': 3}[code];
-    if (language == null) return source;
+    final language = picniqueTranslationCodes.indexOf(
+      PicniqueLanguage.canonicalCode(code) ?? code,
+    );
+    if (language < 0) return source;
     final exact = picniqueCatalog[source];
     if (exact != null) return exact[language];
     final date = _formatDateLabel(source);

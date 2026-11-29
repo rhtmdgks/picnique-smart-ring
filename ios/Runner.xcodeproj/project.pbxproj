@@ -27,6 +27,7 @@
 		C4A1B2D3000100010000000B /* RingChargingWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A1B2D3000100010000000A /* RingChargingWidgetBundle.swift */; };
 		C4A1B2D3000100010000000C /* RingChargingAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C2D3E41F0A000100010004 /* RingChargingAttributes.swift */; };
 		C4A1B2D30001000100000010 /* RingChargingWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C4A1B2D30001000100000001 /* RingChargingWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		17CF65012F00000100A16F06 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 17CF65022F00000100A16F06 /* InfoPlist.strings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -108,6 +109,12 @@
 		C4A1B2D30001000100000001 /* RingChargingWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RingChargingWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C4A1B2D3000100010000000A /* RingChargingWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RingChargingWidgetBundle.swift; sourceTree = "<group>"; };
 		C4A1B2D3000100010000000D /* WidgetExtension-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Info.plist; sourceTree = "<group>"; };
+		17CF65032F00000100A16F06 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		17CF65102F00000100A16F06 /* fil */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fil; path = fil.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		17CF65112F00000100A16F06 /* pl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = pl; path = pl.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		17CF65122F00000100A16F06 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		17CF65132F00000100A16F06 /* sw */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = sw; path = sw.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		17CF65142F00000100A16F06 /* vi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = vi; path = vi.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -210,6 +217,7 @@
 		97C146F01CF9000F007C117D /* Runner */ = {
 			isa = PBXGroup;
 			children = (
+				17CF65022F00000100A16F06 /* InfoPlist.strings */,
 				97C146FA1CF9000F007C117D /* Main.storyboard */,
 				97C146FD1CF9000F007C117D /* Assets.xcassets */,
 				97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */,
@@ -333,8 +341,18 @@
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
-				en,
 				Base,
+				ko,
+				es,
+				pt,
+				en,
+				fr,
+				it,
+				fil,
+				pl,
+				de,
+				sw,
+				vi,
 			);
 			mainGroup = 97C146E51CF9000F007C117D;
 			packageReferences = (
@@ -367,6 +385,7 @@
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
+				17CF65012F00000100A16F06 /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -538,6 +557,19 @@
 				97C147001CF9000F007C117D /* Base */,
 			);
 			name = LaunchScreen.storyboard;
+			sourceTree = "<group>";
+		};
+		17CF65022F00000100A16F06 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				17CF65032F00000100A16F06 /* fr */,
+				17CF65102F00000100A16F06 /* fil */,
+				17CF65112F00000100A16F06 /* pl */,
+				17CF65122F00000100A16F06 /* de */,
+				17CF65132F00000100A16F06 /* sw */,
+				17CF65142F00000100A16F06 /* vi */,
+			);
+			name = InfoPlist.strings;
 			sourceTree = "<group>";
 		};
 /* End PBXVariantGroup section */

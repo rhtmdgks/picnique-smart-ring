@@ -49,7 +49,11 @@ flutter:
     - assets/icons/
     - assets/images/
     - assets/legal/
+    - lib/assets/fonts/NotoSans-OFL.txt
   fonts:
+    - family: Picnique Noto Sans
+      fonts:
+        - asset: lib/assets/fonts/NotoSans-Variable.ttf
     - family: Paperlogy
       fonts:
         - asset: lib/assets/fonts/Paperlogy-1Thin.ttf

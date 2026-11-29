@@ -11,6 +11,7 @@ import 'widgets/legacy_material_scope.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/picnique_locale.dart';
+import 'l10n/shadcn_sw.dart';
 import 'screens/sub/language_setting_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
@@ -150,8 +151,10 @@ class MyApp extends StatelessWidget {
     return sh.ShadcnApp(
       locale: locale,
       supportedLocales: PicniqueLanguage.supportedLocales,
+      localeListResolutionCallback: PicniqueLanguage.resolveDeviceLocales,
       localizationsDelegates: const [
         PicniqueStrings.delegate,
+        picniqueShadcnSwDelegate,
         ...GlobalMaterialLocalizations.delegates,
       ],
       title: 'Picnique Smart Ring',

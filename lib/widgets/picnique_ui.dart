@@ -12,11 +12,13 @@ const borderColor = Color(0xff403b44);
 const pageInsets = EdgeInsets.fromLTRB(24, 6, 24, 32);
 const bodyStyle = TextStyle(
   fontFamily: 'Paperlogy',
+  fontFamilyFallback: ['Picnique Noto Sans'],
   fontSize: 17,
   height: 1.45,
 );
 const titleStyle = TextStyle(
   fontFamily: 'Paperlogy',
+  fontFamilyFallback: ['Picnique Noto Sans'],
   fontSize: 20,
   height: 1.3,
   fontWeight: FontWeight.w600,
@@ -24,6 +26,7 @@ const titleStyle = TextStyle(
 );
 const detailStyle = TextStyle(
   fontFamily: 'Paperlogy',
+  fontFamilyFallback: ['Picnique Noto Sans'],
   fontSize: 15,
   height: 1.45,
   color: secondaryInk,
@@ -62,6 +65,7 @@ const mutedPlum = Color(0xff65586e);
 const plum = Color(0xff775595);
 const rowStyle = TextStyle(
   fontFamily: 'Paperlogy',
+  fontFamilyFallback: ['Picnique Noto Sans'],
   fontSize: 17,
   height: 1.35,
   fontWeight: FontWeight.w600,

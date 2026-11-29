@@ -9,10 +9,16 @@
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>ko</string>
-		<string>en</string>
 		<string>es</string>
 		<string>pt</string>
+		<string>en</string>
+		<string>fr</string>
 		<string>it</string>
+		<string>fil</string>
+		<string>pl</string>
+		<string>de</string>
+		<string>sw</string>
+		<string>vi</string>
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Picnique Rosary Healthcare Smartring</string>
