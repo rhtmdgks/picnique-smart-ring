@@ -227,6 +227,14 @@ class ActivityGraphCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final goalFormat = NumberFormat(
+      dataType == DataType.Distance ? '#,##0.##' : '#,##0',
+      locale,
+    );
+    final valueFormat = dataType == DataType.Kcal
+        ? NumberFormat('#,##0.0', locale)
+        : goalFormat;
     return PicPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -243,19 +251,15 @@ class ActivityGraphCard extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.end,
             children: [
               LocalText(
-                dataType == DataType.Distance
-                    ? NumberFormat('0.##').format(value)
-                    : dataType == DataType.Kcal
-                    ? value.toStringAsFixed(1)
-                    : value.toString(),
+                valueFormat.format(value),
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 22,
                   fontWeight: AppFontWeight.bold,
                 ),
               ),
-              LocalText(
-                " / $goal $unit",
+              Text(
+                " / ${goalFormat.format(goal)} ${picniqueTr(context, unit)}",
                 style: TextStyle(
                   color: AppColors.lightGray,
                   fontSize: 14,

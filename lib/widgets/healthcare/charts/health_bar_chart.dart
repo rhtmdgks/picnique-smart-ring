@@ -95,6 +95,10 @@ class HealthBarChart extends StatelessWidget {
             fixedMax: dataType == DataType.Stress ? 100 : null,
           );
 
+    late final distanceFormat = NumberFormat(
+      '0.##',
+      Localizations.localeOf(context).toLanguageTag(),
+    );
     final barWidth = getBarWidth(range, dataType);
     final chartHeight = HealthChartTheme.chartHeightFor(context);
 
@@ -158,7 +162,7 @@ class HealthBarChart extends StatelessWidget {
                               context,
                             ).scale(HealthChartTheme.rightAxisSize),
                             getTitlesWidget: (value, _) => Text(
-                              NumberFormat('0.##').format(value),
+                              distanceFormat.format(value),
                               style: HealthChartTheme.axisLabelStyle(
                                 fontSize: fontSize,
                               ),
@@ -221,13 +225,11 @@ class HealthBarChart extends StatelessWidget {
                           context,
                           _bottomLabel(group.x.toInt()),
                         ),
-                        value: rod.toY.toStringAsFixed(
-                          dataType == DataType.Distance
-                              ? 2
-                              : dataType == DataType.Kcal
-                              ? 1
-                              : 0,
-                        ),
+                        value: dataType == DataType.Distance
+                            ? distanceFormat.format(rod.toY)
+                            : rod.toY.toStringAsFixed(
+                                dataType == DataType.Kcal ? 1 : 0,
+                              ),
                         unit: picniqueTr(context, unit),
                       );
                     },
