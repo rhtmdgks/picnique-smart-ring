@@ -25,6 +25,12 @@ class RwfitSession extends ChangeNotifier {
   Future<void> _writes = Future.value();
   Object? _writeError;
   Future<void>? _refreshing;
+  bool get refreshInFlight => _refreshing != null;
+  bool _userDisconnected = false;
+  bool get userDisconnected => _userDisconnected;
+  bool get canRefreshHistory => ready && !_userDisconnected && !busy &&
+      !_connecting && !_recovering && !scanInProgress && _pickerDepth == 0 &&
+      RingSessionArbiter.instance.backgroundOpsAllowed;
   DateTime? _lastRefresh;
   int? _lastRefreshEpoch;
   bool get hasSyncedHistory => _lastRefresh != null;
@@ -49,6 +55,7 @@ class RwfitSession extends ChangeNotifier {
   void leavePicker() {
     if (_pickerDepth > 0) _pickerDepth--;
     if (_pickerDepth == 0 && !connected) _scheduleRecovery();
+    _changed();
   }
 
   final List<StreamSubscription<dynamic>> _subscriptions = [];
@@ -440,6 +447,7 @@ class RwfitSession extends ChangeNotifier {
       }
       savedDevice = target;
       _recoverEnabled = true;
+      _userDisconnected = false;
       _changed();
       onReady?.call();
       try {
@@ -486,16 +494,16 @@ class RwfitSession extends ChangeNotifier {
     savedDevice = null;
     _changed();
   }
-  Future<void> refreshHistory({bool userInitiated = false}) {
+  Future<void> refreshHistory({bool userInitiated = false, bool force = false}) {
     final running = _refreshing;
     if (running != null) return running;
-    if (!ready) {
+    if (!ready || _userDisconnected) {
       return userInitiated
           ? Future.error(const RingHistoryRefreshUnavailable(
               '스마트링이 연결된 뒤 다시 새로고침해 주세요.'))
           : Future.value();
     }
-    if (busy || _connecting || !RingSessionArbiter.instance.backgroundOpsAllowed) {
+    if (!canRefreshHistory) {
       return userInitiated
           ? Future.error(const RingHistoryRefreshUnavailable(
               '다른 스마트링 작업이 끝난 뒤 다시 새로고침해 주세요.'))
@@ -503,7 +511,7 @@ class RwfitSession extends ChangeNotifier {
     }
     final epoch = _connectionEpoch;
     final last = _lastRefresh;
-    if (!userInitiated && _lastRefreshEpoch == epoch &&
+    if (!force && !userInitiated && _lastRefreshEpoch == epoch &&
         last != null && DateTime.now().difference(last).inSeconds < 30) {
       return Future.value();
     }
@@ -726,6 +734,7 @@ class RwfitSession extends ChangeNotifier {
     }
   }
   Future<void> disconnect() async {
+    _userDisconnected = true;
     _recoverEnabled = false;
     _recoveryTimer?.cancel();
     _recoveryTimer = null;

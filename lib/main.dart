@@ -164,6 +164,7 @@ class MyApp extends StatelessWidget {
       builder: (context, child) =>
           RingBackend.isRwfit ? child! : LegacyMaterialScope(child: child!),
       home: const MainScreenLayout(),
+      navigatorObservers: [mainRouteObserver],
       onGenerateRoute: (settings) {
         final builder = routes[settings.name];
         return builder == null

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform, kIsWeb;
 import '../../integrations/rwfit/ring_backend.dart';
 import '../../core/enum/data_type.dart';
+import '../../util/BLEUtil.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -17,6 +18,8 @@ import 'package:picnique_rosary_healthcare_smartring/services/ring_live_activity
 import 'package:picnique_rosary_healthcare_smartring/widgets/bottom_nav_bar.dart';
 import 'package:provider/provider.dart';
 
+final mainRouteObserver = RouteObserver<PageRoute<dynamic>>();
+
 class MainScreenLayout extends StatefulWidget {
   const MainScreenLayout({super.key, this.onSignOut});
 
@@ -27,8 +30,11 @@ class MainScreenLayout extends StatefulWidget {
 }
 
 class _MainScreenLayoutState extends State<MainScreenLayout>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, RouteAware {
   int currentIndex = 0;
+  static const _healthcareIndex = 1;
+  PageRoute<dynamic>? _route;
+  RingSyncController? _sync;
   bool _rwfitWasBusy = false;
   void _onRwfitChanged() {
     final session = RingBackend.rwfit;
@@ -49,10 +55,37 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
     WidgetsBinding.instance.addPostFrameCallback((_) => _startCoordinator());
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != _route) {
+      mainRouteObserver.unsubscribe(this);
+      _route = route;
+      mainRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPopNext() {
+    if (currentIndex == _healthcareIndex) _requestHealthcareRefresh();
+  }
+
+  void _requestHealthcareRefresh() {
+    scheduleMicrotask(() {
+      if (mounted) _sync?.requestHealthcareEntryRefresh();
+    });
+  }
+
   Future<void> _startCoordinator() async {
     if (!mounted) return;
     if (RingBackend.isRwfit) {
       RingBackend.rwfit!.addListener(_onRwfitChanged);
+      _sync = context.read<RingSyncController>();
+      final state = WidgetsBinding.instance.lifecycleState;
+      _sync!.setForeground(state == null || state == AppLifecycleState.resumed);
+      unawaited(_loadCachedVitals());
+      _sync!.requestStartupRefresh();
       return;
     }
     await RingConnectionCoordinator.instance.start(
@@ -64,8 +97,28 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
     );
   }
 
+  Future<void> _loadCachedVitals() async {
+    final metrics = context.read<HealthLiveMetrics>();
+    try {
+      final (heart, oxygen, stress) = await (
+        BleRepository.recentHeartSamples(limit: 1),
+        BleRepository.getLatestSpO2(),
+        BleRepository.getLatestStress(),
+      ).wait;
+      if (mounted)
+        metrics.hydrate(
+          heartRate: heart.firstOrNull?.bpm,
+          spo2: oxygen,
+          stress: stress,
+        );
+    } catch (_) {
+      // A later healthcare entry can retry loading cached values.
+    }
+  }
+
   @override
   void dispose() {
+    mainRouteObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     RingBackend.rwfit?.removeListener(_onRwfitChanged);
     super.dispose();
@@ -73,7 +126,9 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    RingBackend.rwfit?.setForeground(state == AppLifecycleState.resumed);
+    final foreground = state == AppLifecycleState.resumed;
+    RingBackend.rwfit?.setForeground(foreground);
+    _sync?.setForeground(foreground);
     if (state == AppLifecycleState.resumed && !RingBackend.isRwfit) {
       unawaited(
         RingPendingImport.importAll(
@@ -84,9 +139,11 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
   }
 
   void onTapItem(int selectedIndex) {
+    if (selectedIndex == currentIndex) return;
     setState(() {
       currentIndex = selectedIndex;
     });
+    if (selectedIndex == _healthcareIndex) _requestHealthcareRefresh();
   }
 
   @override

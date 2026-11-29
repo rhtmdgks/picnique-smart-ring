@@ -7,6 +7,6 @@ class RingBackend {
   static Future<void> refresh(Future<void> Function() legacy) async {
     final session = rwfit;
     if (session == null) { await legacy(); return; }
-    // Route entry reads local data only. Explicit refresh owns BLE history sync.
+    // Detail screens read cached RWFit data. RingSyncController owns foreground refresh.
   }
 }

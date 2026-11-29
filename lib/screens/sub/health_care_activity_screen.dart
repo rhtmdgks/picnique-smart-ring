@@ -1,3 +1,6 @@
+import 'dart:async';
+import '../../core/enum/data_type.dart';
+import '../../services/health_data_refresh_notifier.dart';
 import '../../integrations/rwfit/ring_backend.dart';
 import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
@@ -51,6 +54,8 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
   bool _loading = true;
   final platform = const MethodChannel('com.example.picnique_ring/ble');
   RingLiveActivity? _liveActivity;
+  HealthDataRefreshNotifier? _healthRefresh;
+  int _totalsRequest = 0;
 
   late final Future<String> _healthMessageFuture =
       Future.wait([
@@ -70,6 +75,11 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final refresh = context.read<HealthDataRefreshNotifier>();
+    if (!identical(_healthRefresh, refresh)) {
+      _healthRefresh?.removeListener(_onHealthDataRefresh);
+      _healthRefresh = refresh..addListener(_onHealthDataRefresh);
+    }
     final live = context.read<RingLiveActivity>();
     if (_liveActivity != live) {
       _liveActivity?.removeListener(_onLiveActivityChanged);
@@ -81,7 +91,23 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
   @override
   void dispose() {
     _liveActivity?.removeListener(_onLiveActivityChanged);
+    _healthRefresh?.removeListener(_onHealthDataRefresh);
     super.dispose();
+  }
+
+  void _onHealthDataRefresh() {
+    if (_healthRefresh?.affects(DataType.Steps) ?? false) {
+      unawaited(_reloadSavedTotals());
+    }
+  }
+
+  Future<void> _reloadSavedTotals() async {
+    try {
+      await _loadAllTotalsByDay(DbManager.I.appDB);
+      if (mounted) _applySelected(_selectedDate);
+    } catch (_) {
+      // Keep the last loaded data if the reload cannot finish.
+    }
   }
 
   bool _isSelectedToday() => _day0(_selectedDate) == _day0(DateTime.now());
@@ -148,6 +174,7 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
     DateTime? start,
     DateTime? end,
   }) async {
+    final request = ++_totalsRequest;
     final sel = db.select(db.sportDetails);
 
     if (start != null && end != null) {
@@ -203,7 +230,7 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
         );
       }
     }
-    if (!mounted) return;
+    if (!mounted || request != _totalsRequest) return;
     setState(() {
       _totalsByDay = map;
     });

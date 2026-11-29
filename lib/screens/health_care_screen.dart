@@ -79,8 +79,15 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
       if ((status == RingSyncStatus.done || status == RingSyncStatus.error) &&
           mounted &&
           !_refreshing) {
-        _loadAll();
+        unawaited(_loadAfterSync(status));
       }
+    }
+  }
+
+  Future<void> _loadAfterSync(RingSyncStatus status) async {
+    await _loadAll();
+    if (mounted && !_refreshing && _sync?.status == RingSyncStatus.error) {
+      setState(() => _error = '스마트링 기록을 가져오지 못했습니다.');
     }
   }
 
@@ -96,7 +103,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
     var refreshed = false;
     if (session != null) {
       try {
-        await session.refreshHistory(userInitiated: true);
+        await context.read<RingSyncController>().refreshFromUser();
         refreshed = true;
       } on RingHistoryRefreshUnavailable catch (blocked) {
         failure = blocked.message;
