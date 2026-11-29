@@ -1,5 +1,25 @@
 const deMessages = r'''
 측정 데이터|Aufgezeichnete Messwerte
+다음 {slot}에는 이전과 비슷한 조건에서 재보세요.|Miss das nächste Mal ({slot}) unter ähnlichen Bedingungen.
+다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.|Notiere bei der nächsten Messung ({slot}), was du gerade machst.
+3일 연속 {slot} 산소포화도가 이전보다 높았어요.|Deine Sauerstoffsättigung lag zur gleichen Tageszeit ({slot}) an drei Tagen in Folge höher.
+3일 연속 {slot} 산소포화도가 이전보다 낮았어요.|Deine Sauerstoffsättigung lag zur gleichen Tageszeit ({slot}) an drei Tagen in Folge niedriger.
+최근 3일 평균 {value} · 차이 {diff} · {n}회|3-Tage-Mittel: {value} · Unterschied: {diff} · {n} Messungen
+수면 인사이트|Dein Schlaf
+활동 인사이트|Deine Aktivität
+{h}시간 {m}분|{h} Std. {m} Min.
+{n}걸음|{n} Schritte
+이전 기록보다 {value} 적었어요.|Das sind {value} weniger als bei deinen früheren Aufzeichnungen.
+이전 기록보다 {value} 많았어요.|Das sind {value} mehr als bei deinen früheren Aufzeichnungen.
+비교할 야간 수면 기록이 없어요.|Es fehlen vergleichbare Aufzeichnungen aus früheren Nächten.
+비교할 하루 걸음 기록이 없어요.|Es fehlen vergleichbare tägliche Schrittzahlen.
+이 날짜에 기록된 {value}|An diesem Tag aufgezeichnet: {value}
+비교에 사용할 앞선 기록이 더 필요해요.|Für den Vergleich sind mehr frühere Aufzeichnungen nötig.
+최근 14일 중 비교 가능 {n}일 · 최소 5일 필요|Vergleichbare Tage in den letzten 14 Tagen: {n} · Mindestens 5 nötig
+선택 기록 {value} · 이전 {n}일 중앙값 {baseline}|Ausgewählter Wert: {value} · Median der früheren Tage ({n}): {baseline}
+다음 취침 계획을 잡을 때 평소 수면 시간과 다음 기상 시각을 함께 참고해 보세요.|Richte deine nächste Schlafenszeit danach aus, wie lange du gewöhnlich schläfst und wann du aufstehen möchtest.
+잠든 시각과 일어난 시각을 함께 보면 어느 쪽이 달라졌는지 확인할 수 있어요.|Vergleiche Einschlaf- und Aufwachzeit, um zu sehen, welche sich verändert hat.
+비슷한 일정의 하루를 골라 날짜별 걸음수를 비교해 보세요.|Vergleiche deine Schrittzahl mit der eines Tages, an dem du einen ähnlichen Ablauf hattest.
 언어|Sprache
 시스템 설정 따르기|Sprache des Geräts
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Verwendet die für diese App oder dein Gerät eingestellte Sprache.

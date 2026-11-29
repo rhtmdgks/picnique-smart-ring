@@ -129,9 +129,9 @@ class RwfitHistoryStore {
   }
 
   /// Totals grouped by the same firmware day rule as the dashboard.
-  Future<Map<DateTime, Map<String, int>>> activityTotalsByDay(String deviceId) async {
+  Future<Map<DateTime, Map<String, int>>> activityTotalsByDay(String deviceId, {bool requireClosedDay = false}) async {
     final result = <DateTime, Map<String, int>>{};
-    for (final payload in await _activityPayloads(deviceId)) {
+    for (final (payload, received) in await _activityPayloads(deviceId)) {
       final day = _activityDay(payload);
       final steps = _integer(payload['totalSteps']);
       final distance = _integer(payload['totalDistance']);
@@ -140,6 +140,7 @@ class RwfitHistoryStore {
           distance < 0 || calorie is! num || !calorie.isFinite || calorie < 0) {
         continue;
       }
+      if (requireClosedDay && received.isBefore(DateTime(day.year, day.month, day.day + 1))) continue;
       result.putIfAbsent(day, () => {
         'totalSteps': steps, 'walkDistance': distance, 'calorie': calorie.round(),
       });
@@ -160,14 +161,14 @@ class RwfitHistoryStore {
     return date == null ? null : DateTime(date.year, date.month, date.day);
   }
 
-  Future<List<Map>> _activityPayloads(String deviceId) async {
+  Future<List<(Map, DateTime)>> _activityPayloads(String deviceId) async {
     await _ensureSchema();
     final rows = await db.customSelect(
-      'SELECT payload FROM rwfit_source_records WHERE device_id = ? AND kind = ? '
+      'SELECT payload,received_at FROM rwfit_source_records WHERE device_id = ? AND kind = ? '
       'ORDER BY received_at DESC, rowid DESC',
       variables: [Variable.withString(deviceId), Variable.withString('step')],
     ).get();
-    return rows.map((row) => jsonDecode(row.read<String>('payload')) as Map).toList();
+    return rows.map((row) => (jsonDecode(row.read<String>('payload')) as Map, _time(row.read<int>('received_at'))!)).toList();
   }
 
   /// Returns only actual firmware time bins, never a fraction of a daily total.
@@ -177,7 +178,7 @@ class RwfitHistoryStore {
     final end = DateTime(local.year, local.month, local.day + 1);
     final byTime = <DateTime, RwfitActivityBin>{};
     int? selectedInterval;
-    for (final payload in await _activityPayloads(deviceId)) {
+    for (final (payload, _) in await _activityPayloads(deviceId)) {
       final interval = _integer(payload['activityDataInterval']);
       final items = payload['items'];
       if (selectedInterval != null && interval != selectedInterval) continue;

@@ -1,5 +1,25 @@
 const viMessages = r'''
 측정 데이터|Dữ liệu đo đã ghi
+다음 {slot}에는 이전과 비슷한 조건에서 재보세요.|Lần đo {slot} tới, hãy thử đo trong điều kiện tương tự.
+다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.|Lần đo {slot} tới, hãy ghi lại bạn đang làm gì khi đo.
+3일 연속 {slot} 산소포화도가 이전보다 높았어요.|Chỉ số oxy trong máu vào {slot} cao hơn trước trong 3 ngày liên tiếp.
+3일 연속 {slot} 산소포화도가 이전보다 낮았어요.|Chỉ số oxy trong máu vào {slot} thấp hơn trước trong 3 ngày liên tiếp.
+최근 3일 평균 {value} · 차이 {diff} · {n}회|Trung bình 3 ngày: {value} · Chênh lệch: {diff} · {n} lần đo
+수면 인사이트|Nhận xét về giấc ngủ
+활동 인사이트|Nhận xét về vận động
+{h}시간 {m}분|{h} giờ {m} phút
+{n}걸음|{n} bước
+이전 기록보다 {value} 적었어요.|Ít hơn {value} so với những lần ghi trước.
+이전 기록보다 {value} 많았어요.|Nhiều hơn {value} so với những lần ghi trước.
+비교할 야간 수면 기록이 없어요.|Chưa có bản ghi giấc ngủ ban đêm để so sánh.
+비교할 하루 걸음 기록이 없어요.|Chưa có tổng số bước trong ngày để so sánh.
+이 날짜에 기록된 {value}|Ghi nhận vào ngày này: {value}
+비교에 사용할 앞선 기록이 더 필요해요.|Cần thêm bản ghi trước đó để so sánh.
+최근 14일 중 비교 가능 {n}일 · 최소 5일 필요|{n} ngày có thể so sánh trong 14 ngày qua · Cần ít nhất 5 ngày
+선택 기록 {value} · 이전 {n}일 중앙값 {baseline}|Bản ghi đã chọn: {value} · Trung vị của {n} ngày trước: {baseline}
+다음 취침 계획을 잡을 때 평소 수면 시간과 다음 기상 시각을 함께 참고해 보세요.|Khi lên kế hoạch đi ngủ, hãy xem bạn thường ngủ bao lâu và lần tới cần thức dậy lúc mấy giờ.
+잠든 시각과 일어난 시각을 함께 보면 어느 쪽이 달라졌는지 확인할 수 있어요.|So sánh giờ ngủ và giờ thức dậy để biết mốc nào đã thay đổi.
+비슷한 일정의 하루를 골라 날짜별 걸음수를 비교해 보세요.|Chọn một ngày có lịch sinh hoạt tương tự rồi so sánh tổng số bước.
 언어|Ngôn ngữ
 시스템 설정 따르기|Theo cài đặt thiết bị
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Dùng ngôn ngữ đã đặt cho ứng dụng hoặc điện thoại.

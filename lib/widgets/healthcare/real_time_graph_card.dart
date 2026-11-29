@@ -173,6 +173,7 @@ class RealTimeGraphCard extends StatefulWidget {
 
   /// 수면 차트의 세션 종류 필터 — 야간/주간이 서로의 합계를 오염시키지 않는다.
   final SleepSessionKind sleepKind;
+  final ValueChanged<DateTime>? onSleepDayChanged;
 
   const RealTimeGraphCard({
     super.key,
@@ -186,6 +187,7 @@ class RealTimeGraphCard extends StatefulWidget {
     this.summaryBuilder,
     this.insightBuilder,
     this.sleepKind = SleepSessionKind.night,
+    this.onSleepDayChanged,
   });
 
   @override
@@ -730,6 +732,7 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
                       windowXLabel = _rangeLabel(widget.selectedRange);
                     });
                     refreshDB(anchor: picked);
+                    widget.onSleepDayChanged?.call(picked);
                   }
                 },
               ),

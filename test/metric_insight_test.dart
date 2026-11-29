@@ -1,3 +1,6 @@
+import 'package:picnique_rosary_healthcare_smartring/l10n/shadcn_sw.dart';
+import 'package:rwfit_ble/rwfit_ble.dart' show SyncResult;
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_history_store.dart';
 import 'package:intl/intl.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -185,15 +188,86 @@ void main() {
     },
   );
 
+  test(
+    'oxygen needs three consecutive comparable days, and excludes out-of-range values',
+    () async {
+      const metric = DataType.Oxygen;
+      for (final d in [-3, -5, -7, -9, -12]) {
+        await slot(metric, d, 8, 98);
+      }
+      await slot(metric, -2, 8, 94);
+      await slot(metric, 0, 8, 94);
+      await slot(metric, -1, 8, 103);
+      expect((await load(metric)).finding, isNull);
+      await slot(metric, -1, 8, 94, source: 'appManual');
+      expect((await load(metric)).finding, isNull);
+      await slot(metric, -1, 8, 94);
+      final finding = (await load(metric)).finding! as BaselineFinding;
+      expect(finding.currentFrom, DateTime(2026, 3, 16));
+      expect(finding.currentTo, anchor);
+      expect(
+        (
+          finding.currentMean,
+          finding.baseline,
+          finding.difference,
+          finding.currentCount,
+        ),
+        (94, 98, -4, 6),
+      );
+    },
+  );
+
+  test(
+    'heart rate and HRV-only archives cannot supply a ring stress score',
+    () async {
+      final store = RwfitHistoryStore(db);
+      for (final day in [-1, -3, -5, -7, -9, 0]) {
+        await slot(DataType.HeartRate, day, 8, day == 0 ? 92 : 72);
+        await store.save(
+          'test-ring',
+          SyncResult(
+            type: 'hrv',
+            data: [
+              {
+                'items': [
+                  for (final hour in [8, 9])
+                    {
+                      'time':
+                          DateTime(
+                            anchor.year,
+                            anchor.month,
+                            anchor.day + day,
+                            hour,
+                            15,
+                          ).millisecondsSinceEpoch ~/
+                          1000,
+                      'hrv': day == 0 ? 32 : 70,
+                    },
+                ],
+              },
+            ],
+          ),
+        );
+      }
+      expect((await load(DataType.HeartRate)).finding, isA<BaselineFinding>());
+      final stress = await load(DataType.Stress);
+      expect(stress.count, 0);
+      expect(stress.finding, isNull);
+    },
+  );
+
   for (final metric in [DataType.HeartRate, DataType.Oxygen, DataType.Stress]) {
     testWidgets(
-      '${metric.name}: five locales at 320px and 200% present evidence only for a qualifying change',
+      '${metric.name}: eleven locales at 320px and 200% present evidence only for a qualifying change',
       (t) async {
         final baseline = metric == DataType.Oxygen ? 98 : 60;
         final change = metric == DataType.Oxygen ? -4 : 14;
         final histories = (await t.runAsync(() async {
           final empty = await load(metric);
-          for (final d in earlier) {
+          for (final d
+              in (metric == DataType.Oxygen
+                  ? [-3, -5, -7, -9, -12]
+                  : earlier)) {
             await slot(metric, d, 8, baseline);
             await slot(metric, d, 18, baseline + change);
           }
@@ -204,7 +278,13 @@ void main() {
             baseline + (metric == DataType.Oxygen ? -1 : 1),
           );
           final trivial = await load(metric);
-          await slot(metric, 0, 18, baseline);
+          if (metric == DataType.Oxygen) {
+            for (final d in [-2, -1, 0]) {
+              await slot(metric, d, 18, baseline);
+            }
+          } else {
+            await slot(metric, 0, 18, baseline);
+          }
           return [
             empty,
             trivial,
@@ -216,7 +296,7 @@ void main() {
           null,
           null,
           BaselineFinding,
-          RepeatedFinding,
+          metric == DataType.Oxygen ? BaselineFinding : RepeatedFinding,
         ]);
         t.view.devicePixelRatio = 1;
         t.view.physicalSize = const Size(320, 780);
@@ -231,6 +311,7 @@ void main() {
                 supportedLocales: PicniqueLanguage.supportedLocales,
                 localizationsDelegates: const [
                   PicniqueStrings.delegate,
+                  picniqueShadcnSwDelegate,
                   GlobalWidgetsLocalizations.delegate,
                   GlobalCupertinoLocalizations.delegate,
                 ],
@@ -272,6 +353,12 @@ void main() {
                 ? tr('점')
                 : 'bpm';
             expect(words, contains(unit));
+            final id = metric == DataType.HeartRate
+                ? 'heart'
+                : metric == DataType.Oxygen
+                ? 'oxygen'
+                : 'stress';
+            expect(find.byKey(ValueKey('$id-insight-action')), findsOneWidget);
             if (metric == DataType.Stress) {
               expect(words, contains(tr('링 추정 스트레스 점수')));
             }
@@ -282,9 +369,14 @@ void main() {
             expect(
               words,
               contains(
-                DateFormat.Hm(
-                  locale.toLanguageTag(),
-                ).format(DateTime(2000, 1, 1, i == 2 ? 18 : 8)),
+                DateFormat.Hm(locale.toLanguageTag()).format(
+                  DateTime(
+                    2000,
+                    1,
+                    1,
+                    i == 2 || metric == DataType.Oxygen ? 18 : 8,
+                  ),
+                ),
               ),
             );
             expect(t.takeException(), isNull, reason: '$locale $metric');

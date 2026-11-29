@@ -1,5 +1,25 @@
 const swMessages = r'''
 측정 데이터|Vipimo vilivyorekodiwa
+다음 {slot}에는 이전과 비슷한 조건에서 재보세요.|Kwa kipimo kijacho cha {slot}, jaribu kupima katika hali zinazofanana.
+다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.|Unapopima tena wakati wa {slot}, andika pia ulichokuwa ukifanya.
+3일 연속 {slot} 산소포화도가 이전보다 높았어요.|Matokeo ya oksijeni kwenye damu wakati wa {slot} yalikuwa juu kuliko kawaida kwa siku 3 mfululizo.
+3일 연속 {slot} 산소포화도가 이전보다 낮았어요.|Matokeo ya oksijeni kwenye damu wakati wa {slot} yalikuwa chini kuliko kawaida kwa siku 3 mfululizo.
+최근 3일 평균 {value} · 차이 {diff} · {n}회|Wastani wa siku 3: {value} · Tofauti: {diff} · Vipimo: {n}
+수면 인사이트|Muhtasari wa usingizi
+활동 인사이트|Muhtasari wa shughuli
+{h}시간 {m}분|Saa {h} na dakika {m}
+{n}걸음|Hatua {n}
+이전 기록보다 {value} 적었어요.|Thamani iliyorekodiwa ilikuwa chini ya kawaida kwa {value}.
+이전 기록보다 {value} 많았어요.|Thamani iliyorekodiwa ilikuwa juu kuliko kawaida kwa {value}.
+비교할 야간 수면 기록이 없어요.|Hakuna rekodi ya usingizi wa usiku ya kulinganisha.
+비교할 하루 걸음 기록이 없어요.|Hakuna jumla ya hatua za siku ya kulinganisha.
+이 날짜에 기록된 {value}|Kilichorekodiwa tarehe hii: {value}
+비교에 사용할 앞선 기록이 더 필요해요.|Rekodi zaidi za siku zilizopita zinahitajika ili kulinganisha.
+최근 14일 중 비교 가능 {n}일 · 최소 5일 필요|Siku zinazoweza kulinganishwa kati ya 14 zilizopita: {n} · Zinahitajika angalau 5
+선택 기록 {value} · 이전 {n}일 중앙값 {baseline}|Rekodi uliyochagua: {value} · Thamani ya kati ya siku {n} zilizopita: {baseline}
+다음 취침 계획을 잡을 때 평소 수면 시간과 다음 기상 시각을 함께 참고해 보세요.|Unapopanga muda wa kulala, zingatia muda unaolala kwa kawaida na saa unayotaka kuamka.
+잠든 시각과 일어난 시각을 함께 보면 어느 쪽이 달라졌는지 확인할 수 있어요.|Linganisha saa uliyolala na saa uliyoamka ili kuona ni ipi iliyobadilika.
+비슷한 일정의 하루를 골라 날짜별 걸음수를 비교해 보세요.|Chagua siku yenye ratiba inayofanana, kisha linganisha jumla ya hatua za kila siku.
 언어|Lugha
 시스템 설정 따르기|Tumia mipangilio ya kifaa
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Inatumia lugha iliyowekwa kwa programu hii au kwenye simu yako.

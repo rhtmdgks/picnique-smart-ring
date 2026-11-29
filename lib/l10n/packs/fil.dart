@@ -1,5 +1,25 @@
 const filMessages = r'''
 측정 데이터|Mga naitalang sukat
+다음 {slot}에는 이전과 비슷한 조건에서 재보세요.|Sa susunod na pagsukat sa {slot}, subukang gumamit ng kaparehong kondisyon.
+다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.|Sa susunod na pagsukat sa {slot}, itala rin kung ano ang ginagawa mo noon.
+3일 연속 {slot} 산소포화도가 이전보다 높았어요.|Tatlong araw na mas mataas kaysa dati ang sukat ng oxygen sa dugo sa {slot}.
+3일 연속 {slot} 산소포화도가 이전보다 낮았어요.|Tatlong araw na mas mababa kaysa dati ang sukat ng oxygen sa dugo sa {slot}.
+최근 3일 평균 {value} · 차이 {diff} · {n}회|Karaniwan sa 3 araw: {value} · Pagkakaiba: {diff} · {n} pagsukat
+수면 인사이트|Obserbasyon sa tulog
+활동 인사이트|Obserbasyon sa aktibidad
+{h}시간 {m}분|{h} oras {m} minuto
+{n}걸음|{n} hakbang
+이전 기록보다 {value} 적었어요.|Mas mababa ito nang {value} kumpara sa dati mong mga tala.
+이전 기록보다 {value} 많았어요.|Mas mataas ito nang {value} kumpara sa dati mong mga tala.
+비교할 야간 수면 기록이 없어요.|Walang tala ng tulog sa gabi para maihambing.
+비교할 하루 걸음 기록이 없어요.|Walang tala ng kabuuang hakbang sa araw para maihambing.
+이 날짜에 기록된 {value}|Naitala noong petsang ito: {value}
+비교에 사용할 앞선 기록이 더 필요해요.|Kailangan pa ng mas maraming naunang tala para makapaghambing.
+최근 14일 중 비교 가능 {n}일 · 최소 5일 필요|{n} araw na maihahambing sa nakalipas na 14 na araw · Kailangan ng 5 man lang
+선택 기록 {value} · 이전 {n}일 중앙값 {baseline}|Napiling tala: {value} · Median sa {n} naunang araw: {baseline}
+다음 취침 계획을 잡을 때 평소 수면 시간과 다음 기상 시각을 함께 참고해 보세요.|Sa pagpili ng oras ng pagtulog, isaalang-alang ang karaniwan mong tagal ng tulog at ang susunod mong oras ng paggising.
+잠든 시각과 일어난 시각을 함께 보면 어느 쪽이 달라졌는지 확인할 수 있어요.|Paghambingin ang oras ng pagkakatulog at paggising para makita kung alin ang nagbago.
+비슷한 일정의 하루를 골라 날짜별 걸음수를 비교해 보세요.|Pumili ng araw na katulad ang iskedyul at paghambingin ang kabuuang hakbang.
 언어|Wika
 시스템 설정 따르기|Sundin ang setting ng telepono
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Gagamitin ang wikang itinakda para sa app o sa telepono.

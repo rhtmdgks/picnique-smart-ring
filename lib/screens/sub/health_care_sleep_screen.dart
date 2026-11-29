@@ -2,6 +2,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart' show Colors;
 import '../../integrations/rwfit/ring_backend.dart';
 import '../../core/charts/sleep_history.dart';
 import '../../core/models/sleep.dart';
+import '../../widgets/healthcare/recorded_total_insight.dart';
 import '../../providers/db/db_manager.dart';
 import 'dart:async';
 
@@ -54,6 +55,8 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
   ({DateTime bedtimeLocal, DateTime wakeLocal, int minutes})? _night;
   int _nightRequest = 0;
 
+  Map<DateTime, int> _nightTotals = const {};
+  DateTime? _selectedWakeDay;
   HealthDataRefreshNotifier? _healthRefresh;
 
   @override
@@ -110,7 +113,7 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
     try {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
-      final first = DateTime(now.year, now.month, now.day - 7);
+      final first = DateTime(now.year, now.month, now.day - 21);
       final nights = await loadSleepDays(
         DbManager.I.appDB,
         first,
@@ -129,9 +132,27 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
               wakeLocal: latest.wakeTime,
               minutes: latest.sleepMinutes,
             );
+      final selected = _selectedWakeDay ?? today;
+      final baselineStart = DateTime(
+        selected.year,
+        selected.month,
+        selected.day - 14,
+      );
+      final comparisonNights = baselineStart.isBefore(first)
+          ? await loadSleepDays(
+              DbManager.I.appDB,
+              baselineStart,
+              selected,
+              SleepSessionKind.night,
+            )
+          : nights;
       if (!mounted || request != _nightRequest) return;
       setState(() {
         _night = summary;
+        _nightTotals = {
+          for (final night in comparisonNights)
+            if (night.hasComparableCoverage) night.date: night.sleepMinutes,
+        };
         _loading = false;
       });
     } catch (e) {
@@ -142,6 +163,11 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
         _error = '수면 데이터를 불러오지 못했습니다. 다시 시도해 주세요.';
       });
     }
+  }
+
+  static DateTime _today() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
   }
 
   static String _hm(DateTime t) =>
@@ -235,8 +261,20 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
         intervalYFunc: calculateIntervalY,
         dataType: DataType.Sleep,
         sleepKind: SleepSessionKind.night,
+        onSleepDayChanged: (day) {
+          _selectedWakeDay = day;
+          unawaited(_loadSessions());
+        },
         widget: _selectedRange == ToggleRange.day ? null : _stageLegend(),
       ),
+      if (_selectedRange == ToggleRange.day && !_loading && _error == null) ...[
+        const SizedBox(height: 24),
+        RecordedTotalInsight(
+          metric: RecordedTotal.sleep,
+          day: _selectedWakeDay ?? _today(),
+          recorded: _nightTotals,
+        ),
+      ],
     ];
   }
 

@@ -65,19 +65,36 @@ class MetricInsight extends StatelessWidget {
     };
     final support = <String>[];
     final String lead;
+    final String action;
     switch (finding) {
       case BaselineFinding f:
+        action = fill(
+          metric == DataType.Stress
+              ? '다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.'
+              : '다음 {slot}에는 이전과 비슷한 조건에서 재보세요.',
+          {'slot': slot(f.hour)},
+        );
         lead = fill(
-          f.difference > 0
+          metric == DataType.Oxygen
+              ? (f.difference > 0
+                    ? '3일 연속 {slot} 산소포화도가 이전보다 높았어요.'
+                    : '3일 연속 {slot} 산소포화도가 이전보다 낮았어요.')
+              : f.difference > 0
               ? '{slot} 평균이 내 이전 기록보다 {diff} 높았어요.'
               : '{slot} 평균이 내 이전 기록보다 {diff} 낮았어요.',
           {'slot': slot(f.hour), 'diff': delta},
         );
         support.add(
-          fill('선택일 평균 {value} · 측정 {n}회', {
-            'value': value(f.currentMean, unit),
-            'n': number.format(f.currentCount),
-          }),
+          fill(
+            metric == DataType.Oxygen
+                ? '최근 3일 평균 {value} · 차이 {diff} · {n}회'
+                : '선택일 평균 {value} · 측정 {n}회',
+            {
+              'diff': delta,
+              'value': value(f.currentMean, unit),
+              'n': number.format(f.currentCount),
+            },
+          ),
         );
         support.add(
           fill('같은 시간대 {days}일의 중앙값 {value} · 측정 {n}회', {
@@ -87,6 +104,12 @@ class MetricInsight extends StatelessWidget {
           }),
         );
       case RepeatedFinding f:
+        action = fill(
+          metric == DataType.Stress
+              ? '다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.'
+              : '다음 {slot}에는 이전과 비슷한 조건에서 재보세요.',
+          {'slot': slot(f.lastHour)},
+        );
         lead = fill(
           switch ((f.matching == f.days, f.difference > 0)) {
             (true, true) => '기록한 {days}일 모두 {late} 평균이 더 높았어요.',
@@ -116,6 +139,12 @@ class MetricInsight extends StatelessWidget {
       'dates': '${refFmt.format(finding.from)} – ${refFmt.format(finding.to)}',
     });
     support.add(method == null ? dates : '$dates · $method');
+    if (metric == DataType.Oxygen && finding is BaselineFinding) {
+      support.insert(
+        0,
+        '${fmt.format(finding.currentFrom)} – ${fmt.format(finding.currentTo)}',
+      );
+    }
     final large = MediaQuery.textScalerOf(context).scale(16) >= 24;
     final first = (large ? DateFormat.yMd(locale) : DateFormat.yMMMd(locale))
         .format(w.start);
@@ -173,6 +202,15 @@ class MetricInsight extends StatelessWidget {
                   style: detailStyle.copyWith(color: mutedPlum),
                 ),
               ),
+            const SizedBox(height: 12),
+            Text(
+              action,
+              key: ValueKey('$id-insight-action'),
+              style: detailStyle.copyWith(
+                color: plumInk,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
         ),
       ),

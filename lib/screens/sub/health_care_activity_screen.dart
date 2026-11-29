@@ -8,11 +8,10 @@ import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
 import '../../widgets/picnique_ui.dart';
+import '../../widgets/healthcare/recorded_total_insight.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/BLEUtil.dart';
-import 'package:picnique_rosary_healthcare_smartring/util/TrendUtil.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity/activity_day_graphs_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity/activity_goal_card.dart';
-import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/health_message.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_live_activity.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
 import 'package:provider/provider.dart';
@@ -57,14 +56,7 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
   HealthDataRefreshNotifier? _healthRefresh;
   int _totalsRequest = 0;
 
-  late final Future<String> _healthMessageFuture =
-      Future.wait([
-        getStepBaselineMessageFromDb(),
-        getStepGoalMessageFromDb(),
-      ]).then(
-        (messages) =>
-            "평균 걸음수: ${messages[0] ?? "(충분한 데이터가 모이지 않았습니다.)"}\n목표 대비: ${messages[1] ?? "(충분한 데이터가 모이지 않았습니다.)"}",
-      );
+  Map<DateTime, int> _verifiedDailySteps = const {};
 
   @override
   void initState() {
@@ -217,10 +209,18 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
 
     final session = RingBackend.rwfit;
     final device = session?.device ?? session?.savedDevice;
+    final verified = <DateTime, int>{};
     if (session != null && device != null) {
       final firmware = await session.store.activityTotalsByDay(
         session.identity(device),
       );
+      final completed = await session.store.activityTotalsByDay(
+        session.identity(device),
+        requireClosedDay: true,
+      );
+      for (final entry in completed.entries) {
+        verified[entry.key] = entry.value['totalSteps']!;
+      }
       for (final entry in firmware.entries) {
         final totals = entry.value;
         map[entry.key] = ActivityTotals(
@@ -233,6 +233,7 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
     if (!mounted || request != _totalsRequest) return;
     setState(() {
       _totalsByDay = map;
+      _verifiedDailySteps = verified;
     });
   }
 
@@ -272,21 +273,6 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
             : SingleChildScrollView(
                 child: Column(
                   children: [
-                    if (!RingBackend.isRwfit)
-                      FutureBuilder<String>(
-                        future: _healthMessageFuture,
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState ==
-                              ConnectionState.waiting) {
-                            return const PicBusy();
-                          }
-                          if (snapshot.hasError || !snapshot.hasData) {
-                            return const LocalText("Error loading messages");
-                          }
-                          return HealthMessageCard(message: snapshot.data!);
-                        },
-                      ),
-                    if (!RingBackend.isRwfit) const SizedBox(height: 24),
                     ActivityGoalCard(
                       date: _selectedDate,
                       onDateChanged: _onDateChanged,
@@ -305,6 +291,14 @@ class _HealthCareActivityScreenState extends State<HealthCareActivityScreen> {
                     const SizedBox(height: 24),
                     if (!_totalsByDay.containsKey(_day0(_selectedDate)))
                       const LocalText('이 날짜에 기록된 활동이 없어요.', style: detailStyle),
+                    if (RingBackend.isRwfit && !_isSelectedToday()) ...[
+                      RecordedTotalInsight(
+                        metric: RecordedTotal.steps,
+                        day: _day0(_selectedDate),
+                        recorded: _verifiedDailySteps,
+                      ),
+                      const SizedBox(height: 24),
+                    ],
                     ActivityDayGraphsCard(
                       date: _selectedDate,
                       stepGoal: stepGoal,

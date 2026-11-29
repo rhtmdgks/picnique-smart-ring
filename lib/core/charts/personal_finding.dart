@@ -32,19 +32,22 @@ sealed class PersonalFinding {
 }
 
 class BaselineFinding extends PersonalFinding {
-  BaselineFinding._(_Slot current, List<_Slot> reference, this.baseline)
-    : hour = current.hour,
-      currentMean = current.mean,
-      currentCount = current.count,
+  BaselineFinding._(List<_Slot> current, List<_Slot> reference, this.baseline)
+    : hour = current.first.hour,
+      currentFrom = current.first.day,
+      currentTo = current.last.day,
+      currentMean = _mean(current),
+      currentCount = current.fold(0, (n, r) => n + r.count),
       super(
-        current.source,
+        current.first.source,
         reference.first.day,
         reference.last.day,
         reference.length,
         reference.fold(0, (n, r) => n + r.count),
-        current.mean - baseline,
+        _mean(current) - baseline,
       );
   final int hour, currentCount;
+  final DateTime currentFrom, currentTo;
   final double currentMean, baseline;
 }
 
@@ -65,6 +68,9 @@ class RepeatedFinding extends PersonalFinding {
       );
   final int firstHour, lastHour, matching;
 }
+
+double _mean(List<_Slot> slots) =>
+    slots.fold<double>(0, (sum, s) => sum + s.mean) / slots.length;
 
 double _median(List<double> values) {
   final ordered = values.toList()..sort();
@@ -95,8 +101,16 @@ Future<PersonalFinding?> _loadPersonalFinding(
   required String where,
   required String column,
 }) async {
-  final earliest = singleDay
-      ? DateTime(start.year, start.month, start.day - 28)
+  final target = DateTime(end.year, end.month, end.day - 1);
+  final targetDays = metric == DataType.Oxygen ? 3 : 1;
+  final targetStart = DateTime(
+    target.year,
+    target.month,
+    target.day - targetDays + 1,
+  );
+  final compareBaseline = singleDay || metric == DataType.Oxygen;
+  final earliest = compareBaseline
+      ? DateTime(targetStart.year, targetStart.month, targetStart.day - 14)
       : start;
   final rows = await db
       .customSelect(
@@ -127,38 +141,44 @@ Future<PersonalFinding?> _loadPersonalFinding(
       )
       .get();
   final slots = rows.map(_Slot.new).toList();
-  return singleDay
-      ? _baseline(slots, start, _displayFloor(metric))
+  return compareBaseline
+      ? _baseline(slots, targetStart, targetDays, _displayFloor(metric))
       : _recurrence(slots, _displayFloor(metric));
 }
 
-BaselineFinding? _baseline(List<_Slot> slots, DateTime target, double floor) {
-  // Prefer better-supported findings. A denser day cannot dominate a
-  // baseline, and a bigger delta never wins a tie for coverage.
-  final history = <(String, int), List<_Slot>>{};
-  BaselineFinding? best;
+BaselineFinding? _baseline(
+  List<_Slot> slots,
+  DateTime targetStart,
+  int targetDays,
+  double floor,
+) {
+  // Same stored source, same clock slot, one vote per adequately sampled
+  // date. Each target day must show the same shift; none enters the baseline.
+  final groups = <(String, int), List<_Slot>>{};
   for (final slot in slots) {
-    final key = (slot.source, slot.hour);
-    if (slot.day.isBefore(target)) {
-      (history[key] ??= []).add(slot);
+    (groups[(slot.source, slot.hour)] ??= []).add(slot);
+  }
+  BaselineFinding? best;
+  for (final group in groups.values) {
+    final prior = group.where((s) => s.day.isBefore(targetStart)).toList();
+    final current = group.where((s) => !s.day.isBefore(targetStart)).toList();
+    if (prior.length < 5 ||
+        prior.length <= (best?.days ?? 0) ||
+        current.length != targetDays)
       continue;
-    }
-    final prior = history[key];
-    if (prior == null ||
-        prior.length < 5 ||
-        prior.length <= (best?.days ?? 0)) {
-      continue;
-    }
     final means = prior.map((v) => v.mean).toList();
-    final median = _median(means), delta = slot.mean - median;
+    final median = _median(means), delta = _mean(current) - median;
     final variability = _median(means.map((v) => (v - median).abs()).toList());
-    if (delta.abs() < math.max(floor, 2.5 * variability)) continue;
+    if (current.any(
+      (s) =>
+          (s.mean - median) * delta.sign < math.max(floor, 2.5 * variability),
+    ))
+      continue;
     final agree = means
-        .where((v) => (slot.mean - v) * delta.sign >= floor)
+        .where((v) => current.every((s) => (s.mean - v) * delta.sign >= floor))
         .length;
-    if (agree * 5 >= prior.length * 4) {
-      best = BaselineFinding._(slot, prior, median);
-    }
+    if (agree * 5 >= prior.length * 4)
+      best = BaselineFinding._(current, prior, median);
   }
   return best;
 }

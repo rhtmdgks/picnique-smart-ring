@@ -1,5 +1,25 @@
 const plMessages = r'''
 측정 데이터|Zapisane pomiary
+다음 {slot}에는 이전과 비슷한 조건에서 재보세요.|Przy następnym pomiarze ({slot}) postaraj się o podobne warunki.
+다음 {slot} 측정에 당시 하던 일을 같이 기록해 보세요.|Przy następnym pomiarze ({slot}) zanotuj, co wtedy robisz.
+3일 연속 {slot} 산소포화도가 이전보다 높았어요.|Saturacja była wyższa o tej samej porze ({slot}) przez trzy dni z rzędu.
+3일 연속 {slot} 산소포화도가 이전보다 낮았어요.|Saturacja była niższa o tej samej porze ({slot}) przez trzy dni z rzędu.
+최근 3일 평균 {value} · 차이 {diff} · {n}회|Średnia z 3 dni: {value} · różnica: {diff} · liczba pomiarów: {n}
+수면 인사이트|Twój sen
+활동 인사이트|Twoja aktywność
+{h}시간 {m}분|{h} godz. {m} min
+{n}걸음|Kroki: {n}
+이전 기록보다 {value} 적었어요.|W porównaniu z wcześniejszymi zapisami: o {value} mniej.
+이전 기록보다 {value} 많았어요.|W porównaniu z wcześniejszymi zapisami: o {value} więcej.
+비교할 야간 수면 기록이 없어요.|Brakuje wcześniejszych zapisów nocnego snu do porównania.
+비교할 하루 걸음 기록이 없어요.|Brakuje wcześniejszych dziennych zapisów liczby kroków do porównania.
+이 날짜에 기록된 {value}|Zapis z tego dnia: {value}
+비교에 사용할 앞선 기록이 더 필요해요.|Do porównania potrzeba więcej wcześniejszych zapisów.
+최근 14일 중 비교 가능 {n}일 · 최소 5일 필요|Porównywalne dni w ostatnich 14 dniach: {n} · potrzeba co najmniej 5
+선택 기록 {value} · 이전 {n}일 중앙값 {baseline}|Wybrany wynik: {value} · mediana z wcześniejszych dni ({n}): {baseline}
+다음 취침 계획을 잡을 때 평소 수면 시간과 다음 기상 시각을 함께 참고해 보세요.|Planując porę snu, weź pod uwagę, ile zwykle śpisz i o której chcesz wstać.
+잠든 시각과 일어난 시각을 함께 보면 어느 쪽이 달라졌는지 확인할 수 있어요.|Porównaj porę zaśnięcia i pobudki, by sprawdzić, która się zmieniła.
+비슷한 일정의 하루를 골라 날짜별 걸음수를 비교해 보세요.|Porównaj liczbę kroków z wynikiem z dnia o podobnym planie.
 언어|Język
 시스템 설정 따르기|Zgodnie z ustawieniami urządzenia
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Aplikacja używa języka ustawionego dla niej lub dla całego urządzenia.
