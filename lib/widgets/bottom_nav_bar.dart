@@ -38,6 +38,12 @@ class BottomNavBar extends StatelessWidget {
           child: _tabs(),
         );
 
+  String _displayTitle(BuildContext context, String title) {
+    final strings = PicniqueStrings.of(context);
+    if (strings.code == 'fil' && title == '가톨릭') return 'Katoliko';
+    return strings.translate(title);
+  }
+
   Widget _tabs() => LayoutBuilder(
     builder: (context, box) {
       final scaler = MediaQuery.textScalerOf(context);
@@ -46,7 +52,7 @@ class BottomNavBar extends StatelessWidget {
       var stacked = false;
       double? wrappedLabelHeight;
       for (final tab in tabItems) {
-        final title = picniqueTr(context, tab.title);
+        final title = _displayTitle(context, tab.title);
         final measure = TextPainter(
           text: TextSpan(text: title, style: _label),
           textDirection: Directionality.of(context),
@@ -147,10 +153,10 @@ class BottomNavBar extends StatelessWidget {
           ? inkColor
           : secondaryInk,
     );
-    final title = picniqueTr(context, tabItems[i].title);
+    final title = _displayTitle(context, tabItems[i].title);
     final label = Text(
       labelHeight != null && title == '헬스케어' ? '헬스\n케어' : title,
-      semanticsLabel: title,
+      semanticsLabel: picniqueTr(context, tabItems[i].title),
       textAlign: stacked ? TextAlign.start : TextAlign.center,
       style: _label.copyWith(
         fontWeight: selected && !glass

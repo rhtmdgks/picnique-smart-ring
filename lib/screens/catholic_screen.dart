@@ -8,6 +8,12 @@ class CatholicScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final large = MediaQuery.textScalerOf(context).scale(16) >= 24;
+    final strings = PicniqueStrings.of(context);
+    final rosaryTitle = strings.translate('묵주기도');
+    // German compounds should break at the word boundary on narrow screens.
+    final rosaryHeading = strings.code == 'de'
+        ? 'Rosen\u00adkranz'
+        : rosaryTitle;
     return ListView(
       padding: mainTabInsets(context),
       children: [
@@ -52,8 +58,9 @@ class CatholicScreen extends StatelessWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: LocalText(
-                              '묵주기도',
+                            child: Text(
+                              rosaryHeading,
+                              semanticsLabel: rosaryTitle,
                               style: titleStyle.copyWith(
                                 fontSize: large ? 25 : 32,
                                 letterSpacing: -.7,

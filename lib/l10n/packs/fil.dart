@@ -3,7 +3,7 @@ const filMessages = r'''
 시스템 설정 따르기|Sundin ang setting ng telepono
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Gagamitin ang wikang itinakda para sa app o sa telepono.
 언어 설정을 저장하지 못했습니다.|Hindi na-save ang setting ng wika.
-가톨릭|Pananampalataya
+가톨릭|Buhay Katoliko
 헬스케어|Kalusugan
 설정|Mga setting
 시스템 설정|Mga setting ng system
@@ -442,7 +442,10 @@ WYD 커뮤니티 기능은 준비 중입니다.|Parating na ang komunidad ng WYD
 크게 벗어나지 않은 범위예요.|Malapit sa karaniwang saklaw ang sukat.
 조금만 더 움직여볼까요?|Kaunting galaw pa at mas mapapalapit ka sa target mo.
 아주 활발하게 움직인 하루였어요.|Naging aktibo ka ngayong araw.
-예배 · 말씀|Liturhiya at Kasulatan
+미사 · 말씀|Misa at Salita ng Diyos
+확인|Kumpirmahin
+동의|Sumasang-ayon ako
+수락|Tanggapin
 ''';
 
 const filPatterns = r'''

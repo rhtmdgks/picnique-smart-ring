@@ -166,6 +166,16 @@ void main() {
       await tester.pumpAndSettle();
       navigator.pop();
       await tester.pumpAndSettle();
+      for (final code in PicniqueLanguage.names.keys) {
+        await language.select(code);
+        navigator.pushNamed('/catholic-info-screen');
+        await tester.pumpAndSettle();
+        final tr = PicniqueStrings(Locale(code)).translate;
+        expect(find.text(tr('미사 · 말씀')), findsOneWidget, reason: code);
+        expect(find.textContaining('예배'), findsNothing);
+        navigator.pop();
+        await tester.pumpAndSettle();
+      }
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },

@@ -442,7 +442,10 @@ WYD 커뮤니티 기능은 준비 중입니다.|Jumuiya ya WYD itapatikana hivi 
 크게 벗어나지 않은 범위예요.|Kipimo hicho kilikuwa karibu na kiwango chako cha kawaida.
 조금만 더 움직여볼까요?|Ukiongeza shughuli kidogo, unaweza kulikaribia lengo lako.
 아주 활발하게 움직인 하루였어요.|Leo ulikuwa na shughuli nyingi.
-예배 · 말씀|Liturujia na Maandiko Matakatifu
+미사 · 말씀|Misa Takatifu na Maandiko Matakatifu
+확인|Thibitisha
+동의|Ninakubali
+수락|Kubali
 ''';
 
 const swPatterns = r'''

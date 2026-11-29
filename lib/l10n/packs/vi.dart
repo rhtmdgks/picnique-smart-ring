@@ -442,7 +442,10 @@ WYD 커뮤니티 기능은 준비 중입니다.|Tính năng cộng đồng WYD s
 크게 벗어나지 않은 범위예요.|Kết quả đo gần với khoảng thường lệ.
 조금만 더 움직여볼까요?|Vận động thêm một chút để tiến gần hơn đến mục tiêu.
 아주 활발하게 움직인 하루였어요.|Hôm nay bạn đã vận động nhiều.
-예배 · 말씀|Phụng vụ và Kinh Thánh
+미사 · 말씀|Thánh lễ và Lời Chúa
+확인|Xác nhận
+동의|Tôi đồng ý
+수락|Chấp nhận
 ''';
 
 const viPatterns = r'''

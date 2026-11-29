@@ -10,7 +10,7 @@ class CatholicInfoScreen extends StatelessWidget {
 
   static const List<_CatholicInfoSection> _sections = [
     _CatholicInfoSection(
-      title: '예배 · 말씀',
+      title: '미사 · 말씀',
       items: [
         _CatholicInfoItem(
           title: '매일미사',

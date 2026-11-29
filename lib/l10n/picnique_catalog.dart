@@ -14,6 +14,9 @@ const picniqueTranslationCodes = [
 ];
 
 const _messages = r'''
+확인|Confirm|Confirmar|Confirmar|Conferma|Confirmer
+동의|I agree|Doy mi consentimiento|Concordo|Acconsento|J’accepte
+수락|Accept|Aceptar|Aceitar|Accetta|Accepter
 언어|Language|Idioma|Idioma|Lingua|Langue
 시스템 설정 따르기|Follow device settings|Usar el idioma del dispositivo|Usar o idioma do dispositivo|Usa la lingua del dispositivo|Suivre les réglages de l’appareil
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Uses the language set for this app or your phone.|Usa el idioma asignado a esta app o a tu teléfono.|Usa o idioma definido para este app ou para o celular.|Usa la lingua impostata per questa app o per il telefono.|Utilise la langue définie pour cette app ou sur votre téléphone.
@@ -225,7 +228,7 @@ WYD 봉헌하기|Offer prayers for WYD|Ofrecer oraciones por la JMJ|Oferecer ora
 스마트링 연결 후 기록을 시작해 주세요.|Connect your ring before you start recording.|Conecta el anillo antes de empezar a registrar.|Conecte o anel antes de começar a registrar.|Collega l’anello prima di iniziare a registrare.|Connectez la bague avant de démarrer l’enregistrement.
 기록을 중단하시려면 클릭하세요.|Tap to stop recording.|Toca para dejar de registrar.|Toque para parar de registrar.|Tocca per interrompere la registrazione.|Touchez pour arrêter l’enregistrement.
 기록을 시작하시려면 클릭하세요.|Tap to start recording.|Toca para empezar a registrar.|Toque para começar a registrar.|Tocca per iniziare a registrare.|Touchez pour démarrer l’enregistrement.
-예배 · 말씀|Liturgy and Scripture|Liturgia y Escritura|Liturgia e Escritura|Liturgia e Scrittura|Liturgie et Écriture
+미사 · 말씀|Mass and Scripture|Misa y Escritura|Missa e Escritura|Messa e Scrittura|Messe et Écriture
 매일미사|Daily Mass|Misa diaria|Missa diária|Messa quotidiana|Messe du jour
 오늘의 전례와 복음|Today’s liturgy and Gospel|Liturgia y Evangelio de hoy|Liturgia e Evangelho de hoje|Liturgia e Vangelo di oggi|Liturgie et Évangile du jour
 가톨릭 성경|Catholic Bible|Biblia católica|Bíblia católica|Bibbia cattolica|Bible catholique

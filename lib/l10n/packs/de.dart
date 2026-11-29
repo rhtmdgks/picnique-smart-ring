@@ -1,6 +1,6 @@
 const deMessages = r'''
 언어|Sprache
-시스템 설정 따르기|Geräteeinstellung verwenden
+시스템 설정 따르기|Sprache des Geräts
 휴대폰의 앱 언어 또는 시스템 언어를 사용합니다.|Verwendet die für diese App oder dein Gerät eingestellte Sprache.
 언어 설정을 저장하지 못했습니다.|Die Spracheinstellung konnte nicht gespeichert werden.
 가톨릭|Glaube
@@ -442,7 +442,10 @@ WYD 커뮤니티 기능은 준비 중입니다.|Die Weltjugendtags-Community ist
 크게 벗어나지 않은 범위예요.|Der Messwert lag nahe an deinem üblichen Bereich.
 조금만 더 움직여볼까요?|Mit etwas mehr Bewegung kommst du deinem Ziel näher.
 아주 활발하게 움직인 하루였어요.|Du warst heute sehr aktiv.
-예배 · 말씀|Liturgie und Schrift
+미사 · 말씀|Messe und Heilige Schrift
+확인|Bestätigen
+동의|Ich stimme zu
+수락|Annehmen
 ''';
 
 const dePatterns = r'''

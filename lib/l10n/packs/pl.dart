@@ -442,7 +442,10 @@ WYD 커뮤니티 기능은 준비 중입니다.|Społeczność ŚDM będzie wkr�
 크게 벗어나지 않은 범위예요.|Wynik był zbliżony do Twojego typowego zakresu.
 조금만 더 움직여볼까요?|Trochę więcej ruchu przybliży cię do celu.
 아주 활발하게 움직인 하루였어요.|Dzisiaj było dużo ruchu.
-예배 · 말씀|Liturgia i Pismo Święte
+미사 · 말씀|Msza święta i słowo Boże
+확인|Potwierdź
+동의|Wyrażam zgodę
+수락|Zaakceptuj
 ''';
 
 const plPatterns = r'''
