@@ -1,12 +1,19 @@
 import 'dart:math' as math;
+import 'dart:ui' show ClipOp;
+
 import 'package:flutter/widgets.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat;
+
 import '../../../core/enum/sleep.dart';
 import '../../../core/models/sleep.dart';
 import '../../../l10n/picnique_locale.dart';
 import '../../picnique_ui.dart';
 import 'health_chart_empty.dart';
 
+final _laneLabelStyle = detailStyle.copyWith(color: inkColor);
+const _laneTrackHeight = 48.0;
+const _stageBlockHeight = 30.0;
+const _connectorInset = _stageBlockHeight / 2 - 3;
 const _lanes = [
   (SleepType.awake, '깨어', Color(0xffe4bfaf)),
   (SleepType.rem, 'REM', Color(0xffd5b5e8)),
@@ -48,14 +55,23 @@ class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
     final span = end.difference(start).inMicroseconds;
     double fraction(DateTime time) =>
         time.difference(start).inMicroseconds / span;
+    final connections = [
+      for (final (from, to) in widget.data.connectedStages)
+        (
+          from: _lanes.indexWhere((lane) => lane.$1 == from.sleepType),
+          to: _lanes.indexWhere((lane) => lane.$1 == to.sleepType),
+          position: fraction(to.startTime),
+        ),
+    ];
     final selected = index == null ? null : stages[index!];
     final tr = PicniqueStrings.of(context).translate;
-    final clock = DateFormat.Hm(
-      Localizations.localeOf(context).toLanguageTag(),
-    );
+    final locale = Localizations.localeOf(context);
+    final clock = DateFormat.Hm(locale.toLanguageTag());
+    String stageName(SleepType type) =>
+        tr(_lanes.firstWhere((lane) => lane.$1 == type).$2);
     final caption = selected == null
         ? tr('수면 단계')
-        : tr(_lanes.firstWhere((l) => l.$1 == selected.sleepType).$2);
+        : stageName(selected.sleepType);
     final time =
         '${clock.format(selected?.startTime ?? start)} – ${clock.format(selected?.endTime ?? end)}';
     final large = MediaQuery.textScalerOf(context).scale(16) >= 24;
@@ -65,7 +81,7 @@ class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
     }
 
     String spoken(SleepStage s) =>
-        '${tr(_lanes.firstWhere((l) => l.$1 == s.sleepType).$2)}, ${clock.format(s.startTime)} – ${clock.format(s.endTime)}';
+        '${stageName(s.sleepType)}, ${clock.format(s.startTime)} – ${clock.format(s.endTime)}';
     return Semantics(
       label:
           '${tr('수면 단계')}, ${DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag()).format(widget.data.date)}',
@@ -90,13 +106,11 @@ class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
           const SizedBox(height: 3),
           Text(time, style: titleStyle.copyWith(fontSize: 23)),
           const SizedBox(height: 12),
-          for (final lane in _lanes)
+          for (final (laneIndex, lane) in _lanes.indexed)
             Builder(
               builder: (context) {
-                final name = LocalText(
-                  lane.$2,
-                  style: detailStyle.copyWith(color: inkColor),
-                );
+                final label = stageName(lane.$1);
+                final name = Text(label, style: _laneLabelStyle);
                 final track = LayoutBuilder(
                   builder: (context, box) => GestureDetector(
                     key: ValueKey('sleep-lane-${lane.$1.name}'),
@@ -116,10 +130,10 @@ class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
                     },
                     excludeFromSemantics: true,
                     child: SizedBox(
-                      height: 48,
+                      height: _laneTrackHeight,
                       child: Center(
                         child: SizedBox(
-                          height: 17,
+                          height: _stageBlockHeight,
                           child: Stack(
                             clipBehavior: Clip.hardEdge,
                             children: [
@@ -169,7 +183,7 @@ class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
                     ),
                   ),
                 );
-                return large
+                final row = large
                     ? Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [name, track],
@@ -180,6 +194,27 @@ class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
                           Expanded(child: track),
                         ],
                       );
+                if (connections.isEmpty) return row;
+                return Stack(
+                  children: [
+                    row,
+                    Positioned.fill(
+                      left: large ? 0 : 76,
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          key: ValueKey('sleep-connections-${lane.$1.name}'),
+                          painter: _LaneConnections(
+                            laneIndex,
+                            connections,
+                            stackedLabel: large ? label : null,
+                            scaler: MediaQuery.textScalerOf(context),
+                            textDirection: Directionality.of(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
               },
             ),
           Padding(
@@ -196,4 +231,76 @@ class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
       ),
     );
   }
+}
+
+class _LaneConnections extends CustomPainter {
+  const _LaneConnections(
+    this.lane,
+    this.connections, {
+    required this.stackedLabel,
+    required this.scaler,
+    required this.textDirection,
+  });
+
+  final int lane;
+  final List<({int from, int to, double position})> connections;
+  final String? stackedLabel;
+  final TextScaler scaler;
+  final TextDirection textDirection;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = stackedLabel == null
+        ? size.height / 2
+        : size.height - _laneTrackHeight / 2;
+    canvas.save();
+    if (stackedLabel case final label?) {
+      // At large text sizes the lane names move above the tracks. Preserve
+      // the connector's x position while leaving the text itself clear.
+      final text = TextPainter(
+        text: TextSpan(text: label, style: _laneLabelStyle),
+        textDirection: textDirection,
+        textScaler: scaler,
+      )..layout(maxWidth: size.width);
+      canvas.clipRect(
+        Rect.fromLTWH(
+          0,
+          0,
+          math.min(text.width + 4, size.width),
+          size.height - _laneTrackHeight + 2,
+        ),
+        clipOp: ClipOp.difference,
+      );
+      text.dispose();
+    }
+    for (final link in connections) {
+      final top = math.min(link.from, link.to);
+      final bottom = math.max(link.from, link.to);
+      if (lane < top || lane > bottom) continue;
+
+      // Touch the inner edge of the rounded stage blocks. The stroke is
+      // centered on their actual transition time, independent of text scale.
+      final x = size.width * link.position;
+      canvas.drawLine(
+        Offset(x, lane == top ? center + _connectorInset : 0),
+        Offset(x, lane == bottom ? center - _connectorInset : size.height),
+        Paint()
+          ..color = Color.lerp(
+            _lanes[top].$3,
+            _lanes[bottom].$3,
+            .5,
+          )!.withValues(alpha: .63)
+          ..strokeWidth = 2,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LaneConnections old) =>
+      old.lane != lane ||
+      old.connections != connections ||
+      old.stackedLabel != stackedLabel ||
+      old.scaler != scaler ||
+      old.textDirection != textDirection;
 }

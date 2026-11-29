@@ -45,7 +45,8 @@ Future<List<SleepData>> loadSleepDays(
     if (SleepSessionRepository.effectiveKind(session) != kind) continue;
     final day = RingClockCodec.dayStartFromKey(session.wakeDayKey);
     final rows = await db.fetchStagesForSession(session.id);
-    final stages = rows.map(_mapDbRowToStage).whereType<SleepStage>().toList();
+    final mapped = rows.map(_mapDbRowToStage).toList();
+    final stages = mapped.whereType<SleepStage>().toList();
     if (stages.isEmpty) continue;
     offer(
       SleepData(
@@ -53,6 +54,7 @@ Future<List<SleepData>> loadSleepDays(
         sleep: stages,
         observedStart: session.startAtUtc.toLocal(),
         observedEnd: session.endAtUtc.toLocal(),
+        connectedStages: _confirmedTransitions(rows, mapped, session),
       ),
     );
   }
@@ -105,6 +107,42 @@ Future<List<SleepData>> loadSleepDays(
     finish();
   }
   return candidates.values.toList()..sort((a, b) => a.date.compareTo(b.date));
+}
+
+/// Raw order matters: explicitly unknown or overlapping rows must never
+/// disappear from consideration when deciding if two known stages touch.
+List<(SleepStage, SleepStage)> _confirmedTransitions(
+  List<SleepDetail> rows,
+  List<SleepStage?> mapped,
+  SleepSession session,
+) {
+  final transitions = <(SleepStage, SleepStage)>[];
+  DateTime? latestEnd;
+  SleepStage? previous;
+  for (var i = 0; i < rows.length; i++) {
+    final row = rows[i];
+    final overlaps =
+        (latestEnd != null && row.start.isBefore(latestEnd)) ||
+        (i + 1 < rows.length && rows[i + 1].start.isBefore(row.end));
+    final current =
+        overlaps ||
+            row.start.isBefore(session.startAtUtc) ||
+            row.end.isAfter(session.endAtUtc)
+        ? null
+        : mapped[i];
+    if (previous != null &&
+        current != null &&
+        previous.sleepType != current.sleepType &&
+        previous.endTime.isAtSameMomentAs(current.startTime)) {
+      transitions.add((previous, current));
+    }
+    if (row.end.isAfter(row.start) &&
+        (latestEnd == null || row.end.isAfter(latestEnd))) {
+      latestEnd = row.end;
+    }
+    previous = current;
+  }
+  return transitions;
 }
 
 /// Unknown stages and reversed intervals carry no drawable observation.

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity/activity_goal_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_bar_chart.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_sleep_timeline_chart.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/charts/vital_history.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_session_arbiter.dart';
@@ -1541,6 +1542,91 @@ void main() {
       await tap(find.text('수면'));
       await reveal(range);
       await capture(t, 'chart-sleep');
+      final sleepPlot = find.byType(HealthSleepTimelineChart);
+      final plottedNight = t.widget<HealthSleepTimelineChart>(sleepPlot).data;
+      expect(plottedNight.connectedStages, hasLength(11));
+      expect(
+        plottedNight.connectedStages.every(
+          (link) => link.$1.endTime.isAtSameMomentAs(link.$2.startTime),
+        ),
+        isTrue,
+      );
+      await reveal(sleepPlot, alignment: .12);
+      void checkSleepGeometry({required bool stacked}) {
+        Rect? previous;
+        final span = plottedNight.wakeTime
+            .difference(plottedNight.bedtime)
+            .inMicroseconds;
+        for (final type in [
+          SleepType.awake,
+          SleepType.rem,
+          SleepType.shallow,
+          SleepType.deep,
+        ]) {
+          final lane = find.byKey(ValueKey('sleep-lane-${type.name}'));
+          final laneRect = t.getRect(lane);
+          final boxes = find.descendant(
+            of: lane,
+            matching: find.byType(DecoratedBox),
+          );
+          final stages = plottedNight.sleep
+              .where((stage) => stage.sleepType == type)
+              .toList();
+          expect(boxes, findsNWidgets(stages.length + 1));
+          final block = t.getRect(boxes.at(1));
+          expect(block.height, 30);
+          expect(laneRect.height, 48);
+          if (previous != null && !stacked) {
+            expect(block.top - previous.bottom, 18);
+          }
+          if (stacked) {
+            final stageName = switch (type) {
+              SleepType.awake => '깨어',
+              SleepType.rem => 'REM',
+              SleepType.shallow => '얕은',
+              SleepType.deep => '깊은',
+            };
+            final label = t.getRect(find.text(stageName));
+            expect(block.top - label.bottom, greaterThanOrEqualTo(9));
+          }
+          for (final (i, stage) in stages.indexed) {
+            final segment = t.getRect(boxes.at(i + 1));
+            final start = stage.startTime.difference(plottedNight.bedtime);
+            final duration = stage.endTime.difference(stage.startTime);
+            expect(
+              segment.left - laneRect.left,
+              closeTo(laneRect.width * start.inMicroseconds / span, .01),
+            );
+            expect(
+              segment.width,
+              closeTo(laneRect.width * duration.inMicroseconds / span, .01),
+            );
+          }
+          previous = block;
+        }
+      }
+
+      checkSleepGeometry(stacked: false);
+      await captureFullPage(t, sleepPlot, 'measurement-sleep');
+      for (final label in ['깨어', 'REM', '얕은', '깊은']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      dispatcher.textScaleFactorTestValue = 2;
+      t.view.physicalSize = const Size(320, 780);
+      await t.pumpAndSettle();
+      for (final label in ['깨어', 'REM', '얕은', '깊은']) {
+        final text = find.text(label);
+        await reveal(text, alignment: .3);
+        expect(t.getRect(text).left, greaterThan(0));
+        expect(t.getRect(text).right, lessThan(320));
+        expect(t.takeException(), isNull);
+      }
+      checkSleepGeometry(stacked: true);
+      await captureFullPage(t, sleepPlot, 'measurement-sleep-ko-200');
+      dispatcher.clearTextScaleFactorTestValue();
+      t.view.physicalSize = const Size(390, 844);
+      await t.pumpAndSettle();
+      await reveal(range);
       await page('sleep');
       final sleepInsight = find.byKey(const ValueKey('sleep-insight'));
       await reveal(sleepInsight, alignment: .05);
@@ -1553,6 +1639,8 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.text('23:30 – 00:25'), findsOneWidget);
+      expect(t.getSemantics(sleepPlot).value, startsWith('깊은'));
+      expect(find.text('깊은'), findsNWidgets(2));
       for (var i = 1; i <= 5; i++) {
         final wake = DateTime(now.year, now.month, now.day - i, 7);
         final sleepStart = wake.subtract(const Duration(hours: 5));

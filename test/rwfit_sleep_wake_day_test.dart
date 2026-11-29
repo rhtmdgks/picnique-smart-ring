@@ -161,4 +161,74 @@ void main() {
       expect(await BleRepository.getTodayNightSleepHM(), (5, 15));
     },
   );
+
+  test(
+    'timeline connects only verified touching stages in the same stored night',
+    () async {
+      final bed = DateTime(2026, 12, 31, 23);
+      final day = DateTime(2027, 1, 1);
+      final wake = DateTime(2027, 1, 1, 7);
+      DateTime at(int minutes) => bed.add(Duration(minutes: minutes));
+      Future<void> session(
+        String key,
+        DateTime start,
+        DateTime end,
+        List<(int, int, int)> stages,
+      ) async {
+        final id = await db.upsertSleepSession(
+          sourceKey: key,
+          deviceAddress: 'test-ring',
+          startAtUtc: start.toUtc(),
+          endAtUtc: end.toUtc(),
+          wakeDayKey: 20270101,
+          timezoneOffsetMinutes: bed.timeZoneOffset.inMinutes,
+          autoKind: SleepSessionKind.night,
+        );
+        await db.replaceSessionStages(id, [
+          for (final (a, b, type) in stages)
+            SleepDetailsCompanion.insert(
+              date: day,
+              start: at(a),
+              end: at(b),
+              type: type,
+            ),
+        ]);
+      }
+
+      await session('main', bed, wake, [
+        (0, 60, 2),
+        (60, 120, 3),
+        (125, 170, 2), // Unrecorded interval from 120 to 125.
+        // No known stage was recorded from 170 to 175.
+        (175, 240, 4),
+        (220, 270, 2), // Overlap invalidates both adjacent transitions.
+        (270, 330, 3),
+        (330, 420, 4),
+        (420, 480, 2),
+      ]);
+      await session('separate', wake, at(500), [(480, 500, 5)]);
+      final night = (await loadSleepStages(
+        db,
+        ToggleRange.day,
+        day,
+        SleepSessionKind.night,
+      )).single;
+      expect(night.bedtime, bed);
+      expect(night.wakeTime, wake);
+      expect(night.connectedStages.map((pair) => pair.$2.startTime), [
+        at(60),
+        at(330),
+        at(420),
+      ]);
+      expect(
+        night.sleep.map((stage) => stage.endTime),
+        isNot(contains(at(500))),
+      );
+      expect(night.connectedStages.map((pair) => pair.$2.sleepType), [
+        SleepType.deep,
+        SleepType.rem,
+        SleepType.shallow,
+      ]);
+    },
+  );
 }

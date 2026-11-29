@@ -17,6 +17,10 @@ class SleepData {
   final List<SleepStage> sleep;
   final DateTime? observedStart, observedEnd;
 
+  /// Verified, touching intervals from a single stored session. Legacy rows
+  /// with no session identity can still be plotted as individual blocks.
+  final List<(SleepStage, SleepStage)> connectedStages;
+
   DateTime get bedtime => observedStart ?? sleep.first.startTime;
   DateTime get wakeTime => observedEnd ?? sleep.last.endTime;
   int get sleepMinutes => sleep
@@ -49,6 +53,7 @@ class SleepData {
     required this.sleep,
     this.observedStart,
     this.observedEnd,
+    this.connectedStages = const [],
   });
 }
 
