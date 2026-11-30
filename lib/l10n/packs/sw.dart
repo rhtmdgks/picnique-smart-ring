@@ -199,6 +199,8 @@ MAC 주소|Anwani ya MAC
 3개월|Miezi 3
 측정하기|Pima
 실시간 데이터|Vipimo vya moja kwa moja
+측정이 끝날 때까지 손가락을 가만히 두세요.|Usisongeze kidole hadi kipimo kikamilike.
+측정 중 받은 값|Thamani iliyopokelewa
 측정 중…|Inapima…
 측정 완료|Kipimo kimekamilika
 스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.|Pete yako haijaunganishwa. Hakikisha imeunganishwa katika Mipangilio.

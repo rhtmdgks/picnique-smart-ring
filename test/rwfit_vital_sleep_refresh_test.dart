@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -17,6 +18,7 @@ import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/v
 import 'package:rwfit_ble/rwfit_ble.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/sleep_wake_badge.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 
 import 'picnique_accessible_flow_test.dart' show loadFonts, capture;
 
@@ -32,6 +34,8 @@ class _AppFixture {
   late final RwfitSession session;
   late final PicniqueLanguage language;
   final calls = <String>[];
+  int measurementStarts = 0;
+  int startCode = 0;
   int get syncCalls =>
       calls.where((method) => method == 'syncAllHealthData').length;
 
@@ -54,8 +58,17 @@ class _AppFixture {
     language = PicniqueLanguage(await SharedPreferences.getInstance());
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(_events, (_) async => null);
+    messenger.setMockStreamHandler(
+      const EventChannel('picnique/accessibility/transparency'),
+      MockStreamHandler.inline(onListen: (_, sink) => sink.success(false)),
+    );
     messenger.setMockMethodCallHandler(_channel, (call) async {
       calls.add(call.method);
+      if (call.method == 'controlHealthData' &&
+          (call.arguments as Map)['state'] == 1) {
+        measurementStarts++;
+        return {'code': startCode};
+      }
       return {'code': 0, 'connected': false, 'power': 80};
     });
     addTearDown(() async {
@@ -276,6 +289,102 @@ void main() {
         await app.tap(find.byKey(_nextDay));
         expect(history().marks, hasLength(1));
         expect(insight, findsNothing);
+        await t.pumpWidget(const SizedBox());
+        await t.pump();
+      },
+    );
+  }
+
+  for (final (route, id, title, mappedType, sample) in [
+    ('/health-heart-rate-detail', 'heart', '심박수', 1, 76),
+    ('/health-oxygen-detail', 'oxygen', '혈중산소포화도', 3, 96),
+    ('/health-care-stress-detail', 'stress', '스트레스', 8, 43),
+  ]) {
+    testWidgets(
+      '$id shows live loading, adapts to large text and clears on success and error',
+      (t) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final app = _AppFixture(t);
+        await app.start();
+        await app.open(route);
+        final dispatcher = t.binding.platformDispatcher;
+        final semantics = t.ensureSemantics();
+        final active = find.byKey(const ValueKey('manual-measurement-active'));
+        final provisional = find.byKey(
+          const ValueKey('manual-provisional-reading'),
+        );
+        final button = find.text('측정하기');
+        final spinner = find.byKey(const ValueKey('measurement-indeterminate'));
+
+        await t.ensureVisible(button);
+        await t.tap(button);
+        await t.pump();
+        expect(app.measurementStarts, 1);
+        expect(active, findsOneWidget);
+        expect(button, findsNothing);
+        expect(find.bySemanticsLabel('$title, 측정 중…'), findsOneWidget);
+        expect(spinner, findsNothing);
+        expect(provisional, findsNothing);
+        expect(find.textContaining(RegExp(r'약 [0-9]|[0-9]초')), findsNothing);
+
+        dispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        expect(t.widget<sh.CircularProgressIndicator>(spinner).value, isNull);
+        expect(t.getSize(spinner), const Size.square(52));
+        await capture(t, 'loading-$id-ko');
+
+        final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        await app.emit('healthData', {
+          'dataType': mappedType,
+          'dataValue': sample,
+          'time': now,
+        });
+        expect(provisional, findsOneWidget);
+        expect(active, findsOneWidget);
+        await capture(t, 'loading-$id-sample-ko');
+
+        dispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        dispatcher.textScaleFactorTestValue = 2;
+        t.view.physicalSize = const Size(320, 780);
+        await app.language.select('fr');
+        await t.pumpAndSettle();
+        final french = PicniqueStrings(const Locale('fr'));
+        expect(
+          find.bySemanticsLabel('${french.translate(title)}, Mesure en cours…'),
+          findsOneWidget,
+        );
+        expect(t.getRect(active).right, lessThanOrEqualTo(320));
+        expect(t.getRect(provisional).right, lessThanOrEqualTo(320));
+        expect(spinner, findsNothing);
+        expect(t.takeException(), isNull);
+        if (id == 'oxygen') await capture(t, 'loading-oxygen-fr-200');
+
+        await app.emit('realtimeMeasureComplete');
+        await t.pump(const Duration(seconds: 3));
+        await t.pumpAndSettle();
+        expect(active, findsNothing);
+        expect(provisional, findsNothing);
+        await app.language.select('ko');
+        await t.pumpAndSettle();
+        expect(button, findsOneWidget);
+        expect(find.text('최근 측정'), findsOneWidget);
+
+        app.startCode =
+            -901; // Synthetic SDK rejection, not a real device code.
+        await app.tap(button);
+        await t.pump(const Duration(seconds: 3));
+        await t.pumpAndSettle();
+        expect(app.measurementStarts, 2);
+        expect(active, findsNothing);
+        expect(spinner, findsNothing);
+        expect(button, findsOneWidget);
+        expect(find.text('측정 중 문제가 발생했어요.\n잠시 후 다시 시도해 주세요.'), findsOneWidget);
+        expect(t.takeException(), isNull);
+        semantics.dispose();
         await t.pumpWidget(const SizedBox());
         await t.pump();
       },

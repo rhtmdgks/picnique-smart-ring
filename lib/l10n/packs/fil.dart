@@ -199,6 +199,8 @@ MAC 주소|MAC address
 3개월|3 buwan
 측정하기|Sukatin
 실시간 데이터|Live na datos
+측정이 끝날 때까지 손가락을 가만히 두세요.|Huwag igalaw ang daliri hanggang matapos ang pagsukat.
+측정 중 받은 값|Natanggap na sukat
 측정 중…|Nagsusukat…
 측정 완료|Tapos na ang pagsukat
 스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.|Hindi nakakonekta ang singsing. Suriin ang koneksyon sa Mga setting.

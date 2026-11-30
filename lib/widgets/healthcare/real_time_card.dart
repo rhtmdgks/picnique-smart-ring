@@ -2,7 +2,6 @@ import '../../integrations/rwfit/ring_backend.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_live_metrics.dart';
-import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
@@ -15,6 +14,7 @@ import 'package:picnique_rosary_healthcare_smartring/services/ring_measurement_s
 import 'package:picnique_rosary_healthcare_smartring/services/ring_connection_service.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/measurement_error_message.dart';
 import '../picnique_ui.dart';
+import 'active_measurement_panel.dart';
 import 'package:provider/provider.dart';
 
 class RealTimeDataCard extends StatefulWidget {
@@ -51,21 +51,6 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
       return '스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.';
     }
     return '반지 연결·준비가 완료된 후 측정해 주세요.\n잠시 후 다시 시도해 주세요.';
-  }
-
-  static String _measuringMessage(DataType dataType) {
-    switch (dataType) {
-      case DataType.Oxygen:
-        return '산소포화도 측정 중…\n약 20~40초 걸려요.\n손가락을 움직이지 마세요.';
-      case DataType.HeartRate:
-        return '심박수 측정 중…\n약 10~30초 걸려요.\n손가락을 움직이지 마세요.';
-      case DataType.Stress:
-        return Platform.isIOS
-            ? '스트레스 측정 중…\n약 20~60초 걸릴 수 있어요.\n반지를 꽉 끼우고 손가락을 움직이지 마세요.'
-            : '스트레스 측정 중…\n약 20~40초 걸려요.\n손가락을 움직이지 마세요.';
-      default:
-        return '측정 중…';
-    }
   }
 
   String _okMessage(DataType dataType, Map<dynamic, dynamic> res) {
@@ -170,6 +155,13 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (_measuring) {
+      return ActiveMeasurementPanel(
+        key: const ValueKey('manual-measurement-active'),
+        metric: widget.dataType,
+        receivedValue: _provisional,
+      );
+    }
     final heart = widget.dataType == DataType.HeartRate;
     final supporting = detailStyle.copyWith(color: secondaryInk);
     return PicPanel(
@@ -214,46 +206,24 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
           if (widget.bottomWidget != null) widget.bottomWidget!,
           if (widget.isButtonExist) ...[
             const SizedBox(height: 16),
-            if (_provisional case final value?)
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  '${picniqueTr(context, '측정 중…')}  $value ${switch (widget.dataType) {
-                    DataType.HeartRate => 'bpm',
-                    DataType.Oxygen => '%',
-                    _ => picniqueTr(context, '점'),
-                  }}',
-                  key: const ValueKey('manual-provisional-reading'),
-                  style: supporting,
-                ),
-              ),
-            if (_feedback != null || _measuring)
+            if (_feedback case final feedback?)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Semantics(
                   liveRegion: true,
-                  child: LocalText(
-                    _measuring
-                        ? _measuringMessage(widget.dataType)
-                        : _feedback!,
-                    style: supporting,
-                  ),
+                  child: LocalText(feedback, style: supporting),
                 ),
               ),
             Align(
               alignment: Alignment.centerLeft,
               child: heart
                   ? _HeartMeasureAction(
-                      onPressed: _measuring
-                          ? null
-                          : () => _handleMeasure(context),
+                      onPressed: () => _handleMeasure(context),
                     )
                   : PicAction(
                       widget.dataType == DataType.Rosary ? '봉헌하기' : '측정하기',
                       primary: true,
-                      onPressed: _measuring
-                          ? null
-                          : () => _handleMeasure(context),
+                      onPressed: () => _handleMeasure(context),
                     ),
             ),
           ],

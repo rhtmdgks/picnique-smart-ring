@@ -199,6 +199,8 @@ MAC 주소|Adres MAC
 3개월|3 miesiące
 측정하기|Zmierz
 실시간 데이터|Dane na żywo
+측정이 끝날 때까지 손가락을 가만히 두세요.|Trzymaj palec nieruchomo do końca pomiaru.
+측정 중 받은 값|Odebrany wynik
 측정 중…|Trwa pomiar…
 측정 완료|Pomiar zakończony
 스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.|Pierścień nie jest połączony. Sprawdź połączenie w ustawieniach.
