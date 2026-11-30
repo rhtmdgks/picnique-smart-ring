@@ -201,6 +201,9 @@ MAC 주소|MAC-Adresse
 실시간 데이터|Live-Daten
 측정이 끝날 때까지 손가락을 가만히 두세요.|Halte den Finger bis zum Ende der Messung ruhig.
 측정 중 받은 값|Empfangener Wert
+동기화 대기 중|Warten auf Synchronisierung
+동기화가 끝나면 자동으로 측정해요.|Die Messung startet automatisch, sobald die Synchronisierung abgeschlossen ist.
+동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Die Synchronisierung läuft noch. Versuche es danach erneut.
 측정 중…|Messung läuft …
 측정 완료|Messung abgeschlossen
 스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.|Dein Ring ist nicht verbunden. Prüfe die Verbindung in den Einstellungen.

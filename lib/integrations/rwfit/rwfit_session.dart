@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 
 part 'rwfit_session_ota_port.dart';
+part 'rwfit_measurement_after_sync.dart';
 
 /// A manual refresh that has not started. Cached readings remain available.
 class RingHistoryRefreshUnavailable implements Exception {
@@ -37,9 +38,11 @@ class RwfitSession extends ChangeNotifier {
   Object? _writeError;
   Future<void>? _refreshing;
   bool get refreshInFlight => _refreshing != null;
+  bool _measurementWaitingForHistory = false;
   bool _userDisconnected = false;
   bool get userDisconnected => _userDisconnected;
   bool get canRefreshHistory => ready && !_otaLocked && !_userDisconnected && !busy &&
+      !_measurementWaitingForHistory &&
       !_connecting && !_recovering && !scanInProgress && _pickerDepth == 0 &&
       RingSessionArbiter.instance.backgroundOpsAllowed;
   DateTime? _lastRefresh;
@@ -376,6 +379,7 @@ class RwfitSession extends ChangeNotifier {
     if (!value) {
       _recoveryTimer?.cancel();
       _recoveryTimer = null;
+      if (_measurementWaitingForHistory) _changed();
     } else if (!connected) {
       _scheduleRecovery();
     }

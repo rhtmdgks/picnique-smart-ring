@@ -1,0 +1,346 @@
+import 'dart:async';
+
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/ring_backend.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_history_store.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_session.dart';
+import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
+import 'package:picnique_rosary_healthcare_smartring/main.dart';
+import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
+import 'package:rwfit_ble/rwfit_ble.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'picnique_accessible_flow_test.dart' show capture, loadFonts;
+
+const _rpc = MethodChannel('rwfit_ble/methods');
+const _events = MethodChannel('rwfit_ble/events');
+const _ring = BleDevice(
+  name: 'Test ring',
+  mac: '',
+  uuid: 'mock-ring-1',
+  rssi: -40,
+);
+final _measure = find.text('측정하기');
+final _waiting = find.byKey(
+  const ValueKey('manual-measurement-waiting-for-sync'),
+);
+final _measuring = find.byKey(const ValueKey('manual-measurement-active'));
+
+class _App {
+  _App(this.t);
+  final WidgetTester t;
+  final methods = <MethodCall>[];
+  final replies = <String, Completer<Map<String, Object>>>{};
+  late final AppDatabase db;
+  late final RwfitSession session;
+  late final PicniqueLanguage language;
+
+  Iterable<MethodCall> called(String name) =>
+      methods.where((method) => method.method == name);
+  Iterable<MethodCall> get starts => called(
+    'controlHealthData',
+  ).where((call) => (call.arguments as Map)['state'] == 1);
+
+  Future<void> start() async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    await t.runAsync(loadFonts);
+    final dispatcher = t.binding.platformDispatcher;
+    dispatcher.localesTestValue = const [Locale('ko')];
+    dispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    DbManager.I.setForTesting(db);
+    session = RwfitSession(store: RwfitHistoryStore(db));
+    RingBackend.rwfit = session;
+    SharedPreferences.setMockInitialValues({});
+    language = PicniqueLanguage(await SharedPreferences.getInstance());
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_events, (_) async => null);
+    messenger.setMockStreamHandler(
+      const EventChannel('picnique/accessibility/transparency'),
+      MockStreamHandler.inline(onListen: (_, sink) => sink.success(false)),
+    );
+    messenger.setMockMethodCallHandler(_rpc, (call) async {
+      methods.add(call);
+      final key = call.method == 'controlHealthData'
+          ? ((call.arguments as Map)['state'] == 1 ? 'start' : 'stop')
+          : call.method;
+      final reply = replies[key];
+      if (reply != null) return await reply.future;
+      return {'code': 0, 'connected': false, 'power': 80};
+    });
+    addTearDown(() async {
+      session.dispose();
+      RingBackend.rwfit = null;
+      await DbManager.I.close();
+      language.dispose();
+      t.view.reset();
+      dispatcher.clearAllTestValues();
+      debugDefaultTargetPlatformOverride = null;
+    });
+    final pairing = session.connect(_ring);
+    await t.pump();
+    // Explicit app pairing can legitimately receive the menu before connected.
+    await menu();
+    await pairing;
+    expect(session.ready, isTrue);
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: const ValueKey('preview-boundary'),
+        child: PicniqueApp(language: language),
+      ),
+    );
+    await t.pump();
+    await emit('syncFinish');
+    await t.pumpAndSettle();
+  }
+
+  Future<void> emit(
+    String event, [
+    Map<String, Object?> values = const {},
+  ]) async {
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+      _events.name,
+      const StandardMethodCodec().encodeSuccessEnvelope({
+        'event': 'rwfit:$event',
+        ...values,
+      }),
+      (_) {},
+    );
+    await t.pump();
+  }
+
+  Future<void> link(String state, {BleDevice device = _ring}) =>
+      emit('connectState', {'state': state, ...device.toMap()});
+  Future<void> menu([BleDevice device = _ring]) =>
+      emit('functionMenu', device.toMap());
+
+  Future<void> tap(Finder finder) async {
+    await t.ensureVisible(finder);
+    await t.tap(finder);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  }
+
+  Future<void> back() => tap(
+    find.descendant(
+      of: find.byType(PicHeading),
+      matching: find.byType(sh.GhostButton),
+    ),
+  );
+
+  Future<void> openMetric(String name) async {
+    await tap(find.byKey(const ValueKey('main-tab-1')));
+    await tap(find.text(name));
+  }
+
+  Future<void> sample(int type, int value) => emit('healthData', {
+    'dataType': type,
+    'dataValue': value,
+    'time': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+  });
+
+  Future<void> finish(int type, int value) async {
+    await sample(type, value);
+    await emit('realtimeMeasureComplete');
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> disposeApp() async {
+    await t.pumpWidget(const SizedBox());
+    await t.pump();
+  }
+}
+
+void main() {
+  for (final (title, file, key, type, value) in [
+    ('심박수', 'heart', 'JL_HR_DATA_TRANSFER_KEY', 1, 74),
+    ('혈중산소포화도', 'oxygen', 'JL_BO_DATA_TRANSFER_KEY', 3, 97),
+    ('스트레스', 'stress', 'JL_PRESSURE_DATA_TRANSFER_KEY', 8, 43),
+  ]) {
+    testWidgets(
+      '$title waits once for history then measures without a second tap',
+      (t) async {
+        final app = _App(t);
+        await app.start();
+        await app.openMetric(title);
+        expect(app.session.syncing, isTrue);
+        await t.ensureVisible(_measure);
+        await t.tap(_measure);
+        await t.tap(_measure);
+        await t.pumpAndSettle();
+        expect(app.starts, isEmpty);
+        expect(_waiting, findsOneWidget);
+        expect(_measuring, findsNothing);
+        expect(find.bySemanticsLabel('$title, 동기화 대기 중'), findsOneWidget);
+        expect(find.text('동기화가 끝나면 자동으로 측정해요.'), findsOneWidget);
+        await capture(t, 'sync-wait-$file-ko');
+
+        final rejected = ValueNotifier(false);
+        await expectLater(
+          app.session.measureAfterCurrentHistory(
+            RealtimeMetric.hrv,
+            cancelled: rejected,
+            isVisible: () => true,
+            onStarting: () => fail('Reserved tap was replaced'),
+          ),
+          throwsA(isA<RwfitMeasurementHistoryBlocked>()),
+        );
+        rejected.dispose();
+        expect(app.starts, isEmpty);
+        await app.emit('syncFinish');
+        await t.pumpAndSettle();
+        expect(_waiting, findsNothing);
+        expect(_measuring, findsOneWidget);
+        expect(app.starts, hasLength(1));
+        expect((app.starts.single.arguments as Map)['key'], key);
+        await capture(t, 'sync-measure-$file-ko');
+        await app.finish(type, value);
+        expect(app.starts, hasLength(1));
+        expect(_measure, findsOneWidget);
+        expect(_measuring, findsNothing);
+        await app.disposeApp();
+      },
+    );
+  }
+
+  testWidgets(
+    'ready without history starts immediately with the approved measuring card',
+    (t) async {
+      final app = _App(t);
+      await app.start();
+      await app.openMetric('심박수');
+      await app.emit('syncFinish');
+      await app.tap(_measure);
+      expect(_waiting, findsNothing);
+      expect(_measuring, findsOneWidget);
+      expect(app.starts, hasLength(1));
+      await app.finish(1, 74);
+      await app.disposeApp();
+    },
+  );
+
+  testWidgets(
+    'leaving a metric drops its reservation; the next metric gets only its own tap',
+    (t) async {
+      final app = _App(t);
+      await app.start();
+      await app.openMetric('심박수');
+      await app.tap(_measure);
+      expect(_waiting, findsOneWidget);
+      await app.back();
+      await app.openMetric('혈중산소포화도');
+      await app.tap(_measure);
+      expect(_waiting, findsOneWidget);
+      expect(app.starts, isEmpty);
+      await app.emit('syncFinish');
+      expect(app.starts, hasLength(1));
+      expect(
+        (app.starts.single.arguments as Map)['key'],
+        'JL_BO_DATA_TRANSFER_KEY',
+      );
+      await app.finish(3, 97);
+      expect((await app.db.select(app.db.heartDetails).get()), isEmpty);
+      expect(
+        (await app.db.select(app.db.bloodOxygenDetails).get()),
+        hasLength(1),
+      );
+      await app.disposeApp();
+    },
+  );
+
+  for (final event in [
+    'screen',
+    'explicit disconnect',
+    'background',
+    'other peer',
+    'sync failure',
+    'time limit',
+  ]) {
+    testWidgets('no SDK start after queued tap ends on $event', (t) async {
+      final app = _App(t);
+      await app.start();
+      await app.openMetric('스트레스');
+      await app.tap(_measure);
+      expect(_waiting, findsOneWidget);
+      expect(app.starts, isEmpty);
+      switch (event) {
+        case 'screen':
+          await app.back();
+        case 'background':
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          await t.pump();
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+          await t.pump();
+        case 'explicit disconnect':
+          final stopScan = app.replies['stopScan'] = Completer();
+          final disconnect = app.session.disconnect();
+          await t.pump();
+          expect(app.session.userDisconnected, isTrue);
+          await app.emit('syncFinish');
+          expect(app.starts, isEmpty);
+          stopScan.complete({'code': 0});
+          await disconnect;
+        case 'other peer':
+          const other = BleDevice(
+            name: 'Other',
+            mac: '',
+            uuid: 'mock-ring-2',
+            rssi: -40,
+          );
+          await app.link('connected', device: other);
+        case 'sync failure':
+          await app.emit('syncError', {'errCode': 9, 'msg': 'synthetic'});
+          await t.pumpAndSettle();
+          expect(app.session.syncError, '스마트링 기록을 가져오지 못했습니다.');
+          expect(find.text('스마트링 기록을 가져오지 못했습니다.'), findsOneWidget);
+        case 'time limit':
+          await t.pump(const Duration(seconds: 25));
+          expect(
+            find.text('동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.'),
+            findsOneWidget,
+          );
+      }
+      await app.emit('syncFinish');
+      await t.pumpAndSettle();
+      expect(app.starts, isEmpty);
+      expect(_waiting, findsNothing);
+      await app.disposeApp();
+    });
+  }
+
+  testWidgets('French sync card is fully inside a narrow 200% viewport', (
+    t,
+  ) async {
+    final app = _App(t);
+    await app.start();
+    await app.openMetric('스트레스');
+    await app.tap(_measure);
+    t.view.physicalSize = const Size(320, 780);
+    t.binding.platformDispatcher.textScaleFactorTestValue = 2;
+    await app.language.select('fr');
+    await t.pumpAndSettle();
+    expect(find.text('Synchro en cours'), findsOneWidget);
+    expect(t.getRect(_waiting).right, lessThan(320));
+    expect(
+      find.byKey(const ValueKey('measurement-indeterminate')),
+      findsNothing,
+    );
+    expect(t.takeException(), isNull);
+    await capture(t, 'sync-wait-stress-fr-200');
+    await app.disposeApp();
+    await app.emit('syncFinish');
+    expect(app.starts, isEmpty);
+  });
+}

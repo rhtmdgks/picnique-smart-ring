@@ -221,6 +221,9 @@ MAC 주소|MAC address|Dirección MAC|Endereço MAC|Indirizzo MAC|Adresse MAC
 실시간 데이터|Live data|Datos en tiempo real|Dados em tempo real|Dati in tempo reale|Données en direct
 측정이 끝날 때까지 손가락을 가만히 두세요.|Keep your finger still until the measurement finishes.|Mantén el dedo quieto hasta que termine la medición.|Mantenha o dedo imóvel até a medição terminar.|Tieni il dito fermo fino alla fine della misurazione.|Gardez le doigt immobile.
 측정 중 받은 값|Reading received|Lectura recibida|Leitura recebida|Valore ricevuto|Valeur reçue
+동기화 대기 중|Waiting for sync|Esperando la sincronización|Aguardando a sincronização|In attesa della sincronizzazione|Synchro en cours
+동기화가 끝나면 자동으로 측정해요.|Measurement starts automatically when sync finishes.|La medición empezará al terminar la sincronización.|A medição começa assim que a sincronização terminar.|La misurazione inizierà quando la sincronizzazione sarà completata.|La mesure démarre à la fin de la synchro.
+동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Sync is still running. Try again when it finishes.|La sincronización sigue en curso. Vuelve a medir cuando termine.|A sincronização ainda está em andamento. Tente medir quando ela terminar.|La sincronizzazione è ancora in corso. Riprova al termine.|La synchronisation est toujours en cours. Réessayez quand elle sera terminée.
 측정 중…|Measuring…|Midiendo…|Medindo…|Misurazione…|Mesure en cours…
 측정 완료|Measurement complete|Medición finalizada|Medição concluída|Misurazione completata|Mesure terminée
 스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.|Your ring isn’t connected. Check the connection in Settings.|El anillo no está conectado. Revisa la conexión en Ajustes.|O anel não está conectado. Verifique a conexão nas Configurações.|L’anello non è collegato. Controlla la connessione nelle Impostazioni.|Votre bague n’est pas connectée. Vérifiez la connexion dans les réglages.

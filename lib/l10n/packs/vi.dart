@@ -201,6 +201,9 @@ MAC 주소|Địa chỉ MAC
 실시간 데이터|Dữ liệu trực tiếp
 측정이 끝날 때까지 손가락을 가만히 두세요.|Giữ ngón tay yên cho đến khi đo xong.
 측정 중 받은 값|Giá trị đã nhận
+동기화 대기 중|Đang chờ đồng bộ
+동기화가 끝나면 자동으로 측정해요.|Phép đo sẽ tự bắt đầu khi đồng bộ xong.
+동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Đồng bộ vẫn đang diễn ra. Hãy đo lại khi đồng bộ xong.
 측정 중…|Đang đo…
 측정 완료|Đã đo xong
 스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.|Nhẫn chưa kết nối. Kiểm tra kết nối trong Cài đặt.

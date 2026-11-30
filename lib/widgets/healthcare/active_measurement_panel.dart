@@ -10,10 +10,12 @@ class ActiveMeasurementPanel extends StatelessWidget {
     super.key,
     required this.metric,
     required this.receivedValue,
+    this.waitingForHistory = false,
   });
 
   final DataType metric;
   final int? receivedValue;
+  final bool waitingForHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -23,6 +25,7 @@ class ActiveMeasurementPanel extends StatelessWidget {
       DataType.Stress => ('스트레스', sh.LucideIcons.activity, '점'),
       _ => (metric.displayName, sh.LucideIcons.activity, ''),
     };
+    final status = waitingForHistory ? '동기화 대기 중' : '측정 중…';
     final quiet = detailStyle.copyWith(color: mutedPlum);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final largeType = MediaQuery.textScalerOf(context).scale(16) >= 24;
@@ -65,7 +68,7 @@ class ActiveMeasurementPanel extends StatelessWidget {
         LocalText(name, style: rowStyle.copyWith(color: plumInk)),
         const SizedBox(height: 3),
         LocalText(
-          '측정 중…',
+          status,
           style: titleStyle.copyWith(
             fontSize: largeType ? 22 : 27,
             height: 1.2,
@@ -84,7 +87,7 @@ class ActiveMeasurementPanel extends StatelessWidget {
             liveRegion: true,
             excludeSemantics: true,
             label:
-                '${picniqueTr(context, name)}, ${picniqueTr(context, '측정 중…')}',
+                '${picniqueTr(context, name)}, ${picniqueTr(context, status)}',
             child: LayoutBuilder(
               builder: (context, bounds) => bounds.maxWidth < 216 || largeType
                   ? Column(
@@ -101,7 +104,12 @@ class ActiveMeasurementPanel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          LocalText('측정이 끝날 때까지 손가락을 가만히 두세요.', style: quiet),
+          LocalText(
+            waitingForHistory
+                ? '동기화가 끝나면 자동으로 측정해요.'
+                : '측정이 끝날 때까지 손가락을 가만히 두세요.',
+            style: quiet,
+          ),
           if (receivedValue case final value?) ...[
             const SizedBox(height: 16),
             Semantics(
