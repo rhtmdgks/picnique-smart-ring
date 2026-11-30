@@ -11,10 +11,19 @@ void main() {
   testWidgets('sample skips differ from day navigation and remain 48px', (
     t,
   ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 960);
+    addTearDown(t.view.reset);
     final date = DateTime(2026, 11, 29);
-    Future<void> pump(ToggleRange range) => t.pumpWidget(
+    Future<void> pump(ToggleRange range, {double scale = 1}) => t.pumpWidget(
       sh.ShadcnApp(
         theme: picniqueTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
         home: Center(
           child: SizedBox(
             width: 320,
@@ -43,6 +52,7 @@ void main() {
       await pump(ToggleRange.day);
       expect(t.getSize(next), const Size(48, 48));
       expect(t.getSize(prev), const Size(48, 48));
+      expect(t.getRect(next).left - t.getRect(prev).right, 12);
       expect(find.byIcon(sh.LucideIcons.skipBack), findsOneWidget);
       expect(find.byIcon(sh.LucideIcons.skipForward), findsOneWidget);
       expect(find.bySemanticsLabel('다음 측정'), findsOneWidget);
@@ -58,9 +68,16 @@ void main() {
         findsOneWidget,
       );
 
+      await pump(ToggleRange.day, scale: 2);
+      expect(t.getSize(next), const Size(48, 48));
+      expect(t.getSize(prev), const Size(48, 48));
+      expect(t.getRect(next).left - t.getRect(prev).right, 12);
+      expect(t.takeException(), isNull);
+
       await pump(ToggleRange.week);
       expect(find.byIcon(sh.LucideIcons.skipForward), findsNothing);
       expect(find.byIcon(sh.LucideIcons.chevronRight), findsOneWidget);
+      expect(t.getRect(next).left - t.getRect(prev).right, 0);
     } finally {
       semantics.dispose();
     }

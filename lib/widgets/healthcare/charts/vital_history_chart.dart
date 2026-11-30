@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
-import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 
 import '../../../core/charts/vital_history.dart';
 import '../../../core/enum/data_type.dart';
@@ -10,6 +9,7 @@ import '../../../core/enum/toggle_range.dart';
 import '../../../l10n/picnique_locale.dart';
 import '../../picnique_ui.dart';
 import '../vital_range_summary.dart';
+import 'chart_step_button.dart';
 import 'health_chart_empty.dart';
 
 const _labelColor = Color(0xffc2b9cc);
@@ -127,14 +127,19 @@ class _VitalHistoryChartState extends State<VitalHistoryChart> {
     final controls = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _StepButton(
+        ChartStepButton(
+          controlKey: const ValueKey('vital-previous'),
           previous: true,
-          distinctReading: day,
+          round: day,
+          label: '이전 측정',
           onTap: prev ? () => move(-1) : null,
         ),
-        _StepButton(
+        if (day) const SizedBox(width: chartReadingStepGap),
+        ChartStepButton(
+          controlKey: const ValueKey('vital-next'),
           previous: false,
-          distinctReading: day,
+          round: day,
+          label: '다음 측정',
           onTap: next ? () => move(1) : null,
         ),
       ],
@@ -270,63 +275,6 @@ class _ChartSurface extends StatelessWidget {
     padding: const EdgeInsets.all(14),
     child: child,
   );
-}
-
-class _StepButton extends StatelessWidget {
-  const _StepButton({
-    required this.previous,
-    required this.distinctReading,
-    required this.onTap,
-  });
-
-  final bool previous, distinctReading;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = picniqueTr(context, previous ? '이전 측정' : '다음 측정');
-    final icon = PicIcon(
-      distinctReading
-          ? (previous ? sh.LucideIcons.skipBack : sh.LucideIcons.skipForward)
-          : (previous
-                ? sh.LucideIcons.chevronLeft
-                : sh.LucideIcons.chevronRight),
-      size: distinctReading ? 16 : 19,
-      color: onTap == null ? const Color(0xff756b83) : _guideColor,
-    );
-    final control = SizedBox.square(
-      dimension: 48,
-      child: sh.GhostButton(
-        key: ValueKey(previous ? 'vital-previous' : 'vital-next'),
-        density: sh.ButtonDensity.compact,
-        onPressed: onTap,
-        disableTransition: MediaQuery.disableAnimationsOf(context),
-        child: distinctReading
-            ? DecoratedBox(
-                decoration: BoxDecoration(
-                  color: const Color(0xff302638),
-                  border: Border.all(color: _chartEdge),
-                  shape: BoxShape.circle,
-                ),
-                child: Padding(padding: const EdgeInsets.all(8), child: icon),
-              )
-            : icon,
-      ),
-    );
-    return Semantics(
-      label: label,
-      button: true,
-      enabled: onTap != null,
-      excludeSemantics: true,
-      onTap: onTap,
-      child: distinctReading
-          ? sh.Tooltip(
-              tooltip: (_) => sh.TooltipContainer(child: Text(label)),
-              child: control,
-            )
-          : control,
-    );
-  }
 }
 
 class _Plot {
