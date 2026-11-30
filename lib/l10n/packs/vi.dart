@@ -51,6 +51,7 @@ const viMessages = r'''
 이전 수면 구간|Đoạn ngủ trước
 다음 수면 구간|Đoạn ngủ tiếp theo
 {time}에 일어났어요|Bạn đã thức dậy lúc {time}.
+MAC 주소|Địa chỉ MAC
 수면 단계|Các giai đoạn ngủ
 최근 측정|Lần đo gần nhất
 심박 인사이트|Nhận xét về nhịp tim

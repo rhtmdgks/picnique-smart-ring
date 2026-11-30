@@ -51,6 +51,7 @@ const plMessages = r'''
 이전 수면 구간|Poprzedni odcinek snu
 다음 수면 구간|Następny odcinek snu
 {time}에 일어났어요|Pobudka była o {time}.
+MAC 주소|Adres MAC
 수면 단계|Fazy snu
 최근 측정|Ostatni pomiar
 심박 인사이트|Twoje tętno

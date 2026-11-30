@@ -224,6 +224,7 @@ void main() {
       const events = MethodChannel('rwfit_ble/events');
       const backend = MethodChannel('picnique/backend');
       final calls = <String>[];
+      MethodCall? lastConnect;
       Completer<Map<String, Object>>? pendingBattery;
       var failScanOnce = false;
       var autoFinishSync = true;
@@ -237,6 +238,7 @@ void main() {
       };
       messenger.setMockMethodCallHandler(commands, (call) async {
         calls.add(call.method);
+        if (call.method == 'connectDevice') lastConnect = call;
         if (call.method == 'syncAllHealthData' && autoFinishSync) {
           scheduleMicrotask(
             () => messenger.handlePlatformMessage(
@@ -486,6 +488,25 @@ void main() {
       expect(calls.where((name) => name == 'startScan'), hasLength(1));
       await emit('scanResult', device);
       await emit('scanResult', device);
+      await emit('scanResult', {
+        'name': 'Ring with MAC',
+        'mac': 'd2:23:45:67:89:ab',
+        'uuid': 'device-with-mac',
+        'rssi': -32,
+      });
+      await emit('scanResult', {
+        'name': 'Ring with unavailable address',
+        'mac': '02:00:00:00:00:00',
+        'rssi': -71,
+      });
+      final address = find.text('MAC 주소: D2:23:45:67:89:AB');
+      expect(address, findsOneWidget);
+      expect(
+        t.getTopLeft(address).dy,
+        greaterThan(t.getTopLeft(find.text('Ring with MAC')).dy),
+      );
+      expect(find.text('Ring with unavailable address'), findsOneWidget);
+      expect(find.textContaining('02:00:00:00:00:00'), findsNothing);
       expect(
         calls.where(
           (name) => name == 'connectDevice' || name == 'reconnectDevice',
@@ -493,14 +514,20 @@ void main() {
         isEmpty,
       );
       expect(find.text('SY-17-A'), findsOneWidget);
+      final scanSemantics = t.ensureSemantics();
+      expect(find.textContaining('기기 ID'), findsNothing);
+      expect(find.textContaining(device['uuid']! as String), findsNothing);
       expect(
-        find.text('주변 기기 UUID: 123e4567-e89b-12d3-a456-426614174000'),
-        findsOneWidget,
+        find.bySemanticsLabel(RegExp(device['uuid']! as String)),
+        findsNothing,
       );
+      expect(find.bySemanticsLabel('SY-17-A'), findsOneWidget);
+      expect(find.text('-59 dBm'), findsNothing);
+      scanSemantics.dispose();
       expect(
         find.textContaining('test-ring', findRichText: false),
         findsNothing,
-        reason: 'iOS displays its UUID, not the secondary vendor MAC field',
+        reason: 'invalid raw addresses never appear in search results',
       );
       await capture(t, 'device-follow-picker-scanning');
       await emit('scanFinish');
@@ -530,6 +557,7 @@ void main() {
       await capture(t, '03-discovery');
       await page('connect', full: false);
       await tap(find.text('SY-17-A'));
+      expect(lastConnect?.arguments, device);
       await emit('functionMenu', {
         'name': 'Other ring',
         'uuid': 'other-ring-uuid',

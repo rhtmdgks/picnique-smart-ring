@@ -71,6 +71,7 @@ const _messages = r'''
 이전 수면 구간|Previous sleep segment|Tramo de sueño anterior|Trecho de sono anterior|Intervallo di sonno precedente|Segment de sommeil précédent
 다음 수면 구간|Next sleep segment|Siguiente tramo de sueño|Próximo trecho de sono|Intervallo di sonno successivo|Segment de sommeil suivant
 {time}에 일어났어요|You woke up at {time}.|Te despertaste a {time}.|Você acordou {time}.|Il tuo sonno si è concluso {time}.|Votre sommeil s’est terminé à {time}.
+MAC 주소|MAC address|Dirección MAC|Endereço MAC|Indirizzo MAC|Adresse MAC
 수면 단계|Sleep stages|Fases del sueño|Estágios do sono|Fasi del sonno|Phases du sommeil
 최근 측정|Latest reading|Última medición|Última medição|Ultima misurazione|Dernière mesure
 심박 인사이트|Heart insight|Perspectiva cardíaca|Análise cardíaca|Lettura del battito|Votre rythme cardiaque

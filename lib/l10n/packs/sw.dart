@@ -51,6 +51,7 @@ const swMessages = r'''
 이전 수면 구간|Kipindi kilichotangulia cha usingizi
 다음 수면 구간|Kipindi kinachofuata cha usingizi
 {time}에 일어났어요|Uliamka saa {time}.
+MAC 주소|Anwani ya MAC
 수면 단계|Hatua za usingizi
 최근 측정|Kipimo cha mwisho
 심박 인사이트|Mabadiliko ya mapigo ya moyo

@@ -51,6 +51,7 @@ const deMessages = r'''
 이전 수면 구간|Vorheriger Schlafabschnitt
 다음 수면 구간|Nächster Schlafabschnitt
 {time}에 일어났어요|Du bist um {time} aufgewacht.
+MAC 주소|MAC-Adresse
 수면 단계|Schlafphasen
 최근 측정|Letzte Messung
 심박 인사이트|Deine Herzfrequenz

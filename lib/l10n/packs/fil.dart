@@ -51,6 +51,7 @@ const filMessages = r'''
 이전 수면 구간|Naunang yugto ng tulog
 다음 수면 구간|Susunod na yugto ng tulog
 {time}에 일어났어요|Nagising ka nang {time}.
+MAC 주소|MAC address
 수면 단계|Mga yugto ng pagtulog
 최근 측정|Pinakabagong sukat
 심박 인사이트|Obserbasyon sa tibok ng puso

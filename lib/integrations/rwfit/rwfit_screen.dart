@@ -1,7 +1,5 @@
 import '../../widgets/picnique_ui.dart';
 import '../../widgets/health_refresh_action.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import '../../widgets/setting/ring_figure.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import 'dart:async';
@@ -202,7 +200,6 @@ class _RwfitScreenState extends State<RwfitScreen> {
                     _ScanResult(
                       device: device,
                       name: _name(device),
-                      identifier: session.identity(device),
                       saved:
                           saved != null &&
                           session.identity(saved) == session.identity(device),
@@ -227,34 +224,38 @@ class _ScanResult extends StatelessWidget {
   const _ScanResult({
     required this.device,
     required this.name,
-    required this.identifier,
     required this.saved,
     required this.onPressed,
   });
 
   final BleDevice device;
-  final String name, identifier;
+  final String name;
   final bool saved;
   final VoidCallback? onPressed;
 
+  static final _macAddress = RegExp(r'^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$');
+  static const _unavailableMacs = {
+    '00:00:00:00:00:00',
+    '02:00:00:00:00:00',
+    'FF:FF:FF:FF:FF:FF',
+  };
+
   @override
   Widget build(BuildContext context) {
-    final isPeripheral =
-        defaultTargetPlatform == TargetPlatform.iOS &&
-        device.uuid?.isNotEmpty == true;
-    final idLabel = picniqueTr(context, isPeripheral ? '주변 기기 UUID' : '기기 ID');
+    // Only an SDK-reported MAC belongs in the scan row. The SDK still
+    // receives the original BleDevice, including a UUID when it needs one.
+    final mac = device.mac.trim().toUpperCase();
+    final hasMac = _macAddress.hasMatch(mac) && !_unavailableMacs.contains(mac);
+    final macLabel = picniqueTr(context, 'MAC 주소');
     final displayName = device.name.trim().isEmpty
         ? picniqueTr(context, name)
         : device.name;
-    final id = identifier.trim();
     final status = saved
         ? picniqueTr(context, '최근 연결한 기기')
         : '${device.rssi} dBm';
     return Semantics(
       button: true,
-      label: id.isEmpty
-          ? '$displayName, $status'
-          : '$displayName, $idLabel, $id, $status',
+      label: hasMac ? '$displayName, $macLabel, $mac, $status' : displayName,
       enabled: onPressed != null,
       onTap: onPressed,
       excludeSemantics: true,
@@ -274,9 +275,10 @@ class _ScanResult extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(displayName, style: rowStyle),
-                      if (id.isNotEmpty)
-                        Text('$idLabel: $id', style: detailStyle),
-                      Text(status, style: detailStyle),
+                      if (hasMac) ...[
+                        Text('$macLabel: $mac', style: detailStyle),
+                        Text(status, style: detailStyle),
+                      ],
                     ],
                   ),
                 ),
