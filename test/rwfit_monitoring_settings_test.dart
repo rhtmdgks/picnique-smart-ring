@@ -12,10 +12,23 @@ import 'package:picnique_rosary_healthcare_smartring/screens/monitoring_setting_
 import 'package:rwfit_ble/rwfit_ble.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'picnique_accessible_flow_test.dart' show capture, loadFonts;
+
 void main() {
   testWidgets(
     'normalizes intervals, preserves schedules and confirms HR selection',
     (tester) async {
+      await tester.runAsync(loadFonts);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      final dispatcher = tester.binding.platformDispatcher;
+      dispatcher.localesTestValue = const [Locale('ko')];
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(() {
+        tester.view.reset();
+        dispatcher.clearAllTestValues();
+      });
       SharedPreferences.setMockInitialValues({});
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       final session = RwfitSession(store: RwfitHistoryStore(db));
@@ -74,9 +87,13 @@ void main() {
       await paired;
 
       await tester.pumpWidget(
-        sh.ShadcnApp(
-          theme: picniqueTheme,
-          home: const MonitoringSettingScreen(),
+        RepaintBoundary(
+          key: const ValueKey('preview-boundary'),
+          child: sh.ShadcnApp(
+            debugShowCheckedModeBanner: false,
+            theme: picniqueTheme,
+            home: const MonitoringSettingScreen(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -92,6 +109,37 @@ void main() {
       final halfHour = find.byKey(const Key('rwfit-interval-30'));
       final hour = find.byKey(const Key('rwfit-interval-60'));
       expect(tester.widget<PicAction>(hour).primary, isTrue);
+      final row = find.byKey(const Key('rwfit-interval-controls'));
+      void expectCentered() {
+        final first = tester.getRect(halfHour);
+        final second = tester.getRect(hour);
+        final bounds = tester.getRect(row);
+        expect(first.width, closeTo(second.width, .5));
+        expect(first.center.dy, closeTo(second.center.dy, .5));
+        expect(
+          first.expandToInclude(second).center.dx,
+          closeTo(bounds.center.dx, .5),
+        );
+        for (final (button, title) in [(halfHour, '30분'), (hour, '60분')]) {
+          final label = find.descendant(of: button, matching: find.text(title));
+          final center = tester.getCenter(button);
+          expect(tester.getCenter(label).dx, closeTo(center.dx, .5));
+          expect(tester.getCenter(label).dy, closeTo(center.dy, .5));
+        }
+      }
+
+      expectCentered();
+      await capture(tester, 'picnique-monitoring-interval-centered');
+      tester.view.physicalSize = const Size(320, 780);
+      dispatcher.textScaleFactorTestValue = 2;
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(halfHour);
+      await tester.pumpAndSettle();
+      expectCentered();
+      expect(tester.takeException(), isNull);
+      tester.view.physicalSize = const Size(390, 844);
+      dispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
       await tester.ensureVisible(halfHour);
       await tester.tap(halfHour);
       await tester.pumpAndSettle();

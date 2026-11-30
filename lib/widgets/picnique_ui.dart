@@ -170,10 +170,11 @@ class PicAction extends StatelessWidget {
     this.primary = false,
     this.quiet = false,
     this.icon,
+    this.centerContent = false,
   });
   final String label;
   final VoidCallback? onPressed;
-  final bool primary, quiet;
+  final bool primary, quiet, centerContent;
   final IconData? icon;
   @override
   Widget build(BuildContext context) => Semantics(
@@ -187,6 +188,7 @@ class PicAction extends StatelessWidget {
             : quiet
             ? const sh.ButtonStyle.ghost()
             : const sh.ButtonStyle.secondary(),
+        alignment: centerContent ? Alignment.center : null,
         disableTransition: MediaQuery.disableAnimationsOf(context),
         onPressed: onPressed,
         child: Wrap(
@@ -202,6 +204,10 @@ class PicAction extends StatelessWidget {
               style: bodyStyle.copyWith(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
+                height: centerContent ? 1.2 : null,
+                leadingDistribution: centerContent
+                    ? TextLeadingDistribution.even
+                    : null,
               ),
             ),
           ],

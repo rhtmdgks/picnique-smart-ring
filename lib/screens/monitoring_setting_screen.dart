@@ -143,25 +143,31 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
                 const LocalText('심박수 자동 측정 간격', style: titleStyle),
                 const LocalText('기본값 60분', style: detailStyle),
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
+                Row(
+                  key: const ValueKey('rwfit-interval-controls'),
                   children: [
-                    for (final minutes in RwfitSession.heartRateIntervals)
-                      Semantics(
-                        selected: heartRate?.duration == minutes,
-                        child: PicAction(
-                          '$minutes분',
-                          key: ValueKey('rwfit-interval-$minutes'),
-                          primary: heartRate?.duration == minutes,
-                          onPressed: _rwBusy || heartRate == null
-                              ? null
-                              : () {
-                                  if (heartRate.duration != minutes)
-                                    _setHeartRateInterval(minutes);
-                                },
+                    for (final (index, minutes)
+                        in RwfitSession.heartRateIntervals.indexed) ...[
+                      if (index > 0) const SizedBox(width: 10),
+                      Expanded(
+                        child: Semantics(
+                          selected: heartRate?.duration == minutes,
+                          child: PicAction(
+                            '$minutes분',
+                            key: ValueKey('rwfit-interval-$minutes'),
+                            centerContent: true,
+                            primary: heartRate?.duration == minutes,
+                            onPressed: _rwBusy || heartRate == null
+                                ? null
+                                : () {
+                                    if (heartRate.duration != minutes) {
+                                      _setHeartRateInterval(minutes);
+                                    }
+                                  },
+                          ),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ],
