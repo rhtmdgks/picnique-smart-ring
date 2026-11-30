@@ -214,6 +214,12 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
       );
     }
     final heart = widget.dataType == DataType.HeartRate;
+    final measureActionId = switch (widget.dataType) {
+      DataType.HeartRate => 'heart',
+      DataType.Oxygen => 'oxygen',
+      DataType.Stress => 'stress',
+      _ => null,
+    };
     final supporting = detailStyle.copyWith(color: secondaryInk);
     return PicPanel(
       color: panelColor,
@@ -267,8 +273,10 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
               ),
             Align(
               alignment: Alignment.centerLeft,
-              child: heart
-                  ? _HeartMeasureAction(
+              child: measureActionId != null
+                  ? _VitalMeasureAction(
+                      id: measureActionId,
+                      showIcon: heart,
                       onPressed: () => _handleMeasure(context),
                     )
                   : PicAction(
@@ -284,29 +292,39 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
   }
 }
 
-class _HeartMeasureAction extends StatelessWidget {
-  const _HeartMeasureAction({required this.onPressed});
-  final VoidCallback? onPressed;
+class _VitalMeasureAction extends StatelessWidget {
+  const _VitalMeasureAction({
+    required this.id,
+    required this.showIcon,
+    required this.onPressed,
+  });
+
+  final String id;
+  final bool showIcon;
+  final VoidCallback onPressed;
+
   @override
   Widget build(BuildContext context) => ConstrainedBox(
     constraints: const BoxConstraints(minWidth: 112, minHeight: 52),
     child: sh.Button(
-      key: const ValueKey('heart-measure-button'),
+      key: ValueKey('$id-measure-button'),
       style: const sh.ButtonStyle.primary(),
       alignment: Alignment.center,
       disableTransition: MediaQuery.disableAnimationsOf(context),
       onPressed: onPressed,
       child: Row(
-        key: const ValueKey('heart-measure-group'),
+        key: ValueKey('$id-measure-group'),
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const PicIcon(sh.LucideIcons.activity, size: 18, color: plumInk),
-          const SizedBox(width: 8),
+          if (showIcon) ...[
+            const PicIcon(sh.LucideIcons.activity, size: 18, color: plumInk),
+            const SizedBox(width: 8),
+          ],
           Flexible(
             child: Text(
               picniqueTr(context, '측정하기'),
-              key: const ValueKey('heart-measure-label'),
+              key: ValueKey('$id-measure-label'),
               textAlign: TextAlign.center,
               style: rowStyle.copyWith(
                 color: plumInk,

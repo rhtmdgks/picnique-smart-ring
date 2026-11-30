@@ -44,9 +44,9 @@ class _App {
 
   Iterable<MethodCall> called(String name) =>
       methods.where((method) => method.method == name);
-  Iterable<MethodCall> get starts => called(
-    'controlHealthData',
-  ).where((call) => (call.arguments as Map)['state'] == 1);
+  Iterable<MethodCall> get starts =>
+      called('controlHealthData')
+          .where((call) => (call.arguments as Map)['state'] == 1);
 
   Future<void> start() async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -164,6 +164,38 @@ class _App {
 }
 
 void main() {
+  for (final (title, id) in [('혈중산소포화도', 'oxygen'), ('스트레스', 'stress')]) {
+    testWidgets('$title centers the measure label in the real detail route', (
+      t,
+    ) async {
+      final app = _App(t);
+      await app.start();
+      await app.openMetric(title);
+
+      void checkAlignment() {
+        final button = t.getRect(find.byKey(ValueKey('$id-measure-button')));
+        final label = t.getRect(find.byKey(ValueKey('$id-measure-label')));
+        expect(button.height, greaterThanOrEqualTo(52));
+        expect((label.center.dx - button.center.dx).abs(), lessThan(1));
+        expect((label.center.dy - button.center.dy).abs(), lessThan(1));
+        expect(
+          button.contains(label.topLeft) && button.contains(label.bottomRight),
+          isTrue,
+        );
+      }
+
+      checkAlignment();
+      await capture(t, 'centered-measure-$id-ko');
+      t.view.physicalSize = const Size(320, 700);
+      t.binding.platformDispatcher.textScaleFactorTestValue = 2;
+      await t.pumpAndSettle();
+      checkAlignment();
+      expect(t.takeException(), isNull);
+      await app.emit('syncFinish');
+      await app.disposeApp();
+    });
+  }
+
   for (final (title, file, key, type, value) in [
     ('심박수', 'heart', 'JL_HR_DATA_TRANSFER_KEY', 1, 74),
     ('혈중산소포화도', 'oxygen', 'JL_BO_DATA_TRANSFER_KEY', 3, 97),
