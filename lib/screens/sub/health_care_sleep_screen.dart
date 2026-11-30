@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:provider/provider.dart';
+import '../../services/ring_background_sync.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_sleep_sync_service.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
@@ -62,7 +63,7 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
   @override
   void initState() {
     super.initState();
-    // Sync first, then read DB — otherwise UI shows empty stale sleep.
+    // Load the selected wake day on entry and request missing RWFit history once.
     unawaited(_syncThenLoad());
   }
 
@@ -101,10 +102,15 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
       debugPrint('[SLEEP_UI] sync failed: $e');
     }
     if (!mounted) return;
-    await _loadSessions();
+    final hasToday = await _loadSessions();
+    if (mounted && RingBackend.isRwfit && hasToday == false) {
+      // A healthcare-tab sync may have finished before the ring closed the
+      // night. Reuse its single queued sync rather than starting a second one.
+      context.read<RingSyncController>().requestHealthcareEntryRefresh();
+    }
   }
 
-  Future<void> _loadSessions() async {
+  Future<bool?> _loadSessions() async {
     final request = ++_nightRequest;
     setState(() {
       _loading = true;
@@ -146,7 +152,7 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
               SleepSessionKind.night,
             )
           : nights;
-      if (!mounted || request != _nightRequest) return;
+      if (!mounted || request != _nightRequest) return null;
       setState(() {
         _night = summary;
         _nightTotals = {
@@ -155,13 +161,15 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
         };
         _loading = false;
       });
+      return latest?.date == today;
     } catch (e) {
       debugPrint('[SLEEP_UI] session load failed: $e');
-      if (!mounted || request != _nightRequest) return;
+      if (!mounted || request != _nightRequest) return null;
       setState(() {
         _loading = false;
         _error = '수면 데이터를 불러오지 못했습니다. 다시 시도해 주세요.';
       });
+      return null;
     }
   }
 
