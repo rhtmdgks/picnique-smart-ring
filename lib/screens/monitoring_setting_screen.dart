@@ -167,14 +167,6 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          const LocalText('걸음수 · 수면 · 활동', style: titleStyle),
-          const LocalText(
-            '제공 SDK의 해당 항목 켜기/끄기 설정 명세가 없어 변경하지 않습니다.',
-            style: detailStyle,
-          ),
-          const SizedBox(height: 14),
-          PicAction('장치 설정 다시 읽기', onPressed: _rwBusy ? null : _loadRwfit),
         ],
       ),
     );

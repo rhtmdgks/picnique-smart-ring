@@ -85,6 +85,9 @@ void main() {
       expect(configs['BloodOxygen']!.endHour, 21);
       expect(configs['BloodOxygen']!.isOpen, isFalse);
       expect(configs['Stress']!.startMin, 12);
+      expect(find.text('걸음수 · 수면 · 활동'), findsNothing);
+      expect(find.textContaining('켜기/끄기 설정 명세'), findsNothing);
+      expect(find.text('장치 설정 다시 읽기'), findsNothing);
 
       final halfHour = find.byKey(const Key('rwfit-interval-30'));
       final hour = find.byKey(const Key('rwfit-interval-60'));
