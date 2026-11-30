@@ -27,6 +27,18 @@ extension RwfitMeasurementAfterSync on RwfitSession {
   }) async {
     bool leftScreen() => cancelled.value || !_appForeground || !isVisible();
     if (leftScreen()) return false;
+    final batteryRead = _batteryReading;
+    if (batteryRead != null && !_connecting) {
+      final link = device;
+      final epoch = _connectionEpoch;
+      await batteryRead;
+      if (leftScreen()) return false;
+      if (epoch != _connectionEpoch || !identical(link, device)) {
+        throw const RwfitMeasurementHistoryBlocked(
+          RwfitHistoryMeasurementBlock.linkChanged,
+        );
+      }
+    }
     if (_disposed || userDisconnected || !ready) {
       throw const RwfitMeasurementHistoryBlocked(
         RwfitHistoryMeasurementBlock.linkChanged,

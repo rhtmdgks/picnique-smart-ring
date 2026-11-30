@@ -44,9 +44,9 @@ class _App {
 
   Iterable<MethodCall> called(String name) =>
       methods.where((method) => method.method == name);
-  Iterable<MethodCall> get starts =>
-      called('controlHealthData')
-          .where((call) => (call.arguments as Map)['state'] == 1);
+  Iterable<MethodCall> get starts => called(
+    'controlHealthData',
+  ).where((call) => (call.arguments as Map)['state'] == 1);
 
   Future<void> start() async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -164,6 +164,120 @@ class _App {
 }
 
 void main() {
+  testWidgets(
+    'settings refresh battery on resume and keep the last good value',
+    (t) async {
+      final app = _App(t);
+      await app.start();
+      await app.tap(find.byKey(const ValueKey('main-tab-2')));
+      final value = find.byKey(const ValueKey('connected-ring-battery-value'));
+      String? displayed() => t.widget<Text>(value).data;
+      expect(displayed(), '80%');
+      final initial = app.called('getPower').length;
+
+      Future<void> foreground() async {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pump(const Duration(milliseconds: 600));
+      }
+
+      final failed = Completer<Map<String, Object>>();
+      app.replies['getPower'] = failed;
+      await foreground();
+      expect(app.called('getPower'), hasLength(initial + 1));
+      failed.completeError(PlatformException(code: 'TRANSIENT'));
+      await t.pumpAndSettle();
+      expect(displayed(), '80%');
+
+      final recovered = Completer<Map<String, Object>>();
+      app.replies['getPower'] = recovered;
+      await foreground();
+      recovered.complete({'code': 0, 'power': 64});
+      await t.pumpAndSettle();
+      expect(displayed(), '64%');
+      await capture(t, 'settings-battery-after-resume-ko');
+      await app.disposeApp();
+    },
+  );
+
+  testWidgets(
+    'resume battery read defers to sync and cannot leak to another ring',
+    (t) async {
+      final app = _App(t);
+      await app.start();
+      await app.openMetric('혈중산소포화도');
+      expect(app.session.syncing, isTrue);
+      final initial = app.called('getPower').length;
+      final oldPower = Completer<Map<String, Object>>();
+      app.replies['getPower'] = oldPower;
+
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump(const Duration(milliseconds: 600));
+      expect(app.called('getPower'), hasLength(initial));
+      await app.emit('syncFinish');
+      await t.pump(const Duration(milliseconds: 600));
+      expect(app.called('getPower'), hasLength(initial + 1));
+
+      await t.tap(_measure);
+      await t.pump();
+      expect(_measuring, findsOneWidget);
+      expect(app.starts, isEmpty);
+      await app.link('disconnected');
+      expect(app.session.battery, isNull);
+      oldPower.complete({'code': 0, 'power': 53});
+      await t.pumpAndSettle();
+      expect(app.starts, isEmpty);
+      expect(app.session.battery, isNull);
+      await app.session.disconnect();
+      app.replies.remove('getPower');
+      const other = BleDevice(
+        name: 'Other ring',
+        mac: '',
+        uuid: 'other-ring',
+        rssi: -50,
+      );
+      final pairing = app.session.connect(other);
+      await t.pump();
+      await app.menu(other);
+      await pairing;
+      expect(app.session.battery, 80);
+      await app.emit('syncFinish');
+      await app.disposeApp();
+    },
+  );
+
+  testWidgets(
+    'a tap during battery refresh starts once even if power times out',
+    (t) async {
+      final app = _App(t);
+      await app.start();
+      await app.openMetric('심박수');
+      await app.emit('syncFinish');
+      await t.pumpAndSettle();
+      final initial = app.called('getPower').length;
+      final delayed = Completer<Map<String, Object>>();
+      app.replies['getPower'] = delayed;
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump(const Duration(milliseconds: 600));
+      expect(app.called('getPower'), hasLength(initial + 1));
+      await t.tap(_measure);
+      await t.pump();
+      expect(_measuring, findsOneWidget);
+      expect(app.starts, isEmpty);
+      await t.pump(const Duration(seconds: 5));
+      expect(app.starts, hasLength(1));
+      expect(app.session.battery, 80);
+      delayed.complete({'code': 0, 'power': 5});
+      await t.pump();
+      expect(app.session.battery, 80);
+      await app.finish(1, 72);
+      expect(app.starts, hasLength(1));
+      await app.disposeApp();
+    },
+  );
+
   for (final (title, id) in [('혈중산소포화도', 'oxygen'), ('스트레스', 'stress')]) {
     testWidgets('$title centers the measure label in the real detail route', (
       t,

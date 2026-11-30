@@ -138,6 +138,10 @@
     } else if ([m isEqualToString:@"getPower"]) {
         [DHBleCommand getBattery:^(int code, id data) {
             [self handleCode:code result:result successBlock:^{
+                if (![data isKindOfClass:DHBatteryInfoModel.class]) {
+                    [self fail:result code:-2 msg:@"battery reading unavailable"];
+                    return;
+                }
                 DHBatteryInfoModel *model = data;
                 [self ok:result extra:@{@"power": @([model battery])}];
             }];

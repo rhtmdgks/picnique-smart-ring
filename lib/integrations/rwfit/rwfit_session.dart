@@ -42,7 +42,7 @@ class RwfitSession extends ChangeNotifier {
   bool _userDisconnected = false;
   bool get userDisconnected => _userDisconnected;
   bool get canRefreshHistory => ready && !_otaLocked && !_userDisconnected && !busy &&
-      !_measurementWaitingForHistory &&
+      !_measurementWaitingForHistory && _batteryReading == null &&
       !_connecting && !_recovering && !scanInProgress && _pickerDepth == 0 &&
       RingSessionArbiter.instance.backgroundOpsAllowed;
   DateTime? _lastRefresh;
@@ -78,6 +78,9 @@ class RwfitSession extends ChangeNotifier {
   BleDevice? device;
   ConnectState state = ConnectState.disconnected;
   int? battery;
+  Timer? _batteryRefreshTimer;
+  Future<void>? _batteryReading;
+  Timer? _batteryNotifyTimer;
   String? error;
   bool scanning = false;
   bool busy = false;
@@ -125,7 +128,7 @@ class RwfitSession extends ChangeNotifier {
     if (capabilities == null) return;
     _connectionEpoch++;
     capabilities = null;
-    battery = null;
+    _clearBatteryLink();
     _changed();
   }
 
@@ -167,7 +170,7 @@ class RwfitSession extends ChangeNotifier {
       if (state == ConnectState.failed || state == ConnectState.disconnected) {
         _connectionEpoch++;
         capabilities = null;
-        battery = null;
+        _clearBatteryLink();
         final failure = StateError(event.reason ?? 'Device disconnected');
         if (_readyWaiter?.isCompleted == false) _readyWaiter!.completeError(failure);
         if (_operation?.isCompleted == false) _operation!.completeError(failure);
@@ -176,6 +179,7 @@ class RwfitSession extends ChangeNotifier {
       _changed();
     }, onError: _recordError));
     _subscriptions.add(_sdk.onFunctionMenu.listen((menu) {
+      final wasReady = ready;
       final current = device;
       if (current == null) return;
       final same = (current.uuid?.isNotEmpty ?? false)
@@ -189,8 +193,13 @@ class RwfitSession extends ChangeNotifier {
       state = ConnectState.connected;
       if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();
       _changed();
+      if (!wasReady && !_connecting) _scheduleBatteryRefresh();
     }, onError: _recordError));
-    _subscriptions.add(_sdk.onBatteryChanged.listen((b) { battery = b.power; _changed(); }, onError: _recordError));
+    // The vendor push has no peer identifier. Use it as a refresh hint,
+    // never as a reading for whichever ring happens to be connected now.
+    _subscriptions.add(_sdk.onBatteryChanged.listen((_) {
+      if (_batteryReading == null) _scheduleBatteryRefresh();
+    }, onError: _recordError));
     _subscriptions.add(_sdk.onTouchEvent.listen((event) {
       if (_otaLocked) return;
       lastTouch = event;
@@ -375,14 +384,88 @@ class RwfitSession extends ChangeNotifier {
   }
 
   void setForeground(bool value) {
+    final resumed = value && !_appForeground;
     _appForeground = value;
     if (!value) {
       _recoveryTimer?.cancel();
       _recoveryTimer = null;
+      _batteryRefreshTimer?.cancel();
+      _batteryRefreshTimer = null;
       if (_measurementWaitingForHistory) _changed();
     } else if (!connected) {
       _scheduleRecovery();
+    } else if (resumed) {
+      _scheduleBatteryRefresh();
     }
+  }
+
+  void _clearBatteryLink() {
+    _batteryRefreshTimer?.cancel();
+    _batteryRefreshTimer = null;
+    battery = null;
+  }
+
+  void _scheduleBatteryRefresh() {
+    if (_disposed || !_appForeground || _userDisconnected || !ready ||
+        _batteryRefreshTimer != null || _batteryReading != null) {
+      return;
+    }
+    final link = device;
+    final epoch = _connectionEpoch;
+    var waits = 0;
+    void schedule() {
+      // Give foreground sync and a direct user action the first opportunity.
+      _batteryRefreshTimer = Timer(const Duration(milliseconds: 500), () {
+        _batteryRefreshTimer = null;
+        if (_disposed || !_appForeground || _userDisconnected || !ready ||
+            epoch != _connectionEpoch || !identical(link, device)) {
+          return;
+        }
+        if (!canRefreshHistory || refreshInFlight) {
+          if (++waits < 60) schedule();
+          return;
+        }
+        unawaited(_readBattery());
+      });
+    }
+    schedule();
+  }
+
+  Future<void> _readBattery() {
+    final existing = _batteryReading;
+    if (existing != null) return existing;
+    final link = device;
+    if (link == null || !ready || !_appForeground || _userDisconnected) {
+      return Future.value();
+    }
+    final epoch = _connectionEpoch;
+    return _batteryReading = Future<void>.microtask(() async {
+      try {
+        if (_disposed || !_appForeground || _userDisconnected || !ready ||
+            epoch != _connectionEpoch || !identical(link, device)) {
+          return;
+        }
+        final power = await _sdk.getPower().timeout(const Duration(seconds: 5));
+        if (_disposed || !_appForeground || _userDisconnected || !ready ||
+            epoch != _connectionEpoch || !identical(link, device) ||
+            power < 0 || power > 100) {
+          return;
+        }
+        battery = power;
+      } catch (_) {
+        // A transient failure cannot erase this link's last good value.
+      } finally {
+        _batteryReading = null;
+        // Let a waiting measurement acquire ownership before auto-sync wakes.
+        if (!_disposed && !_connecting) {
+          _batteryNotifyTimer?.cancel();
+          _batteryNotifyTimer = Timer(Duration.zero, () {
+            _batteryNotifyTimer = null;
+            _changed();
+          });
+        }
+      }
+    });
   }
 
   void _scheduleRecovery() {
@@ -455,8 +538,10 @@ class RwfitSession extends ChangeNotifier {
     _lastRefresh = null;
     error = null;
     capabilities = null;
+    _clearBatteryLink();
     _requiresReconnect = false;
     try {
+      await _batteryReading;
       await _ensureScanPermissions();
       await initialize();
       await _sdk.stopScan();
@@ -495,13 +580,8 @@ class RwfitSession extends ChangeNotifier {
       _userDisconnected = false;
       _changed();
       onReady?.call();
-      try {
-        battery = await _sdk.getPower().timeout(const Duration(seconds: 8));
-        if (!ready) battery = null;
-      } catch (_) {
-        // A transient battery read is not a failed pairing.
-        battery = null;
-      }
+      // Complete the initial read under the pairing owner's lock.
+      await _readBattery();
     } catch (e) {
       capabilities = null;
       _requiresReconnect = true;
@@ -593,7 +673,7 @@ class RwfitSession extends ChangeNotifier {
     Future<T> Function(void Function() checkLink, String preferenceKey) action,
   ) async {
     final current = device;
-    if (_otaLocked || !ready || busy || _connecting || current == null ||
+    if (_otaLocked || !ready || busy || _batteryReading != null || _connecting || current == null ||
         !RingSessionArbiter.instance.backgroundOpsAllowed) {
       throw StateError('스마트링 연결을 확인하거나 다른 작업이 끝난 뒤 다시 시도해 주세요.');
     }
@@ -668,7 +748,7 @@ class RwfitSession extends ChangeNotifier {
 
   void _begin() {
     if (!ready) throw StateError('Wait for the device capability table or reconnect');
-    if (_otaLocked || busy || _connecting) throw StateError('Only one device operation may run at a time');
+    if (_otaLocked || busy || _batteryReading != null || _connecting) throw StateError('Only one device operation may run at a time');
     busy = true;
     error = null;
     _operation = Completer<void>();
@@ -783,6 +863,7 @@ class RwfitSession extends ChangeNotifier {
   Future<void> disconnect() async {
     if (_otaLocked) throw StateError('Firmware update owns this ring');
     _userDisconnected = true;
+    _clearBatteryLink();
     _recoverEnabled = false;
     _recoveryTimer?.cancel();
     _recoveryTimer = null;
@@ -807,6 +888,8 @@ class RwfitSession extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _recoveryTimer?.cancel();
+    _batteryRefreshTimer?.cancel();
+    _batteryNotifyTimer?.cancel();
     _scanDeadline?.cancel();
     unawaited(close().catchError((Object _) {}));
     super.dispose();

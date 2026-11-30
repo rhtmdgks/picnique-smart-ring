@@ -20,6 +20,7 @@ class _SessionOtaPort implements OtaPort {
     if (!foreground ||
         s._otaOwner ||
         s.busy ||
+        s._batteryReading != null ||
         s._connecting ||
         s._recovering ||
         s.scanInProgress ||
