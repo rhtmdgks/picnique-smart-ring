@@ -1,8 +1,12 @@
 import 'dart:math';
-import 'package:flutter/material.dart';
-import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
+import 'package:flutter/widgets.dart';
 
 class GoalGraph extends StatelessWidget {
+  // Used by both the arcs and their labels on the dark activity panel.
+  static const calorieColor = Color(0xff9786ff);
+  static const stepsColor = Color(0xfff4b56f);
+  static const distanceColor = Color(0xfff06bb7);
+
   const GoalGraph({
     super.key,
     required this.caloriePercent,
@@ -97,30 +101,30 @@ class GoalGraphPainter extends CustomPainter {
       );
     }
 
-    // 🔵 거리 (가장 바깥)
+    // 거리 (가장 바깥)
 
     drawArcRing(
       distancePercent,
-      AppColors.pink,
-      AppColors.pink.withValues(alpha: 0.25),
+      GoalGraph.distanceColor,
+      GoalGraph.distanceColor.withValues(alpha: 0.25),
       isMini ? 1 : 30,
       isMini ? 3 : 20,
     );
 
-    // 🟡 걸음수 (중간)
+    // 걸음수 (중간)
     drawArcRing(
       stepsPercent,
-      AppColors.purple,
-      AppColors.purple.withValues(alpha: 0.25),
+      GoalGraph.stepsColor,
+      GoalGraph.stepsColor.withValues(alpha: 0.25),
       isMini ? 6 : 60,
       isMini ? 3 : 20,
     );
 
-    // 🔴 칼로리 (안쪽)
+    // 칼로리 (안쪽)
     drawArcRing(
       caloriePercent,
-      AppColors.blue,
-      AppColors.blue.withValues(alpha: 0.25),
+      GoalGraph.calorieColor,
+      GoalGraph.calorieColor.withValues(alpha: 0.25),
       isMini ? 11 : 90,
       isMini ? 3 : 20,
     );

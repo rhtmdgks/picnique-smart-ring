@@ -153,16 +153,19 @@ class ActivityGoalCard extends StatelessWidget {
             children: [
               _Metric(
                 label: "칼로리",
+                labelColor: GoalGraph.calorieColor,
                 value: kcal(calories / 1000),
                 goal: "/ ${whole(calorieGoal / 1000)} kcal",
               ),
               _Metric(
                 label: "걸음수",
+                labelColor: GoalGraph.stepsColor,
                 value: whole(steps),
                 goal: "/ ${whole(stepGoal)}",
               ),
               _Metric(
                 label: "거리",
+                labelColor: GoalGraph.distanceColor,
                 value: decimal(distance),
                 goal: "/ ${decimal(distanceGoal)} km",
               ),
@@ -182,7 +185,14 @@ class ActivityGoalCard extends StatelessWidget {
 
 class _Metric extends StatelessWidget {
   final String label, value, goal;
-  const _Metric({required this.label, required this.value, required this.goal});
+  final Color labelColor;
+
+  const _Metric({
+    required this.label,
+    required this.labelColor,
+    required this.value,
+    required this.goal,
+  });
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -191,7 +201,7 @@ class _Metric extends StatelessWidget {
         LocalText(
           label,
           style: TextStyle(
-            color: secondaryInk,
+            color: labelColor,
             fontSize: 16,
             fontWeight: AppFontWeight.semiBold,
           ),

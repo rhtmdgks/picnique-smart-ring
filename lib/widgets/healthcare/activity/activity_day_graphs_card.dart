@@ -1,3 +1,4 @@
+import 'goal_graph.dart';
 import '../../../integrations/rwfit/ring_backend.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
 import 'package:intl/intl.dart';
@@ -133,9 +134,9 @@ class _ActivityDayGraphsCardState extends State<ActivityDayGraphsCard> {
 
       if (!mounted || request != _generation) return;
       setState(() {
-        hourSteps = plot(DataType.Steps, AppColors.purple);
-        hourCalories = plot(DataType.Kcal, AppColors.pink);
-        hourDistanceKm = plot(DataType.Distance, AppColors.blue);
+        hourSteps = plot(DataType.Steps, GoalGraph.stepsColor);
+        hourCalories = plot(DataType.Kcal, GoalGraph.calorieColor);
+        hourDistanceKm = plot(DataType.Distance, GoalGraph.distanceColor);
         _loading = false;
       });
     } catch (_) {
@@ -169,7 +170,7 @@ class _ActivityDayGraphsCardState extends State<ActivityDayGraphsCard> {
           title: '칼로리',
           value: (widget.calories / 1000.0),
           goal: (widget.calorieGoal / 1000),
-          tooltipColor: AppColors.pink,
+          tooltipColor: GoalGraph.calorieColor,
           isDataDouble: false,
           unit: 'kcal',
         ),
@@ -181,7 +182,7 @@ class _ActivityDayGraphsCardState extends State<ActivityDayGraphsCard> {
           title: '걸음수',
           value: widget.steps,
           goal: widget.stepGoal,
-          tooltipColor: AppColors.purple,
+          tooltipColor: GoalGraph.stepsColor,
           isDataDouble: false,
           unit: '걸음',
         ),
@@ -193,7 +194,7 @@ class _ActivityDayGraphsCardState extends State<ActivityDayGraphsCard> {
           title: '거리',
           value: widget.distance,
           goal: widget.distanceGoal,
-          tooltipColor: AppColors.blue,
+          tooltipColor: GoalGraph.distanceColor,
           isDataDouble: true,
           unit: 'km',
         ),
