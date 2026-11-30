@@ -17,11 +17,13 @@ class VitalDateNavigator extends StatelessWidget {
     required this.date,
     required this.onChanged,
     this.now,
+    this.dayDetail,
   });
 
   final DateTime date;
   final ValueChanged<DateTime> onChanged;
   final DateTime? now;
+  final Widget Function(DateTime)? dayDetail;
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +36,7 @@ class VitalDateNavigator extends StatelessWidget {
         context: context,
         date: date,
         now: now,
+        dayDetail: dayDetail,
       );
       if (context.mounted && chosen != null && !chosen.isAtSameMomentAs(date)) {
         onChanged(chosen);
@@ -103,6 +106,7 @@ Future<DateTime?> showVitalDateSheet({
   required BuildContext context,
   required DateTime date,
   DateTime? now,
+  Widget Function(DateTime)? dayDetail,
 }) {
   final reduceMotion = MediaQuery.disableAnimationsOf(context);
   return showGeneralDialog<DateTime>(
@@ -116,6 +120,7 @@ Future<DateTime?> showVitalDateSheet({
     pageBuilder: (context, _, _) => _VitalDateSheet(
       selected: vitalDateOffset(date, 0),
       today: vitalDateOffset(now ?? DateTime.now(), 0),
+      dayDetail: dayDetail,
     ),
     transitionBuilder: (_, animation, _, child) => reduceMotion
         ? child
@@ -130,9 +135,14 @@ Future<DateTime?> showVitalDateSheet({
 }
 
 class _VitalDateSheet extends StatefulWidget {
-  const _VitalDateSheet({required this.selected, required this.today});
+  const _VitalDateSheet({
+    required this.selected,
+    required this.today,
+    this.dayDetail,
+  });
   final DateTime selected;
   final DateTime today;
+  final Widget Function(DateTime)? dayDetail;
 
   @override
   State<_VitalDateSheet> createState() => _VitalDateSheetState();
@@ -140,6 +150,8 @@ class _VitalDateSheet extends StatefulWidget {
 
 class _VitalDateSheetState extends State<_VitalDateSheet> {
   late DateTime _month = DateTime(widget.selected.year, widget.selected.month);
+
+  double get _rowHeight => widget.dayDetail == null ? 48 : 56;
 
   void _stepMonth(int delta) {
     setState(() => _month = DateTime(_month.year, _month.month + delta));
@@ -166,7 +178,7 @@ class _VitalDateSheetState extends State<_VitalDateSheet> {
           final dayCount = DateTime(_month.year, _month.month + 1, 0).day;
           final weeks = (start + dayCount + 6) ~/ 7;
           final target = useGrid
-              ? 164 + weeks * 48.0 + MediaQuery.paddingOf(context).bottom
+              ? 164 + weeks * _rowHeight + MediaQuery.paddingOf(context).bottom
               : 650.0;
           final height = math.min(bounds.maxHeight * .92, target);
           return Align(
@@ -287,6 +299,8 @@ class _VitalDateSheetState extends State<_VitalDateSheet> {
         selected: date == widget.selected,
         today: date == widget.today,
         compact: useGrid,
+        rowHeight: _rowHeight,
+        extra: widget.dayDetail?.call(date),
       );
     }
 
@@ -333,7 +347,7 @@ class _VitalDateSheetState extends State<_VitalDateSheet> {
                       week * 7 + col >= offset &&
                           week * 7 + col < offset + count
                       ? dayTile(week * 7 + col + 1 - offset)
-                      : const SizedBox(height: 48),
+                      : SizedBox(height: _rowHeight),
                 ),
             ],
           ),
@@ -351,15 +365,44 @@ class _DayTile extends StatelessWidget {
     required this.selected,
     required this.today,
     required this.compact,
+    required this.rowHeight,
+    this.extra,
   });
 
   final DateTime date;
   final String full, todayWord, dayNumber;
   final bool selected, today, compact;
+  final double rowHeight;
+  final Widget? extra;
 
   @override
   Widget build(BuildContext context) {
     void choose() => Navigator.of(context).pop(date);
+    final label = Text(
+      compact ? dayNumber : full,
+      textAlign: compact ? TextAlign.center : TextAlign.start,
+      maxLines: compact ? 1 : null,
+      style: bodyStyle.copyWith(
+        fontSize: 15,
+        height: compact ? 1.1 : 1.25,
+        color: selected ? plumInk : inkColor,
+        fontWeight: today || selected ? FontWeight.w700 : FontWeight.w500,
+      ),
+    );
+    final content = switch (extra) {
+      null => label,
+      final detail when compact => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [label, const SizedBox(height: 2), detail],
+      ),
+      final detail => Row(
+        children: [
+          Expanded(child: label),
+          const SizedBox(width: 8),
+          detail,
+        ],
+      ),
+    };
     return Semantics(
       excludeSemantics: true,
       button: true,
@@ -368,7 +411,7 @@ class _DayTile extends StatelessWidget {
       onTap: choose,
       child: ConstrainedBox(
         constraints: compact
-            ? const BoxConstraints.tightFor(height: 48)
+            ? BoxConstraints.tightFor(height: rowHeight)
             : const BoxConstraints(minHeight: 56),
         child: sh.GhostButton(
           key: ValueKey(
@@ -388,25 +431,13 @@ class _DayTile extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: compact ? 0 : 12,
-                vertical: compact ? 8 : 6,
+                vertical: compact ? (extra == null ? 8 : 2) : 6,
               ),
               child: Align(
                 alignment: compact
                     ? Alignment.center
                     : AlignmentDirectional.centerStart,
-                child: Text(
-                  compact ? dayNumber : full,
-                  textAlign: compact ? TextAlign.center : TextAlign.start,
-                  maxLines: compact ? 1 : null,
-                  style: bodyStyle.copyWith(
-                    fontSize: 15,
-                    height: compact ? 1.1 : 1.25,
-                    color: selected ? plumInk : inkColor,
-                    fontWeight: today || selected
-                        ? FontWeight.w700
-                        : FontWeight.w500,
-                  ),
-                ),
+                child: content,
               ),
             ),
           ),

@@ -1,7 +1,7 @@
 import 'package:intl/intl.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import '../../picnique_ui.dart';
-import '../history_calendar.dart';
+import '../vital_date_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
@@ -51,10 +51,10 @@ class ActivityGoalCard extends StatelessWidget {
   bool _isSameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
-  Widget _dayGraph(DateTime day) {
+  Widget _dayGraph(DateTime day, {double width = 28}) {
     final totals = allTotals[_day0(day)];
     return SizedBox(
-      width: 34,
+      width: width,
       child: GoalGraph(
         isMini: true,
         caloriePercent:
@@ -81,60 +81,93 @@ class ActivityGoalCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          PicAction(
-            DateFormat.yMMMEd(locale).format(date),
-            onPressed: () async {
-              final picked = await showActivityCalendarSheet(
-                context: context,
-                initialDate: date,
-                dayDetail: _dayGraph,
-              );
-              if (context.mounted && picked != null) onDateChanged(picked);
-            },
+          VitalDateNavigator(
+            date: date,
+            onChanged: onDateChanged,
+            dayDetail: (day) => _dayGraph(day, width: 26),
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 4,
-            runSpacing: 6,
-            alignment: WrapAlignment.center,
-            children: [
-              for (final day in weekDates)
-                Semantics(
-                  selected: _isSameDay(day, date),
-                  label: DateFormat.yMMMMEEEEd(locale).format(day),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 54,
-                    ),
-                    child: sh.GhostButton(
-                      density: sh.ButtonDensity.compact,
-                      onPressed: () => onDateChanged(day),
-                      child: ExcludeSemantics(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              DateFormat.E(locale).format(day),
-                              style: detailStyle,
-                            ),
-                            Text(
-                              '${day.day}',
-                              style: titleStyle.copyWith(
-                                color: _isSameDay(day, date)
-                                    ? accentColor
-                                    : inkColor,
+          const SizedBox(height: 6),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const minimumDayWidth = 44.0;
+              final width = constraints.maxWidth < 7 * minimumDayWidth
+                  ? 7 * minimumDayWidth
+                  : constraints.maxWidth;
+              final dateFormat = DateFormat.yMMMMEEEEd(locale);
+              final numbers = NumberFormat.decimalPattern(locale);
+              final row = SizedBox(
+                key: const ValueKey('activity-week-row'),
+                width: width,
+                child: Row(
+                  children: [
+                    for (final day in weekDates)
+                      Expanded(
+                        child: Semantics(
+                          selected: _isSameDay(day, date),
+                          button: true,
+                          label: dateFormat.format(day),
+                          onTap: () => onDateChanged(day),
+                          child: ExcludeSemantics(
+                            child: sh.Button(
+                              key: ValueKey('activity-week-day-${day.weekday}'),
+                              style: const sh.ButtonStyle.ghost().withPadding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                              ),
+                              disableTransition: MediaQuery.disableAnimationsOf(
+                                context,
+                              ),
+                              onPressed: () => onDateChanged(day),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 56,
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      dateFormat
+                                          .dateSymbols
+                                          .SHORTWEEKDAYS[day.weekday % 7],
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: detailStyle.copyWith(fontSize: 12),
+                                    ),
+                                    Text(
+                                      numbers.format(day.day),
+                                      style: rowStyle.copyWith(
+                                        fontSize: 16,
+                                        color: _isSameDay(day, date)
+                                            ? accentColor
+                                            : inkColor,
+                                        decoration: _isSameDay(day, date)
+                                            ? TextDecoration.underline
+                                            : null,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    _dayGraph(day),
+                                  ],
+                                ),
                               ),
                             ),
-                            _dayGraph(day),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                  ],
                 ),
-            ],
+              );
+              return constraints.maxWidth < width
+                  ? SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: row,
+                    )
+                  : row;
+            },
           ),
+          const SizedBox(height: 12),
           // 선택일 누적 % 그래프
           GoalGraph(
             caloriePercent:

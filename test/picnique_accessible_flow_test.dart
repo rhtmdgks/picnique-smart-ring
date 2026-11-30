@@ -1245,13 +1245,14 @@ void main() {
       expect(t.widget<ActivityGoalCard>(goal).calories, 31500);
       expect(t.widget<ActivityGoalCard>(goal).distance, .62);
       await page('device-follow-activity-today');
-      await tap(find.text(DateFormat.yMMMEd('ko').format(now)));
+      await tap(find.byKey(const ValueKey('vital-date-open-calendar')));
       if (activityYesterday.month != now.month ||
           activityYesterday.year != now.year) {
-        await tap(find.bySemanticsLabel('이전 달'));
+        await tap(find.byKey(const ValueKey('vital-calendar-previous-month')));
       }
-      final dayLabel = DateFormat.yMMMMEEEEd('ko').format(activityYesterday);
-      await tap(find.bySemanticsLabel(dayLabel));
+      await tap(find.byKey(ValueKey(
+        'vital-calendar-day-${activityYesterday.year}-${activityYesterday.month}-${activityYesterday.day}',
+      )));
       expect(t.widget<ActivityGoalCard>(goal).steps, 4232);
       expect(t.widget<ActivityGoalCard>(goal).calories, 195500);
       expect(t.widget<ActivityGoalCard>(goal).distance, 2.41);
@@ -1799,9 +1800,9 @@ void main() {
         nav.pushNamed('/health-care-activity-detail');
         await t.pumpAndSettle();
         await page('activity');
-        await tap(find.text(DateFormat.yMMMEd('ko').format(now)));
+        await tap(find.byKey(const ValueKey('vital-date-open-calendar')));
         await page('activity-calendar', full: false);
-        await back();
+        await tap(find.byKey(const ValueKey('vital-calendar-close')));
         await back();
         await tab(2);
         await page('settings');

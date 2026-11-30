@@ -1,7 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/intl.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/enum/data_type.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/ring_backend.dart';
@@ -14,6 +13,7 @@ import 'package:picnique_rosary_healthcare_smartring/providers/user_setting.dart
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity/activity_goal_card.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/activity/goal_graph.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/healthcare/charts/health_bar_chart.dart';
+import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'picnique_accessible_flow_test.dart' show capture, loadFonts;
@@ -160,7 +160,51 @@ void main() {
         (goals().calories, goals().steps, goals().distance),
         (138500, 2250, 5.32),
       );
-      await capture(t, 'activity-goals-before');
+      for (final (name, color) in [
+        ('칼로리', GoalGraph.calorieColor),
+        ('걸음수', GoalGraph.stepsColor),
+        ('거리', GoalGraph.distanceColor),
+      ]) {
+        final label = find.descendant(of: card, matching: find.text(name));
+        expect(t.widget<Text>(label).style?.color, color);
+        expect(
+          (color.computeLuminance() + .05) /
+              (panelColor.computeLuminance() + .05),
+          greaterThanOrEqualTo(4.5),
+          reason: name,
+        );
+      }
+      for (final (type, color) in [
+        (DataType.Kcal, GoalGraph.calorieColor),
+        (DataType.Steps, GoalGraph.stepsColor),
+        (DataType.Distance, GoalGraph.distanceColor),
+      ]) {
+        expect(chart(type).data[6].barRods.single.color, color);
+      }
+      final week = find.byKey(const ValueKey('activity-week-row'));
+      final dayTiles = [
+        for (final day in [7, 1, 2, 3, 4, 5, 6])
+          find.byKey(ValueKey('activity-week-day-$day')),
+      ];
+      for (final tile in dayTiles) {
+        expect(
+          t.getCenter(tile).dy,
+          closeTo(t.getCenter(dayTiles.first).dy, 1),
+        );
+        expect(t.getSize(tile).width, greaterThanOrEqualTo(44));
+        expect(week.hitTestable(), findsOneWidget);
+      }
+      final selectedDay = DateTime(now.year, now.month, now.day);
+      final dayBefore = DateTime(now.year, now.month, now.day - 1);
+      final previous = find.byKey(const ValueKey('vital-date-previous-day'));
+      final next = find.byKey(const ValueKey('vital-date-next-day'));
+      await tap(previous);
+      expect(goals().date, dayBefore);
+      expect(goals().steps, 0);
+      await tap(next);
+      expect(goals().date, selectedDay);
+      expect(goals().steps, 2250);
+      await capture(t, 'activity-date-navigation-and-colors-ko');
       await tap(find.text('목표 편집'));
       await capture(t, 'activity-goals-editor-ko');
       expect([for (var i = 0; i < 3; i++) inputAt(i)], ['300', '10000', '3']);
@@ -228,13 +272,29 @@ void main() {
       Scrollable.of(t.element(card)).position.jumpTo(0);
       await t.pumpAndSettle();
       await capture(t, 'activity-goals-after');
-      await tap(find.text(DateFormat.yMMMEd('ko').format(now)));
+      await tap(find.byKey(const ValueKey('vital-date-open-calendar')));
+      final sheet = find.byKey(const ValueKey('vital-calendar-sheet'));
+      expect(sheet, findsOneWidget);
       final calendarRing = t
-          .widgetList<GoalGraph>(miniRings)
+          .widgetList<GoalGraph>(
+            find.descendant(of: sheet, matching: miniRings),
+          )
           .singleWhere((ring) => ring.stepsPercent > 0);
       expect(calendarRing.stepsPercent, closeTo(100 * 2250 / 7200, 1e-8));
-      t.state<NavigatorState>(find.byType(Navigator).first).pop();
-      await t.pumpAndSettle();
+      await capture(t, 'activity-date-calendar-ko');
+      if (dayBefore.month != selectedDay.month) {
+        await tap(find.byKey(const ValueKey('vital-calendar-previous-month')));
+      }
+      await tap(
+        find.byKey(
+          ValueKey(
+            'vital-calendar-day-${dayBefore.year}-${dayBefore.month}-${dayBefore.day}',
+          ),
+        ),
+      );
+      expect(goals().date, dayBefore);
+      await tap(next);
+      expect(goals().date, selectedDay);
       await language.select('fr');
       await t.pumpAndSettle();
       await tap(find.text('Modifier les objectifs'));
