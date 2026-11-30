@@ -1635,6 +1635,15 @@ void main() {
       expect(find.text('23:30 – 00:25'), findsOneWidget);
       expect(t.getSemantics(sleepPlot).value, startsWith('깊은잠'));
       expect(find.text('깊은잠'), findsNWidgets(2));
+      final nextStage = find.byKey(const ValueKey('sleep-next-stage'));
+      final interval = find.byKey(const ValueKey('sleep-stage-time'));
+      await tap(nextStage);
+      expect(t.widget<Text>(interval).data, '00:25 – 00:52');
+      await tap(nextStage);
+      expect(t.widget<Text>(interval).data, '00:52 – 01:22');
+      await tap(nextStage);
+      expect(t.widget<Text>(interval).data, '01:28 – 01:35'); // six-minute gap
+
       for (var i = 1; i <= 5; i++) {
         final wake = DateTime(now.year, now.month, now.day - i, 7);
         final sleepStart = wake.subtract(const Duration(hours: 5));

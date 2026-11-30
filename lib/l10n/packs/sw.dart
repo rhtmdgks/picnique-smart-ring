@@ -48,6 +48,9 @@ const swMessages = r'''
 이전 측정|Kipimo kilichotangulia
 다음 측정|Kipimo kinachofuata
 기록된 밤 평균|Wastani kwa kila usiku uliorekodiwa
+이전 수면 구간|Kipindi kilichotangulia cha usingizi
+다음 수면 구간|Kipindi kinachofuata cha usingizi
+{time}에 일어났어요|Uliamka saa {time}.
 수면 단계|Hatua za usingizi
 최근 측정|Kipimo cha mwisho
 심박 인사이트|Mabadiliko ya mapigo ya moyo

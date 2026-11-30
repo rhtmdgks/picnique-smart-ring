@@ -48,6 +48,9 @@ const plMessages = r'''
 이전 측정|Poprzedni pomiar
 다음 측정|Następny pomiar
 기록된 밤 평균|Średnia z nocy z zapisami
+이전 수면 구간|Poprzedni odcinek snu
+다음 수면 구간|Następny odcinek snu
+{time}에 일어났어요|Pobudka była o {time}.
 수면 단계|Fazy snu
 최근 측정|Ostatni pomiar
 심박 인사이트|Twoje tętno

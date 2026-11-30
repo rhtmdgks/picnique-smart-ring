@@ -48,6 +48,9 @@ const viMessages = r'''
 이전 측정|Lần đo trước
 다음 측정|Lần đo sau
 기록된 밤 평균|Trung bình mỗi đêm có bản ghi
+이전 수면 구간|Đoạn ngủ trước
+다음 수면 구간|Đoạn ngủ tiếp theo
+{time}에 일어났어요|Bạn đã thức dậy lúc {time}.
 수면 단계|Các giai đoạn ngủ
 최근 측정|Lần đo gần nhất
 심박 인사이트|Nhận xét về nhịp tim

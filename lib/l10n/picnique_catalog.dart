@@ -68,6 +68,9 @@ const _messages = r'''
 이전 측정|Previous reading|Medición anterior|Medição anterior|Misurazione precedente|Mesure précédente
 다음 측정|Next reading|Siguiente medición|Próxima medição|Misurazione successiva|Mesure suivante
 기록된 밤 평균|Average per recorded night|Media por noche registrada|Média por noite registrada|Media per notte registrata|Moyenne par nuit enregistrée
+이전 수면 구간|Previous sleep segment|Tramo de sueño anterior|Trecho de sono anterior|Intervallo di sonno precedente|Segment de sommeil précédent
+다음 수면 구간|Next sleep segment|Siguiente tramo de sueño|Próximo trecho de sono|Intervallo di sonno successivo|Segment de sommeil suivant
+{time}에 일어났어요|You woke up at {time}.|Te despertaste a {time}.|Você acordou {time}.|Il tuo sonno si è concluso {time}.|Votre sommeil s’est terminé à {time}.
 수면 단계|Sleep stages|Fases del sueño|Estágios do sono|Fasi del sonno|Phases du sommeil
 최근 측정|Latest reading|Última medición|Última medição|Ultima misurazione|Dernière mesure
 심박 인사이트|Heart insight|Perspectiva cardíaca|Análise cardíaca|Lettura del battito|Votre rythme cardiaque

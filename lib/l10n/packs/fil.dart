@@ -48,6 +48,9 @@ const filMessages = r'''
 이전 측정|Nakaraang sukat
 다음 측정|Susunod na sukat
 기록된 밤 평균|Karaniwan kada gabing naitala
+이전 수면 구간|Naunang yugto ng tulog
+다음 수면 구간|Susunod na yugto ng tulog
+{time}에 일어났어요|Nagising ka nang {time}.
 수면 단계|Mga yugto ng pagtulog
 최근 측정|Pinakabagong sukat
 심박 인사이트|Obserbasyon sa tibok ng puso

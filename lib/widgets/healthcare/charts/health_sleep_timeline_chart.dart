@@ -6,6 +6,7 @@ import '../../../core/enum/sleep.dart';
 import '../../../core/models/sleep.dart';
 import '../../../l10n/picnique_locale.dart';
 import '../../picnique_ui.dart';
+import 'chart_step_button.dart';
 import 'health_chart_empty.dart';
 
 final _laneLabelStyle = detailStyle.copyWith(color: inkColor);
@@ -81,29 +82,76 @@ class _HealthSleepTimelineChartState extends State<HealthSleepTimelineChart> {
 
     String spoken(SleepStage s) =>
         '${stageName(s.sleepType)}, ${clock.format(s.startTime)} – ${clock.format(s.endTime)}';
+    final previous = index == 0 ? null : (index ?? stages.length) - 1;
+    final next = index == stages.length - 1 ? null : (index ?? -1) + 1;
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          caption,
+          key: const ValueKey('sleep-stage-name'),
+          style: detailStyle,
+        ),
+        const SizedBox(height: 3),
+        Text(
+          time,
+          key: const ValueKey('sleep-stage-time'),
+          style: titleStyle.copyWith(fontSize: 23),
+        ),
+      ],
+    );
+    final controls = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ChartStepButton(
+          controlKey: const ValueKey('sleep-previous-stage'),
+          previous: true,
+          round: true,
+          label: '이전 수면 구간',
+          onTap: previous == null ? null : () => change(previous),
+        ),
+        const SizedBox(width: chartReadingStepGap),
+        ChartStepButton(
+          controlKey: const ValueKey('sleep-next-stage'),
+          previous: false,
+          round: true,
+          label: '다음 수면 구간',
+          onTap: next == null ? null : () => change(next),
+        ),
+      ],
+    );
     return Semantics(
       label:
-          '${tr('수면 단계')}, ${DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag()).format(widget.data.date)}',
+          '${tr('수면 단계')}, ${DateFormat.yMMMd(locale.toLanguageTag()).format(widget.data.date)}',
       value: '$caption, $time',
       liveRegion: index != null,
-      increasedValue: index == stages.length - 1
-          ? null
-          : spoken(stages[(index ?? -1) + 1]),
-      decreasedValue: index == 0
-          ? null
-          : spoken(stages[(index ?? stages.length) - 1]),
-      onIncrease: index == stages.length - 1
-          ? null
-          : () => change((index ?? -1) + 1),
-      onDecrease: index == 0
-          ? null
-          : () => change((index ?? stages.length) - 1),
+      increasedValue: next == null ? null : spoken(stages[next]),
+      decreasedValue: previous == null ? null : spoken(stages[previous]),
+      onIncrease: next == null ? null : () => change(next),
+      onDecrease: previous == null ? null : () => change(previous),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(caption, style: detailStyle),
-          const SizedBox(height: 3),
-          Text(time, style: titleStyle.copyWith(fontSize: 23)),
+          LayoutBuilder(
+            builder: (context, box) => large || box.maxWidth < 280
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      heading,
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: controls,
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: heading),
+                      const SizedBox(width: 8),
+                      controls,
+                    ],
+                  ),
+          ),
           const SizedBox(height: 12),
           for (final (laneIndex, lane) in _lanes.indexed)
             Builder(

@@ -1,6 +1,6 @@
-import 'package:shadcn_flutter/shadcn_flutter.dart' show Colors, LucideIcons;
-import 'history_calendar.dart';
+import 'package:shadcn_flutter/shadcn_flutter.dart' show Colors;
 import 'vital_date_picker.dart';
+import 'sleep_wake_badge.dart';
 export 'history_calendar.dart' show showActivityCalendarSheet;
 import '../picnique_ui.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -614,6 +614,7 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
       windowXLabel = _rangeLabel(widget.selectedRange);
     });
     refreshDB(anchor: day);
+    widget.onSleepDayChanged?.call(day);
   }
 
   // RealTimeGraphCard 내부에 헬퍼 추가
@@ -660,15 +661,78 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
     }
   }
 
+  Widget _sleepDaySummary(BuildContext context) {
+    final wake = _stackedData.firstOrNull?.observedEnd;
+    final score = _stackedBarScore;
+    if (wake == null && score == null) return const SizedBox.shrink();
+
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final scoreReading = score == null
+              ? null
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const LocalText('수면 점수', style: detailStyle),
+                    const SizedBox(height: 4),
+                    Text(
+                      NumberFormat.decimalPattern(locale).format(score),
+                      style: titleStyle,
+                    ),
+                  ],
+                );
+          final wakeReading = wake == null
+              ? null
+              : SleepWakeBadge(
+                  key: const ValueKey('sleep-recorded-wake-time'),
+                  wake: wake,
+                );
+          final large = MediaQuery.textScalerOf(context).scale(16) >= 24;
+          if (large || constraints.maxWidth < 238) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ?scoreReading,
+                if (scoreReading != null && wakeReading != null)
+                  const SizedBox(height: 8),
+                if (wakeReading != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: wakeReading,
+                  ),
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 2, child: scoreReading ?? const SizedBox.shrink()),
+              const SizedBox(width: 12),
+              if (wakeReading != null)
+                Flexible(
+                  flex: 3,
+                  child: Align(
+                    alignment: AlignmentDirectional.topEnd,
+                    child: wakeReading,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final sleep = widget.dataType == DataType.Sleep;
     final sleepDay = sleep && widget.selectedRange == ToggleRange.day;
-    var summaryLabel = sleepDay ? '수면 점수' : '평균';
+    var summaryLabel = '평균';
     var averageData = '—';
-    if (sleepDay && _stackedBarScore != null) {
-      averageData = '$_stackedBarScore';
-    } else if (sleep && !sleepDay && _stackedData.isNotEmpty) {
+    if (sleep && !sleepDay && _stackedData.isNotEmpty) {
       final nights = _stackedData.where((d) => d.sleep.isNotEmpty);
       if (nights.isNotEmpty) {
         final total = nights
@@ -698,16 +762,6 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
         ? (widget.selectedRange == ToggleRange.day
               ? fmt.format(period.start)
               : '${fmt.format(period.start)} – ${DateFormat.MMMd(Localizations.localeOf(context).toLanguageTag()).format(period.lastDay)}')
-        : (widget.dataType == DataType.Sleep &&
-              widget.barType == GraphType.stackedBar)
-        ? (widget.selectedRange == ToggleRange.day
-              ? getWindowXLabel(
-                  selectedDate,
-                  getWindowX(widget.selectedRange, widget.dataType),
-                  widget.selectedRange,
-                  widget.dataType,
-                )
-              : _rangeLabel(widget.selectedRange))
         : windowXLabel;
 
     final chart = PicPanel(
@@ -720,42 +774,16 @@ class _RealTimeGraphCardState extends State<RealTimeGraphCard> {
             onChanged: widget.onChanged,
           ),
           SizedBox(height: 16),
-          if (widget.selectedRange == ToggleRange.day &&
-              (widget.dataType == DataType.HeartRate ||
-                  widget.dataType == DataType.Stress ||
-                  widget.dataType == DataType.Oxygen))
+          if (widget.selectedRange == ToggleRange.day && (vital || sleep))
             VitalDateNavigator(date: selectedDate, onChanged: _chooseChartDay)
-          else if (widget.selectedRange == ToggleRange.day &&
-              widget.dataType == DataType.Sleep)
-            Semantics(
-              label: picniqueTr(context, '날짜 선택'),
-              child: PicAction(
-                effectiveWindowXLabel,
-                quiet: true,
-                icon: LucideIcons.calendarDays,
-                onPressed: () async {
-                  // 필요한 값들은 현재 화면에서 갖고 있는 걸 넘겨주세요
-                  final picked = await showActivityCalendarSheet(
-                    context: context,
-                    initialDate: selectedDate, // 현재 선택된 날짜
-                  );
-                  if (mounted && picked != null) {
-                    setState(() {
-                      selectedDate = picked;
-                      windowXLabel = _rangeLabel(widget.selectedRange);
-                    });
-                    refreshDB(anchor: picked);
-                    widget.onSleepDayChanged?.call(picked);
-                  }
-                },
-              ),
-            )
           else
             LocalText(effectiveWindowXLabel, style: detailStyle),
-          if ((!vital ||
+          if (sleepDay && !_dbLoading)
+            _sleepDaySummary(context)
+          else if ((!vital ||
                   widget.dataType == DataType.Stress &&
                       widget.selectedRange != ToggleRange.day) &&
-              (!sleepDay || _stackedBarScore != null) &&
+              !sleepDay &&
               !(sleep && _dbLoading))
             Wrap(
               spacing: 6,
