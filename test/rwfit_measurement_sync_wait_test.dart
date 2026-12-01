@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,8 @@ import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/ring_backend.dart';
 import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_history_store.dart';
 import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_session.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_ota.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_ota_catalog.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/main.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
@@ -33,6 +36,15 @@ final _waiting = find.byKey(
 );
 final _measuring = find.byKey(const ValueKey('manual-measurement-active'));
 
+class _EmptyOtaJournal implements OtaJournal {
+  @override
+  Future<OtaPending?> read() async => null;
+  @override
+  Future<void> write(OtaPending value) async {}
+  @override
+  Future<void> clear() async {}
+}
+
 class _App {
   _App(this.t);
   final WidgetTester t;
@@ -48,8 +60,12 @@ class _App {
     'controlHealthData',
   ).where((call) => (call.arguments as Map)['state'] == 1);
 
-  Future<void> start() async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+  Future<void> start({
+    TargetPlatform platform = TargetPlatform.iOS,
+    BleDevice? saved,
+    bool explicitlyDisconnected = false,
+  }) async {
+    debugDefaultTargetPlatformOverride = platform;
     await t.runAsync(loadFonts);
     final dispatcher = t.binding.platformDispatcher;
     dispatcher.localesTestValue = const [Locale('ko')];
@@ -60,11 +76,22 @@ class _App {
     t.view.physicalSize = const Size(390, 844);
     db = AppDatabase.forTesting(NativeDatabase.memory());
     DbManager.I.setForTesting(db);
-    session = RwfitSession(store: RwfitHistoryStore(db));
+    session = RwfitSession(
+      store: RwfitHistoryStore(db),
+      otaJournal: _EmptyOtaJournal(),
+    );
     RingBackend.rwfit = session;
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      if (saved != null) 'rwfit.binding.v1': jsonEncode(saved.toMap()),
+      if (explicitlyDisconnected)
+        'rwfit.binding.manually-disconnected.v1': true,
+    });
     language = PicniqueLanguage(await SharedPreferences.getInstance());
     final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('picnique/backend'),
+      (call) async => call.method == 'rwfitBluetoothState' ? 'on' : null,
+    );
     messenger.setMockMethodCallHandler(_events, (_) async => null);
     messenger.setMockStreamHandler(
       const EventChannel('picnique/accessibility/transparency'),
@@ -77,7 +104,7 @@ class _App {
           : call.method;
       final reply = replies[key];
       if (reply != null) return await reply.future;
-      return {'code': 0, 'connected': false, 'power': 80};
+      return {'code': 0, 'connected': saved != null, 'power': 80};
     });
     addTearDown(() async {
       session.dispose();
@@ -88,12 +115,16 @@ class _App {
       dispatcher.clearAllTestValues();
       debugDefaultTargetPlatformOverride = null;
     });
-    final pairing = session.connect(_ring);
-    await t.pump();
-    // Explicit app pairing can legitimately receive the menu before connected.
-    await menu();
-    await pairing;
-    expect(session.ready, isTrue);
+    if (saved == null) {
+      final pairing = session.connect(_ring);
+      await t.pump();
+      // Explicit app pairing can legitimately receive the menu before connected.
+      await menu();
+      await pairing;
+      expect(session.ready, isTrue);
+    } else {
+      await session.restoreBinding();
+    }
     await t.pumpWidget(
       RepaintBoundary(
         key: const ValueKey('preview-boundary'),
@@ -164,6 +195,106 @@ class _App {
 }
 
 void main() {
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets(
+      '$platform cold app startup reconnects the saved ring without scanning',
+      (t) async {
+        final saved = platform == TargetPlatform.iOS
+            ? _ring
+            : const BleDevice(
+                name: 'Test ring',
+                mac: 'A0:B1:C2:D3:E4:F5',
+                rssi: -40,
+              );
+        final app = _App(t);
+        await app.start(platform: platform, saved: saved);
+        final initial = app.called('reconnectDevice').single;
+        expect((initial.arguments as Map)['mac'], saved.mac);
+        expect((initial.arguments as Map)['uuid'], saved.uuid);
+        expect(app.called('startScan'), isEmpty);
+        expect(app.called('isBleConnected'), isEmpty);
+        expect(app.called('disconnect'), isEmpty);
+        expect(
+          app.called('iOSSetBindedStatus'),
+          hasLength(platform == TargetPlatform.iOS ? 1 : 0),
+        );
+
+        await app.tap(find.byKey(const ValueKey('main-tab-2')));
+        expect(find.text('Test ring (재연결 중…)'), findsOneWidget);
+        await app.link('connected', device: saved);
+        expect(app.session.ready, isFalse);
+        expect(find.text('Test ring (재연결 중…)'), findsOneWidget);
+        if (platform == TargetPlatform.iOS) {
+          await capture(t, 'ring-cold-launch-reconnecting-ios-ko');
+        }
+        await app.menu(
+          const BleDevice(
+            name: 'Other ring',
+            mac: '11:22:33:44:55:66',
+            uuid: 'other-ring',
+            rssi: -60,
+          ),
+        );
+        expect(app.session.ready, isFalse);
+        await app.menu(saved);
+        await t.pumpAndSettle();
+        expect(app.session.isReadyFor(saved), isTrue);
+        expect(
+          find.byKey(const ValueKey('connected-ring-battery-value')),
+          findsOneWidget,
+        );
+        await capture(t, 'ring-cold-launch-restored-${platform.name}-ko');
+        await app.emit('syncFinish');
+
+        expect(app.called('reconnectDevice'), hasLength(1));
+        await app.session.disconnect();
+        expect(
+          (await SharedPreferences.getInstance()).getBool(
+            'rwfit.binding.manually-disconnected.v1',
+          ),
+          isTrue,
+        );
+        await app.disposeApp();
+      },
+    );
+  }
+
+  testWidgets('an explicit disconnect survives a cold launch', (t) async {
+    final app = _App(t);
+    await app.start(saved: _ring, explicitlyDisconnected: true);
+    await app.tap(find.byKey(const ValueKey('main-tab-2')));
+    expect(app.session.userDisconnected, isTrue);
+    expect(app.called('reconnectDevice'), isEmpty);
+    expect(find.text('연결된 스마트링 없음'), findsOneWidget);
+    await app.disposeApp();
+  });
+
+  testWidgets(
+    'cold launch without a ready callback ends once, keeps the saved ring and ignores stale replies',
+    (t) async {
+      final app = _App(t);
+      await app.start(saved: _ring);
+      await t.pump(const Duration(seconds: 16));
+      expect(app.session.ready, isFalse);
+      expect(app.session.connecting, isFalse);
+      expect(app.session.savedDevice?.uuid, _ring.uuid);
+      await app.link('connected');
+      await app.menu();
+      expect(app.session.ready, isFalse);
+      expect(app.session.connected, isFalse);
+      expect(app.called('reconnectDevice'), hasLength(1));
+      expect(app.called('disconnect'), isEmpty);
+      await app.session.disconnect(rememberUserChoice: false);
+      expect(
+        (await SharedPreferences.getInstance()).getBool(
+          'rwfit.binding.manually-disconnected.v1',
+        ),
+        isNull,
+      );
+      await app.disposeApp();
+    },
+  );
+
   testWidgets(
     'settings refresh battery on resume and keep the last good value',
     (t) async {

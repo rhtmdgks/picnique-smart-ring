@@ -110,6 +110,15 @@
         [DHBleCentralManager disconnectDevice];
         [self ok:result extra:nil];
     } else if ([m isEqualToString:@"reconnectDevice"]) {
+        // The vendor reconnect API has no target argument: it uses its own
+        // saved binding. Never let that binding attach a different ring.
+        NSString *expected = [self stringValue:args[@"uuid"]];
+        NSString *bound = [DHBleCentralManager currentBindedUUID];
+        if (expected.length > 0 && bound.length > 0 &&
+            [expected caseInsensitiveCompare:bound] != NSOrderedSame) {
+            [self fail:result code:-2 msg:@"saved ring does not match the SDK binding"];
+            return;
+        }
         self.bindingGeneration++;
         self.bindingCleared = NO;
         [self fire:@"rwfit:connectState" data:@{@"state": @"connecting"}];

@@ -80,10 +80,13 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
   Future<void> _startCoordinator() async {
     if (!mounted) return;
     if (RingBackend.isRwfit) {
-      RingBackend.rwfit!.addListener(_onRwfitChanged);
+      final session = RingBackend.rwfit!;
+      session.addListener(_onRwfitChanged);
       _sync = context.read<RingSyncController>();
       final state = WidgetsBinding.instance.lifecycleState;
-      _sync!.setForeground(state == null || state == AppLifecycleState.resumed);
+      final foreground = state == null || state == AppLifecycleState.resumed;
+      _sync!.setForeground(foreground);
+      session.setForeground(foreground);
       unawaited(_loadCachedVitals());
       _sync!.requestStartupRefresh();
       return;

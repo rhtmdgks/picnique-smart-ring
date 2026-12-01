@@ -91,6 +91,10 @@ class RwfitSession extends ChangeNotifier {
   bool _measureArmed = false;
   bool _appForeground = true;
   bool _recoverEnabled = false;
+  static const _bindingKey = 'rwfit.binding.v1';
+  static const _manualDisconnectKey = 'rwfit.binding.manually-disconnected.v1';
+  bool _launchRecoveryStarted = false;
+  bool _launchRecoveryActive = false;
   bool _recovering = false;
   bool _recoverySpent = false;
   Timer? _recoveryTimer;
@@ -153,6 +157,8 @@ class RwfitSession extends ChangeNotifier {
     }, onError: _scanStreamError));
     _subscriptions.add(_sdk.onConnectState.listen((event) {
       final target = device;
+      if (_userDisconnected && (!_connecting || _launchRecoveryActive)) return;
+      if (_launchRecoveryStarted && target == null && !_connecting) return;
       if (target != null && _differentPeer(target, event.uuid, event.mac)) {
         if (event.state == ConnectState.connecting || event.state == ConnectState.connected) {
           _invalidateReadyLink();
@@ -160,6 +166,8 @@ class RwfitSession extends ChangeNotifier {
         return;
       }
       final wasConnected = connected;
+      // A physical BLE connection does not mean the relaunched SDK can use it.
+      if (_launchRecoveryActive && !ready && event.state == ConnectState.connected) return;
       state = event.state;
       debugPrint('[RWFIT_LINK] native state=${state.name}; operation=${_measurement?.name ?? (syncing ? "history" : "none")}');
       if (state == ConnectState.connecting && capabilities != null) {
@@ -179,6 +187,7 @@ class RwfitSession extends ChangeNotifier {
       _changed();
     }, onError: _recordError));
     _subscriptions.add(_sdk.onFunctionMenu.listen((menu) {
+      if (_userDisconnected && (!_connecting || _launchRecoveryActive)) return;
       final wasReady = ready;
       final current = device;
       if (current == null) return;
@@ -393,6 +402,7 @@ class RwfitSession extends ChangeNotifier {
       _batteryRefreshTimer = null;
       if (_measurementWaitingForHistory) _changed();
     } else if (!connected) {
+      restoreSavedConnectionOnLaunch();
       _scheduleRecovery();
     } else if (resumed) {
       _scheduleBatteryRefresh();
@@ -527,6 +537,7 @@ class RwfitSession extends ChangeNotifier {
   Future<void> _connect(
     BleDevice target, {
     required bool reconnect,
+    bool fromColdLaunch = false,
     VoidCallback? onReady,
   }) async {
     if (_otaLocked || busy || _connecting || _scanStarting || _disposed) {
@@ -540,13 +551,39 @@ class RwfitSession extends ChangeNotifier {
     capabilities = null;
     _clearBatteryLink();
     _requiresReconnect = false;
+    if (fromColdLaunch) {
+      device = target;
+      state = ConnectState.connecting;
+      _changed();
+    }
+    void checkColdLaunch() {
+      if (fromColdLaunch && (_disposed || _userDisconnected || !_appForeground)) {
+        throw StateError('Saved ring recovery was interrupted.');
+      }
+    }
     try {
       await _batteryReading;
-      await _ensureScanPermissions();
-      await initialize();
-      await _sdk.stopScan();
-      _finishScan(completed: false);
-      if (await _sdk.isConnected()) {
+      if (!fromColdLaunch) {
+        await _ensureScanPermissions();
+      } else if (Platform.isAndroid) {
+        final api = await const MethodChannel('picnique/backend')
+            .invokeMethod<int>('androidSdkInt').timeout(const Duration(seconds: 3));
+        if (api == null ||
+            (api >= 31 && !(await Permission.bluetoothConnect.status).isGranted)) {
+          throw StateError('Bluetooth permission is unavailable for saved ring recovery.');
+        }
+      }
+      checkColdLaunch();
+      if (fromColdLaunch) {
+        await initialize().timeout(const Duration(seconds: 10));
+        await _waitForIosBluetooth(_scanGeneration);
+        checkColdLaunch();
+      } else {
+        await initialize();
+        await _sdk.stopScan();
+        _finishScan(completed: false);
+      }
+      if (!fromColdLaunch && await _sdk.isConnected()) {
         // Auto-recovery cannot tear down a link that recovered meanwhile.
         if (_recovering) return;
         await _sdk.disconnect();
@@ -555,23 +592,36 @@ class RwfitSession extends ChangeNotifier {
       final waiter = Completer<void>();
       _readyWaiter = waiter;
       // Attach the failure handler before native callbacks can fire.
-      final readyFuture = waiter.future.timeout(const Duration(seconds: 45));
-      await Future.wait<void>([
-        () async {
+      if (!fromColdLaunch || !isReadyFor(target)) {
+        final readyFuture = waiter.future.timeout(
+          Duration(seconds: fromColdLaunch ? 15 : 45),
+        );
+        Future<void> start() async {
           if (reconnect) {
-            if (Platform.isIOS) await _sdk.iosSetBindedStatus(true);
+            if (defaultTargetPlatform == TargetPlatform.iOS) {
+              await _sdk.iosSetBindedStatus(true);
+            }
+            checkColdLaunch();
             await _sdk.reconnect(target);
           } else {
             await _sdk.connect(target);
           }
-        }(),
-        readyFuture,
-      ], eagerError: true);
+        }
+        await Future.wait<void>([
+          fromColdLaunch ? start().timeout(const Duration(seconds: 10)) : start(),
+          readyFuture,
+        ], eagerError: true);
+      }
+      checkColdLaunch();
       final prefs = await SharedPreferences.getInstance();
       if (!isReadyFor(target)) {
         throw StateError('스마트링 연결이 변경되었습니다.');
       }
-      await prefs.setString('rwfit.binding.v1', jsonEncode(target.toMap()));
+      if (!fromColdLaunch) {
+        await prefs.setString(_bindingKey, jsonEncode(target.toMap()));
+        await prefs.remove(_manualDisconnectKey);
+      }
+      checkColdLaunch();
       if (!isReadyFor(target)) {
         throw StateError('스마트링 연결이 변경되었습니다.');
       }
@@ -585,16 +635,44 @@ class RwfitSession extends ChangeNotifier {
     } catch (e) {
       capabilities = null;
       _requiresReconnect = true;
+      if (fromColdLaunch) {
+        if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();
+        device = null;
+        state = ConnectState.disconnected;
+        _clearBatteryLink();
+      } else {
+        try { await _sdk.disconnect(); } catch (_) {}
+      }
       _recordError(e);
-      try { await _sdk.disconnect(); } catch (_) {}
       rethrow;
     } finally { _readyWaiter = null; _connecting = false; _changed(); }
+  }
+
+  /// Reopen an app-local SDK session, even if the OS still lists the ring.
+  void restoreSavedConnectionOnLaunch() {
+    final saved = savedDevice;
+    if (_launchRecoveryStarted || _disposed || _userDisconnected ||
+        !_appForeground || _otaLocked || ready || _connecting || _recovering ||
+        busy || scanInProgress || _pickerDepth > 0 || saved == null ||
+        identity(saved).trim().isEmpty) {
+      return;
+    }
+    _launchRecoveryStarted = true;
+    _launchRecoveryActive = true;
+    unawaited(_connect(saved, reconnect: true, fromColdLaunch: true)
+        .catchError((Object e) {
+      debugPrint('[RWFIT_LINK] launch recovery failed: ${e.runtimeType}');
+    }).whenComplete(() {
+      _launchRecoveryActive = false;
+      _changed();
+    }));
   }
 
   Future<void> restoreBinding() async {
     await ota.restore();
     final prefs = await SharedPreferences.getInstance();
-    final encoded = prefs.getString('rwfit.binding.v1');
+    _userDisconnected = prefs.getBool(_manualDisconnectKey) ?? false;
+    final encoded = prefs.getString(_bindingKey);
     if (encoded != null) {
       try { savedDevice = BleDevice.fromMap(jsonDecode(encoded) as Map); }
       catch (_) { savedDevice = null; }
@@ -617,7 +695,7 @@ class RwfitSession extends ChangeNotifier {
     await disconnect();
     if (Platform.isIOS) await _sdk.iosSetBindedStatus(false);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('rwfit.binding.v1');
+    await prefs.remove(_bindingKey);
     savedDevice = null;
     _changed();
   }
@@ -860,7 +938,7 @@ class RwfitSession extends ChangeNotifier {
       _changed();
     }
   }
-  Future<void> disconnect() async {
+  Future<void> disconnect({bool rememberUserChoice = true}) async {
     if (_otaLocked) throw StateError('Firmware update owns this ring');
     _userDisconnected = true;
     _clearBatteryLink();
@@ -868,7 +946,14 @@ class RwfitSession extends ChangeNotifier {
     _recoveryTimer?.cancel();
     _recoveryTimer = null;
     _connectionEpoch++;
+    if (_launchRecoveryActive && _readyWaiter?.isCompleted == false) {
+      _readyWaiter!.completeError(StateError('Saved ring recovery was cancelled.'));
+    }
     _finishScan(completed: false);
+    if (rememberUserChoice) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_manualDisconnectKey, true);
+    }
     await _sdk.stopScan();
     await _sdk.disconnect();
     capabilities = null;
@@ -879,7 +964,7 @@ class RwfitSession extends ChangeNotifier {
     _changed();
   }
   Future<void> close() async {
-    try { await disconnect(); } finally {
+    try { await disconnect(rememberUserChoice: false); } finally {
       for (final subscription in _subscriptions) { await subscription.cancel(); }
       _subscriptions.clear();
     }
