@@ -204,6 +204,9 @@ MAC 주소|MAC address
 동기화 대기 중|Hinihintay ang pag-sync
 동기화가 끝나면 자동으로 측정해요.|Kusang magsisimula ang pagsukat kapag tapos na ang pag-sync.
 동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Patuloy pa ang pag-sync. Magsukat muli kapag tapos na ito.
+측정 준비 중|Inihahanda ang pagsukat
+링이 준비되면 측정을 시작해요.|Magsisimula ang pagsukat kapag handa na ang singsing.
+다른 스마트링 작업이 끝난 뒤 다시 측정해 주세요.|Subukang magsukat muli kapag tapos na ang ginagawa ng singsing.
 측정 중…|Nagsusukat…
 측정 완료|Tapos na ang pagsukat
 스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.|Hindi nakakonekta ang singsing. Suriin ang koneksyon sa Mga setting.

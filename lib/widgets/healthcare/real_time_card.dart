@@ -1,6 +1,5 @@
 import '../../integrations/rwfit/ring_backend.dart';
 import '../../integrations/rwfit/rwfit_session.dart';
-
 import 'package:rwfit_ble/rwfit_ble.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_data_refresh_notifier.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/health_live_metrics.dart';
@@ -15,10 +14,8 @@ import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_measurement_service.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_connection_service.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/measurement_error_message.dart';
-
 import '../picnique_ui.dart';
 import 'active_measurement_panel.dart';
-
 import 'package:provider/provider.dart';
 
 class RealTimeDataCard extends StatefulWidget {
@@ -46,14 +43,14 @@ class RealTimeDataCard extends StatefulWidget {
 
 class _RealTimeDataCardState extends State<RealTimeDataCard> {
   bool _measuring = false;
-  bool _waitingForHistory = false;
+  String? _waitingStatus;
   final _cancelled = ValueNotifier(false);
   String? _feedback;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (ModalRoute.isCurrentOf(context) == false && _waitingForHistory) {
+    if (ModalRoute.isCurrentOf(context) == false && _waitingStatus != null) {
       _cancelled.value = true;
     }
   }
@@ -72,6 +69,11 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
       return '스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.';
     }
     return '반지 연결·준비가 완료된 후 측정해 주세요.\n잠시 후 다시 시도해 주세요.';
+  }
+
+  static String _waitLabel(RwfitSession session) {
+    if (session.measurementIsWaitingOnHistory) return '동기화 대기 중';
+    return session.recoveryInProgress ? '재연결 중' : '측정 준비 중';
   }
 
   String _okMessage(DataType dataType, Map<dynamic, dynamic> res) {
@@ -99,8 +101,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
 
     final ring = context.read<Ring>();
     final rwfit = RingBackend.rwfit;
-    if (!(rwfit?.ready ?? ring.isConnected) ||
-        (rwfit?.userDisconnected ?? false)) {
+    if (rwfit == null && !ring.isConnected) {
       _report(_notReadyMessage(ring));
       return;
     }
@@ -109,7 +110,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
     setState(() {
       _feedback = null;
       _measuring = true;
-      _waitingForHistory = rwfit?.measurementIsWaitingOnHistory ?? false;
+      _waitingStatus = rwfit == null ? null : _waitLabel(rwfit);
     });
     try {
       if (!RingBackend.isRwfit && !ring.sdkReady) {
@@ -129,33 +130,44 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
           _ => throw UnsupportedError('지원하지 않는 측정입니다.'),
         };
         // The RWFit session serializes measurement and persists the final sample.
-        void onSample() {
+        void onSessionChange() {
           if (!mounted) return;
-          final value = rwfit.provisionalMeasurement(metric)?.value.round();
-          if (value != _provisional) setState(() => _provisional = value);
+          if (_waitingStatus != null) {
+            final status = _waitLabel(rwfit);
+            if (_waitingStatus != status)
+              setState(() => _waitingStatus = status);
+          } else {
+            final value = rwfit.provisionalMeasurement(metric)?.value.round();
+            if (value != _provisional) setState(() => _provisional = value);
+          }
         }
 
-        rwfit.addListener(onSample);
+        rwfit.addListener(onSessionChange);
+        final RealtimeData? reading;
         try {
-          final completed = await rwfit.measureAfterCurrentHistory(
+          onSessionChange();
+          reading = await rwfit.requestMeasurement(
             metric,
             cancelled: _cancelled,
             isVisible: () =>
                 mounted && ModalRoute.of(context)?.isCurrent != false,
-            onStarting: () {
-              if (mounted && _waitingForHistory) {
-                setState(() => _waitingForHistory = false);
+            onAccepted: () {
+              if (mounted) {
+                setState(() {
+                  _waitingStatus = null;
+                  _provisional = rwfit
+                      .provisionalMeasurement(metric)
+                      ?.value
+                      .round();
+                });
               }
             },
           );
-          if (!completed) return;
         } finally {
-          rwfit.removeListener(onSample);
+          rwfit.removeListener(onSessionChange);
         }
-        final value = rwfit.latestMeasurement?.value;
-        if (value == null || !value.isFinite || value <= 0) {
-          throw StateError('유효한 측정값을 받지 못했습니다.');
-        }
+        if (reading == null) return;
+        final value = reading.value;
         res = {'value': value.round()};
         if (context.mounted) {
           context.read<HealthLiveMetrics>().record(
@@ -173,13 +185,17 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
       if (!context.mounted) return;
       widget.onMeasureSuccess?.call(res);
       _report(_okMessage(widget.dataType, res));
-    } on RwfitMeasurementHistoryBlocked catch (e) {
+    } on RwfitMeasurementUnavailable catch (e) {
       if (context.mounted) {
         _report(switch (e.reason) {
-          RwfitHistoryMeasurementBlock.syncFailed => '스마트링 기록을 가져오지 못했습니다.',
-          RwfitHistoryMeasurementBlock.linkChanged => _notReadyMessage(ring),
-          RwfitHistoryMeasurementBlock.alreadyWaitingOrTimedOut =>
+          RwfitMeasurementBlock.busy => '다른 스마트링 작업이 끝난 뒤 다시 측정해 주세요.',
+          RwfitMeasurementBlock.disconnected =>
+            '스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.',
+          RwfitMeasurementBlock.notReady =>
+            '반지 연결·준비가 완료된 후 측정해 주세요.\n잠시 후 다시 시도해 주세요.',
+          RwfitMeasurementBlock.syncPending =>
             '동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.',
+          RwfitMeasurementBlock.syncFailed => '스마트링 기록을 가져오지 못했습니다.',
         });
       }
     } on PlatformException catch (e) {
@@ -192,7 +208,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
       if (mounted) {
         setState(() {
           _measuring = false;
-          _waitingForHistory = false;
+          _waitingStatus = null;
           _provisional = null;
         });
       }
@@ -203,14 +219,14 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
   Widget build(BuildContext context) {
     if (_measuring) {
       return ActiveMeasurementPanel(
-        key: ValueKey(
-          _waitingForHistory
-              ? 'manual-measurement-waiting-for-sync'
-              : 'manual-measurement-active',
-        ),
+        key: ValueKey(switch (_waitingStatus) {
+          null => 'manual-measurement-active',
+          '동기화 대기 중' => 'manual-measurement-waiting-for-sync',
+          _ => 'manual-measurement-preparing',
+        }),
         metric: widget.dataType,
-        receivedValue: _waitingForHistory ? null : _provisional,
-        waitingForHistory: _waitingForHistory,
+        receivedValue: _provisional,
+        waitingStatus: _waitingStatus,
       );
     }
     final heart = widget.dataType == DataType.HeartRate;

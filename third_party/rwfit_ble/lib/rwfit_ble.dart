@@ -47,7 +47,10 @@ class RwfitBle {
   Future<void> connect(BleDevice device) =>
       callAsync('connectDevice', device.toMap());
 
-  Future<void> disconnect() => callAsync('disconnect');
+  Future<void> disconnect({BleDevice? onlyDevice}) => callAsync(
+    'disconnect',
+    onlyDevice == null ? null : {...onlyDevice.toMap(), 'onlyDevice': true},
+  );
 
   /// [iOS 专用] 设置绑定状态；Android no-op。
   Future<void> iosSetBindedStatus(bool isBinded) =>
@@ -56,6 +59,10 @@ class RwfitBle {
   /// 重连已绑定设备。Android 必传 device(mac)；iOS 可传空走内置重连。
   Future<void> reconnect([BleDevice? device]) =>
       callAsync('reconnectDevice', device?.toMap() ?? const {});
+
+  /// Automatic recovery may only use the SDK's verified saved binding.
+  Future<void> reconnectBound(BleDevice device) =>
+      callAsync('reconnectDevice', {...device.toMap(), 'boundOnly': true});
 
   Future<bool> isConnected() async =>
       (await callAsync('isBleConnected'))['connected'] as bool;

@@ -18,6 +18,7 @@
 @property (nonatomic, assign) BOOL forwardHealthSyncEvents;
 @property (nonatomic, assign) BOOL bindingCleared;
 @property (nonatomic, assign) NSUInteger bindingGeneration;
+@property (nonatomic, copy) NSString *connectedUUID;
 // Main queue only; nil after a terminal callback. Never overlap writes to the same ring.
 @property (nonatomic, copy) NSUUID *otaAttempt;
 @property (nonatomic, assign) NSUInteger otaBindingGeneration;
@@ -107,9 +108,40 @@
     } else if ([m isEqualToString:@"connectDevice"]) {
         [self connectDevice:args result:result];
     } else if ([m isEqualToString:@"disconnect"]) {
+        BOOL onlyDevice = [args[@"onlyDevice"] boolValue];
+        NSString *expected = [self stringValue:args[@"uuid"]];
+        if (onlyDevice &&
+            (expected.length == 0 || self.connectedUUID.length == 0 ||
+             [expected caseInsensitiveCompare:self.connectedUUID] != NSOrderedSame ||
+             ![DHBleCentralManager isConnected])) {
+            [self fail:result code:-1 msg:@"connected device could not be verified"];
+            return;
+        }
+        DHBleCentralManager *central = [DHBleCentralManager shareInstance];
+        central.isAutoReconnecting = NO;
+        [central.reconnectTimeoutTimer invalidate];
+        central.reconnectTimeoutTimer = nil;
+        self.bindingGeneration++;
+        self.bindingCleared = YES;
+        self.deviceFuncModel = nil;
+        self.connectedUUID = nil;
         [DHBleCentralManager disconnectDevice];
         [self ok:result extra:nil];
     } else if ([m isEqualToString:@"reconnectDevice"]) {
+        if ([args[@"boundOnly"] boolValue]) {
+            NSString *expected = [self stringValue:args[@"uuid"]];
+            NSString *bound = [DHBleCentralManager currentBindedUUID];
+            if (expected.length == 0 || bound.length == 0 ||
+                [expected caseInsensitiveCompare:bound] != NSOrderedSame) {
+                [self fail:result code:-1 msg:@"saved device does not match the SDK binding"];
+                return;
+            }
+            if ([DHBleCentralManager isConnected]) {
+                // Native recovery won the race. Do not restart its link.
+                [self ok:result extra:nil];
+                return;
+            }
+        }
         self.bindingGeneration++;
         self.bindingCleared = NO;
         [self fire:@"rwfit:connectState" data:@{@"state": @"connecting"}];
@@ -1005,12 +1037,14 @@
     if (self.bindingCleared) return;
     self.scanning = NO;
     [self cancelScanTimeout];
+    self.connectedUUID = peripheral.identifier.UUIDString;
     [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"connected" peripheral:peripheral extra:nil]];
 }
 
 - (void)centralManagerDidFunctionMenu:(DeviceFuncV2Model *)deviceFuncModel peripheral:(DHPeripheralModel *)peripheral {
     if (self.bindingCleared) return;
     self.deviceFuncModel = deviceFuncModel;
+    self.connectedUUID = [self peripheralUUID:peripheral];
     [self fire:@"rwfit:functionMenu" data:@{
         @"state": @"ready",
         @"name": peripheral.name ?: @"",
@@ -1021,7 +1055,11 @@
 }
 
 - (void)centralManagerDidDisconnectPeripheral:(CBPeripheral *)peripheral {
-    self.deviceFuncModel = nil;
+    if (self.connectedUUID.length == 0 ||
+        [self.connectedUUID caseInsensitiveCompare:peripheral.identifier.UUIDString] == NSOrderedSame) {
+        self.connectedUUID = nil;
+        self.deviceFuncModel = nil;
+    }
     self.scanning = NO;
     [self cancelScanTimeout];
     [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"disconnected" peripheral:peripheral extra:nil]];

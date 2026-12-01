@@ -189,13 +189,13 @@ void main() {
 
         final rejected = ValueNotifier(false);
         await expectLater(
-          app.session.measureAfterCurrentHistory(
+          app.session.requestMeasurement(
             RealtimeMetric.hrv,
             cancelled: rejected,
             isVisible: () => true,
-            onStarting: () => fail('Reserved tap was replaced'),
+            onAccepted: () => fail('Reserved tap was replaced'),
           ),
-          throwsA(isA<RwfitMeasurementHistoryBlocked>()),
+          throwsA(isA<RwfitMeasurementUnavailable>()),
         );
         rejected.dispose();
         expect(app.starts, isEmpty);

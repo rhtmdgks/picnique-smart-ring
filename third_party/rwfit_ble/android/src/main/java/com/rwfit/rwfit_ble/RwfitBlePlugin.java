@@ -209,12 +209,32 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
                     break;
                 case "connectDevice":
                 case "reconnectDevice": {
+                    if (Boolean.TRUE.equals(call.argument("boundOnly"))
+                            && DHBleSdk.INSTANCE.isBleConnected()) {
+                        String expected = call.argument("mac");
+                        if (expected != null && !expected.isEmpty()
+                                && expected.equalsIgnoreCase(cb().getConnectedMac())) {
+                            result.success(success());
+                        } else {
+                            result.error(-1, "connected device could not be verified");
+                        }
+                        break;
+                    }
                     if (connectDevice(call, result)) {
                         result.success(success());
                     }
                     break;
                 }
                 case "disconnect":
+                    if (Boolean.TRUE.equals(call.argument("onlyDevice"))) {
+                        String expected = call.argument("mac");
+                        if (expected == null || expected.isEmpty()
+                                || !expected.equalsIgnoreCase(cb().getConnectedMac())
+                                || !DHBleSdk.INSTANCE.isBleConnected()) {
+                            result.error(-1, "connected device could not be verified");
+                            break;
+                        }
+                    }
                     cb().clearConnectedMac();
                     DHBleSdk.INSTANCE.disconnect();
                     result.success(success());

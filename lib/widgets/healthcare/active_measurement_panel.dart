@@ -10,12 +10,12 @@ class ActiveMeasurementPanel extends StatelessWidget {
     super.key,
     required this.metric,
     required this.receivedValue,
-    this.waitingForHistory = false,
+    this.waitingStatus,
   });
 
   final DataType metric;
   final int? receivedValue;
-  final bool waitingForHistory;
+  final String? waitingStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +25,7 @@ class ActiveMeasurementPanel extends StatelessWidget {
       DataType.Stress => ('스트레스', sh.LucideIcons.activity, '점'),
       _ => (metric.displayName, sh.LucideIcons.activity, ''),
     };
-    final status = waitingForHistory ? '동기화 대기 중' : '측정 중…';
+    final status = waitingStatus ?? '측정 중…';
     final quiet = detailStyle.copyWith(color: mutedPlum);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final largeType = MediaQuery.textScalerOf(context).scale(16) >= 24;
@@ -104,12 +104,11 @@ class ActiveMeasurementPanel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          LocalText(
-            waitingForHistory
-                ? '동기화가 끝나면 자동으로 측정해요.'
-                : '측정이 끝날 때까지 손가락을 가만히 두세요.',
-            style: quiet,
-          ),
+          LocalText(switch (waitingStatus) {
+            null => '측정이 끝날 때까지 손가락을 가만히 두세요.',
+            '동기화 대기 중' => '동기화가 끝나면 자동으로 측정해요.',
+            _ => '링이 준비되면 측정을 시작해요.',
+          }, style: quiet),
           if (receivedValue case final value?) ...[
             const SizedBox(height: 16),
             Semantics(

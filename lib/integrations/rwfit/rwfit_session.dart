@@ -13,7 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 
 part 'rwfit_session_ota_port.dart';
-part 'rwfit_measurement_after_sync.dart';
+part 'rwfit_measurement_request.dart';
 
 /// A manual refresh that has not started. Cached readings remain available.
 class RingHistoryRefreshUnavailable implements Exception {
@@ -38,12 +38,10 @@ class RwfitSession extends ChangeNotifier {
   Object? _writeError;
   Future<void>? _refreshing;
   bool get refreshInFlight => _refreshing != null;
-  bool _measurementWaitingForHistory = false;
   bool _userDisconnected = false;
   bool get userDisconnected => _userDisconnected;
   bool get canRefreshHistory => ready && !_otaLocked && !_userDisconnected && !busy &&
-      !_measurementWaitingForHistory &&
-      !_connecting && !_recovering && !scanInProgress && _pickerDepth == 0 &&
+      !_manualRequestPending && !_connecting && !_recovering && !scanInProgress && _pickerDepth == 0 &&
       RingSessionArbiter.instance.backgroundOpsAllowed;
   DateTime? _lastRefresh;
   int? _lastRefreshEpoch;
@@ -68,7 +66,7 @@ class RwfitSession extends ChangeNotifier {
 
   void leavePicker() {
     if (_pickerDepth > 0) _pickerDepth--;
-    if (_pickerDepth == 0 && !connected) _scheduleRecovery();
+    if (_pickerDepth == 0 && !ready) _scheduleRecovery();
     _changed();
   }
 
@@ -91,7 +89,17 @@ class RwfitSession extends ChangeNotifier {
   bool _recovering = false;
   bool _recoverySpent = false;
   Timer? _recoveryTimer;
-  bool get recovering => _recovering;
+  bool get recovering => _recovering || _recoveryTimer != null;
+  bool get recoveryInProgress => _recovering;
+  bool _ignoreLinkEvents = false;
+  bool _confirmedLinkPeer = false;
+  bool _openingRecoveryLink = false;
+  bool _connectionCommandIssued = false;
+  bool _disconnecting = false;
+  bool _manualRequestPending = false;
+  int? _measureEpoch;
+  int _connectionIntent = 0;
+  Completer<void>? _linkDownWaiter;
   bool _disposed = false;
   bool _connecting = false;
   bool _requiresReconnect = false;
@@ -109,9 +117,17 @@ class RwfitSession extends ChangeNotifier {
 
   List<BleDevice> get devices => _discovery.devices;
   bool get connected => state == ConnectState.connected;
-  bool get ready => connected && capabilities != null && !_requiresReconnect;
+  bool get ready =>
+      connected && capabilities != null && !_requiresReconnect && !_userDisconnected;
+
+  bool get preparingLink => !_ignoreLinkEvents && (connecting || (connected && !ready));
+  bool get linkNeedsAttention => _ignoreLinkEvents && !_userDisconnected;
   String identity(BleDevice d) => rwfitIdentity(d);
-  void _changed() { if (!_disposed) notifyListeners(); }
+  void _changed() {
+    if (_disposed) return;
+    if (!ready) _scheduleRecovery();
+    notifyListeners();
+  }
 
   bool _differentPeer(BleDevice target, String? uuid, String? mac) {
     if ((target.uuid?.isNotEmpty ?? false) && (uuid?.isNotEmpty ?? false)) {
@@ -126,6 +142,9 @@ class RwfitSession extends ChangeNotifier {
     _connectionEpoch++;
     capabilities = null;
     battery = null;
+    if (_operation?.isCompleted == false) {
+      _operation!.completeError(StateError('스마트링 연결이 변경되었습니다.'));
+    }
     _changed();
   }
 
@@ -148,48 +167,8 @@ class RwfitSession extends ChangeNotifier {
         _finishScan();
       }
     }, onError: _scanStreamError));
-    _subscriptions.add(_sdk.onConnectState.listen((event) {
-      final target = device;
-      if (target != null && _differentPeer(target, event.uuid, event.mac)) {
-        if (event.state == ConnectState.connecting || event.state == ConnectState.connected) {
-          _invalidateReadyLink();
-        }
-        return;
-      }
-      final wasConnected = connected;
-      state = event.state;
-      debugPrint('[RWFIT_LINK] native state=${state.name}; operation=${_measurement?.name ?? (syncing ? "history" : "none")}');
-      if (state == ConnectState.connecting && capabilities != null) {
-        // Some native reconnects report connecting without first reporting a loss.
-        _invalidateReadyLink();
-        return;
-      }
-      if (state == ConnectState.failed || state == ConnectState.disconnected) {
-        _connectionEpoch++;
-        capabilities = null;
-        battery = null;
-        final failure = StateError(event.reason ?? 'Device disconnected');
-        if (_readyWaiter?.isCompleted == false) _readyWaiter!.completeError(failure);
-        if (_operation?.isCompleted == false) _operation!.completeError(failure);
-        if (wasConnected && !_connecting) _scheduleRecovery();
-      }
-      _changed();
-    }, onError: _recordError));
-    _subscriptions.add(_sdk.onFunctionMenu.listen((menu) {
-      final current = device;
-      if (current == null) return;
-      final same = (current.uuid?.isNotEmpty ?? false)
-          ? menu.uuid?.toLowerCase() == current.uuid?.toLowerCase()
-          : current.mac.isNotEmpty && menu.mac.toLowerCase() == current.mac.toLowerCase();
-      if (!same) {
-        if (_differentPeer(current, menu.uuid, menu.mac)) _invalidateReadyLink();
-        return;
-      }
-      capabilities = menu;
-      state = ConnectState.connected;
-      if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();
-      _changed();
-    }, onError: _recordError));
+    _subscriptions.add(_sdk.onConnectState.listen(_onConnectState, onError: _recordError));
+    _subscriptions.add(_sdk.onFunctionMenu.listen(_onFunctionMenu, onError: _recordError));
     _subscriptions.add(_sdk.onBatteryChanged.listen((b) { battery = b.power; _changed(); }, onError: _recordError));
     _subscriptions.add(_sdk.onTouchEvent.listen((event) {
       if (_otaLocked) return;
@@ -198,14 +177,8 @@ class RwfitSession extends ChangeNotifier {
       _changed();
     }, onError: _recordError));
     _subscriptions.add(_sdk.onRealtimeData.listen((data) {
-      if (!_measureArmed || _measurement == null || _operation?.isCompleted != false) return;
-      final expected = {
-        RealtimeMetric.hr: HealthType.hr, RealtimeMetric.bloodOxy: HealthType.bloodOxy,
-        RealtimeMetric.hrv: HealthType.hrv, RealtimeMetric.pressure: HealthType.pressure,
-        RealtimeMetric.bloodSugar: HealthType.bloodSugar,
-        RealtimeMetric.bloodPressure: HealthType.bloodBp,
-        RealtimeMetric.temperature: HealthType.temperature,
-      }[_measurement];
+      if (!_receivingMeasurement) return;
+      final expected = _measurementType(_measurement!);
       if (data.type != expected || !data.value.isFinite || data.value <= 0 ||
           ((data.type == HealthType.bloodOxy || data.type == HealthType.pressure) && data.value > 100)) return;
       latestMeasurement = data;
@@ -213,15 +186,15 @@ class RwfitSession extends ChangeNotifier {
       _changed();
     }, onError: _recordError));
     _subscriptions.add(_sdk.onRealtimeMeasureComplete.listen((result) {
-      if (!_measureArmed || _measurement == null || _operation?.isCompleted != false) return;
+      if (!_receivingMeasurement) return;
       if (!result.isSuccess) {
         _operation!.completeError(StateError('측정이 완료되지 않았습니다 (SDK ${result.errorCode}).'));
         _changed();
         return;
       }
       _measureFinished = true;
-      // iOS completion contains neither a metric nor a success value.
-      // Never persist without a valid sample of the requested metric.
+      // Older bridges can omit the metric. Completion still requires a valid
+      // sample of the requested type on the active connection.
       if (latestMeasurement != null) {
         _operation!.complete();
         _changed();
@@ -248,6 +221,95 @@ class RwfitSession extends ChangeNotifier {
     }, onError: _recordError));
     try { await _sdk.init(); } catch (e) { _recordError(e); rethrow; }
   }
+  bool get _receivingMeasurement =>
+      _measureArmed && _measurement != null && _operation?.isCompleted == false &&
+      ready && _measureEpoch == _connectionEpoch;
+
+  static HealthType _measurementType(RealtimeMetric metric) => switch (metric) {
+    RealtimeMetric.hr => HealthType.hr,
+    RealtimeMetric.bloodOxy => HealthType.bloodOxy,
+    RealtimeMetric.hrv => HealthType.hrv,
+    RealtimeMetric.pressure => HealthType.pressure,
+    RealtimeMetric.bloodSugar => HealthType.bloodSugar,
+    RealtimeMetric.bloodPressure => HealthType.bloodBp,
+    RealtimeMetric.temperature => HealthType.temperature,
+  };
+
+  bool _matchesPeer(BleDevice target, String? uuid, String? mac) {
+    final expectedUuid = target.uuid?.trim().toLowerCase();
+    return expectedUuid != null && expectedUuid.isNotEmpty
+        ? expectedUuid == uuid?.trim().toLowerCase()
+        : target.mac.trim().isNotEmpty &&
+            target.mac.trim().toLowerCase() == mac?.trim().toLowerCase();
+  }
+
+  void _onConnectState(ConnectStateEvent event) {
+    final target = device;
+    if (_disposed || _userDisconnected || (_ignoreLinkEvents && !_otaOwner) ||
+        target == null) return;
+    if (_differentPeer(target, event.uuid, event.mac)) {
+      if (event.state == ConnectState.connecting || event.state == ConnectState.connected) {
+        _confirmedLinkPeer = false;
+        _invalidateReadyLink();
+      }
+      return;
+    }
+    final wasConnected = connected;
+    if (event.state == ConnectState.connected) {
+      if (!_matchesPeer(target, event.uuid, event.mac)) return;
+      _confirmedLinkPeer = true;
+    }
+    state = event.state;
+    debugPrint('[RWFIT_LINK] native state=${state.name}; operation=${_measurement?.name ?? (syncing ? "history" : "none")}');
+    if (state == ConnectState.connecting && capabilities != null) {
+      _confirmedLinkPeer = false;
+      _invalidateReadyLink();
+      return;
+    }
+    if (state == ConnectState.failed || state == ConnectState.disconnected) {
+      _connectionEpoch++;
+      _confirmedLinkPeer = false;
+      capabilities = null;
+      battery = null;
+      final failure = StateError(event.reason ?? 'Device disconnected');
+      final down = _linkDownWaiter;
+      if (down != null && !down.isCompleted && state == ConnectState.disconnected) {
+        down.complete();
+      } else if (_readyWaiter?.isCompleted == false &&
+          (state == ConnectState.failed || !_openingRecoveryLink || wasConnected)) {
+        if (_openingRecoveryLink) _ignoreLinkEvents = true;
+        _readyWaiter!.completeError(failure);
+      }
+      if (_operation?.isCompleted == false) _operation!.completeError(failure);
+    }
+    if (!ready) _scheduleRecovery();
+    _changed();
+  }
+
+  void _onFunctionMenu(FunctionMenu menu) {
+    final target = device;
+    if (_disposed || _userDisconnected || (_ignoreLinkEvents && !_otaOwner) ||
+        target == null) return;
+    if (!_matchesPeer(target, menu.uuid, menu.mac)) {
+      if (_differentPeer(target, menu.uuid, menu.mac)) _invalidateReadyLink();
+      return;
+    }
+    // An unsolicited menu after a loss is not evidence of a new connection.
+    // Explicit connect consumes its own matching menu; passive reconnect first
+    // needs a confirmed connected event for the same peer.
+    final expectsMenu = _connectionCommandIssued && _readyWaiter?.isCompleted == false;
+    if (!expectsMenu && !(connected && _confirmedLinkPeer) && !_otaOwner) return;
+    _confirmedLinkPeer = true;
+    capabilities = menu;
+    state = ConnectState.connected;
+    if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();
+    if (ready) {
+      _recoveryTimer?.cancel();
+      _recoveryTimer = null;
+    }
+    _changed();
+  }
+
   void _recordError(Object e) { error = e.toString(); _changed(); }
 
   void _scanStreamError(Object failure) {
@@ -320,7 +382,7 @@ class RwfitSession extends ChangeNotifier {
 
   Future<void> scan() async {
     if (_scanStarting || scanning) return;
-    if (_otaLocked || busy || _connecting || connected) {
+    if (_otaLocked || busy || _connecting || _disconnecting || connected) {
       throw StateError('스마트링 연결을 확인하거나 다른 작업이 끝난 뒤 다시 시도해 주세요.');
     }
     _scanStarting = true;
@@ -379,23 +441,31 @@ class RwfitSession extends ChangeNotifier {
     if (!value) {
       _recoveryTimer?.cancel();
       _recoveryTimer = null;
-      if (_measurementWaitingForHistory) _changed();
-    } else if (!connected) {
+    } else if (!ready) {
       _scheduleRecovery();
     }
+    _changed();
   }
 
+  bool get _mayRecover =>
+      !_otaLocked && !_disposed && _appForeground && _recoverEnabled &&
+      !_userDisconnected && _pickerDepth == 0 && savedDevice != null &&
+      !_ignoreLinkEvents;
+
   void _scheduleRecovery() {
-    if (_otaLocked || _disposed || !_appForeground || !_recoverEnabled || _recovering ||
-        _recoverySpent || _pickerDepth > 0 || _recoveryTimer != null || savedDevice == null) return;
+    if (!_mayRecover || ready || _recovering || _recoverySpent ||
+        _recoveryTimer != null || busy || _connecting || _disconnecting ||
+        scanInProgress || !RingSessionArbiter.instance.backgroundOpsAllowed) return;
     _recoveryTimer = Timer(const Duration(seconds: 2), () {
       _recoveryTimer = null;
-      if (_otaLocked || _disposed || _pickerDepth > 0 || !_appForeground || !_recoverEnabled || connected) return;
-      if (busy || _connecting || scanning || _scanStarting ||
+      if (!_mayRecover || ready) {
+        _changed();
+        return;
+      }
+      if (busy || _connecting || _disconnecting || scanInProgress ||
           !RingSessionArbiter.instance.backgroundOpsAllowed) {
-        // Do not retry forever while another feature owns the transport.
-        _recoverySpent = true;
-        debugPrint('[RWFIT_LINK] recovery skipped; another operation is active');
+        // Another operation still owns the transport; its release will recheck.
+        _changed();
         return;
       }
       unawaited(_recoverOnce());
@@ -404,16 +474,13 @@ class RwfitSession extends ChangeNotifier {
 
   Future<void> _recoverOnce() async {
     final saved = savedDevice;
-    if (saved == null) return;
+    if (saved == null || !_mayRecover || _recovering || _recoverySpent) return;
     _recoverySpent = true;
     _recovering = true;
     _changed();
     try {
-      // The SDK may already have recovered on its own.
-      if (!await _sdk.isConnected() && _pickerDepth == 0 && _recoverEnabled && _appForeground && !_disposed) {
-        debugPrint('[RWFIT_LINK] one foreground recovery attempt');
-        await _connect(saved, reconnect: true);
-      }
+      debugPrint('[RWFIT_LINK] one foreground recovery attempt');
+      await _connect(saved, reconnect: true, automatic: true);
     } catch (e) {
       debugPrint('[RWFIT_LINK] recovery failed: ${e is RwfitException ? e.code : e.runtimeType}');
     } finally {
@@ -444,71 +511,147 @@ class RwfitSession extends ChangeNotifier {
   Future<void> _connect(
     BleDevice target, {
     required bool reconnect,
+    bool automatic = false,
     VoidCallback? onReady,
   }) async {
-    if (_otaLocked || busy || _connecting || _scanStarting || _disposed) {
+    if (_otaLocked || busy || _connecting || _disconnecting || _scanStarting ||
+        _disposed || (_recovering && !automatic)) {
       throw StateError('Operation already in progress');
     }
+    final intent = ++_connectionIntent;
     _connecting = true;
     _recoveryTimer?.cancel();
     _recoveryTimer = null;
-    _lastRefresh = null;
-    error = null;
-    capabilities = null;
-    _requiresReconnect = false;
+    if (!automatic) {
+      _userDisconnected = false;
+      _ignoreLinkEvents = false;
+    }
+    void checkIntent() {
+      if (_connectionIntent != intent || _userDisconnected || _disposed ||
+          (automatic && !_mayRecover)) {
+        throw StateError('Connection request ended');
+      }
+    }
+
     try {
       await _ensureScanPermissions();
-      await initialize();
-      await _sdk.stopScan();
+      checkIntent();
+      await initialize().timeout(const Duration(seconds: 8));
+      checkIntent();
+      await _sdk.stopScan().timeout(const Duration(seconds: 8));
+      checkIntent();
       _finishScan(completed: false);
-      if (await _sdk.isConnected()) {
-        // Auto-recovery cannot tear down a link that recovered meanwhile.
-        if (_recovering) return;
-        await _sdk.disconnect();
+
+      // A native reconnect can finish while the probe is outstanding. Preserve
+      // its accepted capability table before taking ownership or clearing state.
+      final nativeConnected = await _sdk.isConnected().timeout(const Duration(seconds: 5));
+      checkIntent();
+      if (automatic && isReadyFor(target)) return;
+      if (nativeConnected) {
+        if (automatic) {
+          if (!connected || !_confirmedLinkPeer || device == null ||
+              identity(device!).toLowerCase() != identity(target).toLowerCase()) {
+            throw StateError('The connected ring could not be verified');
+          }
+          final down = Completer<void>();
+          _linkDownWaiter = down;
+          try {
+            await _sdk.disconnect(onlyDevice: target).timeout(const Duration(seconds: 5));
+            checkIntent();
+            await down.future.timeout(const Duration(seconds: 5));
+          } finally {
+            _linkDownWaiter = null;
+          }
+        } else {
+          await _sdk.disconnect().timeout(const Duration(seconds: 5));
+        }
       }
+      checkIntent();
+      if (automatic && isReadyFor(target)) return;
+
+      _lastRefresh = null;
+      error = null;
+      _connectionEpoch++;
+      _confirmedLinkPeer = false;
+      capabilities = null;
+      battery = null;
+      _requiresReconnect = false;
+      state = ConnectState.connecting;
       device = target;
+      _openingRecoveryLink = automatic;
       final waiter = Completer<void>();
       _readyWaiter = waiter;
-      // Attach the failure handler before native callbacks can fire.
-      final readyFuture = waiter.future.timeout(const Duration(seconds: 45));
+      _changed();
+      final readyFuture = waiter.future.timeout(Duration(seconds: automatic ? 12 : 45));
       await Future.wait<void>([
         () async {
           if (reconnect) {
-            if (Platform.isIOS) await _sdk.iosSetBindedStatus(true);
-            await _sdk.reconnect(target);
+            if (!automatic && Platform.isIOS) {
+              await _sdk.iosSetBindedStatus(true).timeout(const Duration(seconds: 5));
+              checkIntent();
+            }
+            _connectionCommandIssued = true;
+            await (automatic ? _sdk.reconnectBound(target) : _sdk.reconnect(target))
+                .timeout(const Duration(seconds: 8));
           } else {
-            await _sdk.connect(target);
+            _connectionCommandIssued = true;
+            await _sdk.connect(target).timeout(const Duration(seconds: 8));
           }
         }(),
         readyFuture,
       ], eagerError: true);
-      final prefs = await SharedPreferences.getInstance();
+      checkIntent();
       if (!isReadyFor(target)) {
         throw StateError('스마트링 연결이 변경되었습니다.');
       }
-      await prefs.setString('rwfit.binding.v1', jsonEncode(target.toMap()));
-      if (!isReadyFor(target)) {
-        throw StateError('스마트링 연결이 변경되었습니다.');
+      if (!automatic) {
+        if (!reconnect && Platform.isIOS) {
+          await _sdk.iosSetBindedStatus(true).timeout(const Duration(seconds: 5));
+          checkIntent();
+        }
+        final prefs = await SharedPreferences.getInstance();
+        checkIntent();
+        await prefs.setString('rwfit.binding.v1', jsonEncode(target.toMap()));
+        checkIntent();
+        if (!isReadyFor(target)) {
+          throw StateError('스마트링 연결이 변경되었습니다.');
+        }
+        savedDevice = target;
+        _recoverEnabled = true;
       }
-      savedDevice = target;
-      _recoverEnabled = true;
-      _userDisconnected = false;
       _changed();
       onReady?.call();
+      final epoch = _connectionEpoch;
       try {
-        battery = await _sdk.getPower().timeout(const Duration(seconds: 8));
-        if (!ready) battery = null;
+        final power = await _sdk.getPower().timeout(const Duration(seconds: 8));
+        if (_connectionIntent == intent && ready && _connectionEpoch == epoch) battery = power;
       } catch (_) {
         // A transient battery read is not a failed pairing.
-        battery = null;
       }
     } catch (e) {
-      capabilities = null;
-      _requiresReconnect = true;
-      _recordError(e);
-      try { await _sdk.disconnect(); } catch (_) {}
+      if (_connectionIntent == intent && !_userDisconnected && !_disposed) {
+        _ignoreLinkEvents = true;
+        _confirmedLinkPeer = false;
+        capabilities = null;
+        battery = null;
+        state = ConnectState.disconnected;
+        _requiresReconnect = true;
+        _recordError(e);
+        // Never tear down an unverified peer after automatic recovery.
+        if (!automatic) {
+          try { await _sdk.disconnect().timeout(const Duration(seconds: 5)); } catch (_) {}
+        }
+      }
       rethrow;
-    } finally { _readyWaiter = null; _connecting = false; _changed(); }
+    } finally {
+      final waiter = _readyWaiter;
+      if (waiter != null && !waiter.isCompleted) waiter.complete();
+      _readyWaiter = null;
+      _openingRecoveryLink = false;
+      _connectionCommandIssued = false;
+      _connecting = false;
+      _changed();
+    }
   }
 
   Future<void> restoreBinding() async {
@@ -607,23 +750,31 @@ class RwfitSession extends ChangeNotifier {
     _changed();
     try {
       return await action(checkLink, 'rwfit.hr-interval.v1.${identity(current)}');
+    } on TimeoutException {
+      if (ready && epoch == _connectionEpoch && identical(current, device)) {
+        // A timed-out SET may still have reached the ring. Do not replay it
+        // or let an old response unlock the same connection for new commands.
+        _requiresReconnect = true;
+      }
+      rethrow;
     } finally {
       busy = false;
       _changed();
     }
   }
 
+  static const _monitoringResponseTimeout = Duration(seconds: 8);
   Future<TimedConfig> _applyTimed(
     String kind, int minutes, void Function() checkLink, {bool? enabled}
   ) async {
     checkLink();
-    final before = await _readTimed(kind);
+    final before = await _readTimed(kind).timeout(_monitoringResponseTimeout);
     checkLink();
     final next = before.copyWith(duration: minutes, isOpen: enabled);
     if (before.duration == minutes && before.isOpen == next.isOpen) return before;
-    await _writeTimed(kind, next);
+    await _writeTimed(kind, next).timeout(_monitoringResponseTimeout);
     checkLink();
-    final actual = await _readTimed(kind);
+    final actual = await _readTimed(kind).timeout(_monitoringResponseTimeout);
     checkLink();
     if (actual.duration != minutes || actual.isOpen != next.isOpen) {
       throw StateError('스마트링이 요청한 설정을 적용하지 않았습니다. 장치 설정을 다시 읽어 주세요.');
@@ -651,6 +802,7 @@ class RwfitSession extends ChangeNotifier {
     return _monitoringCommand((checkLink, key) async {
       final prefs = await SharedPreferences.getInstance();
       final actual = await _applyTimed('hr', minutes, checkLink);
+      checkLink();
       await prefs.setInt(key, actual.duration);
       return actual;
     });
@@ -674,7 +826,10 @@ class RwfitSession extends ChangeNotifier {
     _operation = Completer<void>();
     _changed();
   }
-  Future<void> measure(RealtimeMetric metric) async {
+  Future<RealtimeData> measure(
+    RealtimeMetric metric, {
+    VoidCallback? onAccepted,
+  }) async {
     final arbiter = RingSessionArbiter.instance;
     if (!arbiter.backgroundOpsAllowed) {
       throw StateError('다른 스마트링 작업을 먼저 종료해 주세요.');
@@ -684,14 +839,23 @@ class RwfitSession extends ChangeNotifier {
     arbiter.enter(RingSessionMode.manualMeasure);
     final epoch = _connectionEpoch;
     _measurement = metric;
+    _measureEpoch = epoch;
     _measureFinished = false;
     _measureArmed = true;
     latestMeasurement = null;
     debugPrint('[RWFIT_MEASURE] start ${metric.name}');
-    final terminal = _operation!.future.timeout(const Duration(seconds: 80));
+    final operation = _operation!;
+    final terminal = operation.future.timeout(const Duration(seconds: 80));
+    var startAcknowledged = false;
+    var persisted = false;
     try {
       await Future.wait<void>([
-        _sdk.startRealtimeMeasure(metric).timeout(const Duration(seconds: 10)),
+        _sdk.startRealtimeMeasure(metric).timeout(const Duration(seconds: 10)).then((_) {
+          if (identical(_operation, operation) && _connectionEpoch == epoch && ready) {
+            startAcknowledged = true;
+            onAccepted?.call();
+          }
+        }),
         terminal,
       ], eagerError: true);
       final measured = latestMeasurement!;
@@ -708,14 +872,23 @@ class RwfitSession extends ChangeNotifier {
       await store.save(identity(current), SyncResult(type: shape.$1, data: [
         {'items': [{'time': measured.timestampSec, shape.$2: measured.value}], 'source': 'realtime'}
       ]));
+      persisted = true;
       debugPrint('[RWFIT_MEASURE] sample accepted ${metric.name}');
+      return measured;
     } catch (e) {
+      if (!startAcknowledged && e is! RwfitException &&
+          connected && epoch == _connectionEpoch) {
+        // The request may already have reached the ring. Clean up below,
+        // then repair the link independently of this tap.
+        _requiresReconnect = true;
+      }
       debugPrint('[RWFIT_MEASURE] failed ${metric.name}: ${e is RwfitException ? e.code : e.runtimeType}');
       _recordError(e);
       rethrow;
     } finally {
       _measureArmed = false;
       _measurement = null;
+      _measureEpoch = null;
       if (_operation?.isCompleted == false) _operation!.complete();
       _operation = null;
       try {
@@ -732,6 +905,11 @@ class RwfitSession extends ChangeNotifier {
         if (connected && epoch == _connectionEpoch) _requiresReconnect = true;
         _recordError(e);
       } finally {
+        if (ready && epoch == _connectionEpoch && persisted) {
+          // One recovery per episode. A completed, still-ready link can face a
+          // fresh failure later without creating a retry loop on a flapping link.
+          _recoverySpent = false;
+        }
         busy = false;
         arbiter.exitToBackground();
         _changed();
@@ -749,14 +927,17 @@ class RwfitSession extends ChangeNotifier {
     history.clear();
     _writeError = null;
     final epoch = _connectionEpoch;
-    final terminal = _operation!.future.timeout(const Duration(minutes: 3));
+    final operation = _operation!;
+    final terminal = operation.future.timeout(const Duration(minutes: 3));
     _changed();
     try {
       await Future.wait<void>([
         () async {
           // Confirm storage before asking SDK for potentially destructive sync.
           await store.prepare();
-          if (!ready) throw StateError('스마트링 연결이 변경되었습니다.');
+          if (!ready || epoch != _connectionEpoch || !identical(_operation, operation)) {
+            throw StateError('스마트링 연결이 변경되었습니다.');
+          }
           await _sdk.syncAllHealthData();
         }(),
         terminal,
@@ -767,7 +948,9 @@ class RwfitSession extends ChangeNotifier {
         throw StateError('스마트링 연결이 변경되었습니다.');
       }
     } catch (e) {
-      if (e is TimeoutException && connected) _requiresReconnect = true;
+      if (e is TimeoutException && connected && epoch == _connectionEpoch) {
+        _requiresReconnect = true;
+      }
       syncError = '스마트링 기록을 가져오지 못했습니다.';
       _recordError(e);
       rethrow;
@@ -782,20 +965,36 @@ class RwfitSession extends ChangeNotifier {
   }
   Future<void> disconnect() async {
     if (_otaLocked) throw StateError('Firmware update owns this ring');
+    if (_disconnecting) return;
+    _disconnecting = true;
     _userDisconnected = true;
     _recoverEnabled = false;
+    _ignoreLinkEvents = true;
+    _confirmedLinkPeer = false;
+    _connectionIntent++;
     _recoveryTimer?.cancel();
     _recoveryTimer = null;
     _connectionEpoch++;
-    _finishScan(completed: false);
-    await _sdk.stopScan();
-    await _sdk.disconnect();
+    final failure = StateError('Device disconnected');
+    if (_readyWaiter?.isCompleted == false) _readyWaiter!.completeError(failure);
+    if (_operation?.isCompleted == false) _operation!.completeError(failure);
+    if (_linkDownWaiter?.isCompleted == false) _linkDownWaiter!.complete();
     capabilities = null;
     device = null;
     battery = null;
-    scanning = false;
     state = ConnectState.disconnected;
+    _finishScan(completed: false);
     _changed();
+    try {
+      try {
+        await _sdk.stopScan().timeout(const Duration(seconds: 5));
+      } finally {
+        await _sdk.disconnect().timeout(const Duration(seconds: 5));
+      }
+    } finally {
+      _disconnecting = false;
+      _changed();
+    }
   }
   Future<void> close() async {
     try { await disconnect(); } finally {

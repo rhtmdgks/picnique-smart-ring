@@ -204,6 +204,9 @@ MAC 주소|Anwani ya MAC
 동기화 대기 중|Inasubiri usawazishaji
 동기화가 끝나면 자동으로 측정해요.|Kipimo kitaanza chenyewe usawazishaji ukikamilika.
 동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Usawazishaji bado unaendelea. Jaribu kupima tena ukikamilika.
+측정 준비 중|Inajiandaa kupima
+링이 준비되면 측정을 시작해요.|Kipimo kitaanza pete itakapokuwa tayari.
+다른 스마트링 작업이 끝난 뒤 다시 측정해 주세요.|Jaribu kupima tena pete itakapomaliza kazi inayoendelea.
 측정 중…|Inapima…
 측정 완료|Kipimo kimekamilika
 스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.|Pete yako haijaunganishwa. Hakikisha imeunganishwa katika Mipangilio.

@@ -204,6 +204,9 @@ MAC 주소|MAC-Adresse
 동기화 대기 중|Warten auf Synchronisierung
 동기화가 끝나면 자동으로 측정해요.|Die Messung startet automatisch, sobald die Synchronisierung abgeschlossen ist.
 동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Die Synchronisierung läuft noch. Versuche es danach erneut.
+측정 준비 중|Messung wird vorbereitet
+링이 준비되면 측정을 시작해요.|Die Messung beginnt, sobald der Ring bereit ist.
+다른 스마트링 작업이 끝난 뒤 다시 측정해 주세요.|Versuche es erneut, sobald der Ring seine Aufgabe beendet hat.
 측정 중…|Messung läuft …
 측정 완료|Messung abgeschlossen
 스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.|Dein Ring ist nicht verbunden. Prüfe die Verbindung in den Einstellungen.
