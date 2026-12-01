@@ -56,14 +56,15 @@ class _App {
 
   Iterable<MethodCall> called(String name) =>
       methods.where((method) => method.method == name);
-  Iterable<MethodCall> get starts =>
-      called('controlHealthData')
-          .where((call) => (call.arguments as Map)['state'] == 1);
+  Iterable<MethodCall> get starts => called(
+    'controlHealthData',
+  ).where((call) => (call.arguments as Map)['state'] == 1);
 
   Future<void> start({
     TargetPlatform platform = TargetPlatform.iOS,
     BleDevice? saved,
     bool explicitlyDisconnected = false,
+    bool withoutPairing = false,
   }) async {
     debugDefaultTargetPlatformOverride = platform;
     await t.runAsync(loadFonts);
@@ -115,7 +116,7 @@ class _App {
       dispatcher.clearAllTestValues();
       debugDefaultTargetPlatformOverride = null;
     });
-    if (saved == null) {
+    if (saved == null && !withoutPairing) {
       final pairing = session.connect(_ring);
       await t.pump();
       // Explicit app pairing can legitimately receive the menu before connected.
@@ -269,6 +270,9 @@ void main() {
       final originalDisconnects = app.called('disconnect').length;
       await app.link('connected');
       await app.session.disconnect();
+      expect(app.called('disconnect').last.arguments, {
+        'suppressAutoReconnect': true,
+      });
       await app.tap(find.byKey(const ValueKey('main-tab-2')));
       await app.tap(find.text('연결하기'));
       await app.emit('scanResult', _ring.toMap());
@@ -378,6 +382,42 @@ void main() {
     },
   );
 
+  testWidgets('first scan never pairs until a ring is selected and ready', (
+    t,
+  ) async {
+    final app = _App(t);
+    await app.start(withoutPairing: true);
+    await app.tap(find.byKey(const ValueKey('main-tab-2')));
+    await app.tap(find.text('연결하기'));
+    await app.emit('scanResult', _ring.toMap());
+    await app.emit('scanFinish');
+    await t.pumpAndSettle();
+    final prefs = await SharedPreferences.getInstance();
+    expect(app.called('initSDK').single.arguments, {
+      'suppressAutoReconnect': true,
+    });
+    expect(app.called('connectDevice'), isEmpty);
+    expect(app.called('reconnectDevice'), isEmpty);
+    expect(app.called('iOSSetBindedStatus'), isEmpty);
+    expect(prefs.getString('rwfit.binding.v1'), isNull);
+    await t.tap(find.text(_ring.name));
+    await t.pump();
+    expect(app.called('connectDevice'), hasLength(1));
+    expect(app.called('iOSSetBindedStatus'), isEmpty);
+    expect(prefs.getString('rwfit.binding.v1'), isNull);
+    await app.menu();
+    await t.pumpAndSettle();
+    expect(app.called('iOSSetBindedStatus').single.arguments, {
+      'isBinded': true,
+    });
+    expect(prefs.getString('rwfit.binding.v1'), isNotNull);
+    expect(prefs.getBool('rwfit.binding.manually-disconnected.v1'), isNull);
+    expect(app.session.ready, isTrue);
+    await app.emit('syncFinish');
+    await t.pumpAndSettle();
+    await app.disposeApp();
+  });
+
   testWidgets('an explicit disconnect survives a cold launch', (t) async {
     final app = _App(t);
     await app.start(saved: _ring, explicitlyDisconnected: true);
@@ -385,6 +425,18 @@ void main() {
     expect(app.session.userDisconnected, isTrue);
     expect(app.called('reconnectDevice'), isEmpty);
     expect(find.text('연결된 스마트링 없음'), findsOneWidget);
+    await app.tap(find.text('연결하기'));
+    expect(app.called('initSDK').single.arguments, {
+      'suppressAutoReconnect': true,
+    });
+    await app.emit('scanResult', _ring.toMap());
+    await app.emit('scanFinish');
+    await t.pumpAndSettle();
+    expect(find.text(_ring.name), findsOneWidget);
+    expect(app.called('reconnectDevice'), isEmpty);
+    expect(app.called('connectDevice'), isEmpty);
+    expect(app.called('iOSSetBindedStatus'), isEmpty);
+    await capture(t, 'picnique-passive-scan-ko');
     await app.disposeApp();
   });
 

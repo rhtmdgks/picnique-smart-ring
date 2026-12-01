@@ -20,7 +20,9 @@ class RwfitBle {
   // ==================== 初始化 ====================
 
   /// 初始化 SDK（应用启动时调用一次）。
-  Future<void> init() => callAsync('initSDK');
+  Future<void> init({bool suppressAutoReconnect = false}) => callAsync(
+    'initSDK', {if (suppressAutoReconnect) 'suppressAutoReconnect': true},
+  );
 
   Future<String> getSdkVersion() async =>
       (await callAsync('getSDKVersion'))['version'] as String;
@@ -47,7 +49,9 @@ class RwfitBle {
   Future<void> connect(BleDevice device) =>
       callAsync('connectDevice', device.toMap());
 
-  Future<void> disconnect() => callAsync('disconnect');
+  Future<void> disconnect({bool suppressAutoReconnect = false}) => callAsync(
+    'disconnect', {if (suppressAutoReconnect) 'suppressAutoReconnect': true},
+  );
 
   /// [iOS 专用] 设置绑定状态；Android no-op。
   Future<void> iosSetBindedStatus(bool isBinded) =>

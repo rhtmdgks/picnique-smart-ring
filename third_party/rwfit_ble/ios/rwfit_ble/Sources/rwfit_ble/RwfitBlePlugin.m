@@ -74,6 +74,9 @@
     NSString *m = call.method;
 
     if ([m isEqualToString:@"initSDK"]) {
+        if ([args[@"suppressAutoReconnect"] boolValue]) {
+            [DHBleCentralManager setBindedStatus:NO];
+        }
         [DHBleCentralManager setLogStatus:YES];
         [DHBleCentralManager initWithServiceUuids:@[]];
         [DHBleCentralManager shareInstance].connectDelegate = self;
@@ -90,6 +93,8 @@
     } else if ([m isEqualToString:@"isBleConnected"]) {
         [self ok:result extra:@{@"connected": [NSNumber numberWithBool:[DHBleCentralManager isConnected]]}];
     } else if ([m isEqualToString:@"startScan"]) {
+        // Discovery must not inherit a pending SDK auto-reconnect.
+        [self stopPendingAutoReconnect];
         [DHBleCentralManager shareInstance].connectDelegate = self;
         self.scanning = YES;
         [self.discoveredDevices removeAllObjects];
@@ -107,6 +112,10 @@
     } else if ([m isEqualToString:@"connectDevice"]) {
         [self connectDevice:args result:result];
     } else if ([m isEqualToString:@"disconnect"]) {
+        if ([args[@"suppressAutoReconnect"] boolValue]) {
+            [self stopPendingAutoReconnect];
+            [DHBleCentralManager setBindedStatus:NO];
+        }
         [DHBleCentralManager disconnectDevice];
         [self ok:result extra:nil];
     } else if ([m isEqualToString:@"reconnectDevice"]) {
@@ -714,6 +723,13 @@
     else {
         result(FlutterMethodNotImplemented);
     }
+}
+
+- (void)stopPendingAutoReconnect {
+    DHBleCentralManager *manager = [DHBleCentralManager shareInstance];
+    manager.isAutoReconnecting = NO;
+    [manager.reconnectTimeoutTimer invalidate];
+    manager.reconnectTimeoutTimer = nil;
 }
 
 - (void)connectDevice:(NSDictionary *)args result:(FlutterResult)result {

@@ -288,7 +288,12 @@ class RwfitSession extends ChangeNotifier {
         _operation!.completeError(StateError('History synchronization failed: $failure'));
       }
     }, onError: _recordError));
-    try { await _sdk.init(); } catch (e) { _recordError(e); rethrow; }
+    try {
+      await _sdk.init(suppressAutoReconnect: _userDisconnected || savedDevice == null);
+    } catch (e) {
+      _recordError(e);
+      rethrow;
+    }
   }
   void _recordError(Object e) { error = e.toString(); _changed(); }
 
@@ -362,7 +367,7 @@ class RwfitSession extends ChangeNotifier {
 
   Future<void> scan() async {
     if (_scanStarting || scanning) return;
-    if (_otaLocked || busy || _connecting || connected) {
+    if (_otaLocked || busy || _connecting || _recovering || connected) {
       throw StateError('스마트링 연결을 확인하거나 다른 작업이 끝난 뒤 다시 시도해 주세요.');
     }
     _scanStarting = true;
@@ -620,7 +625,8 @@ class RwfitSession extends ChangeNotifier {
       _changed();
     }
     void checkColdLaunch() {
-      if (fromColdLaunch && (_disposed || _userDisconnected || !_appForeground)) {
+      if (fromColdLaunch &&
+          (_disposed || _userDisconnected || !_appForeground || _pickerDepth > 0)) {
         throw StateError('Saved ring recovery was interrupted.');
       }
     }
@@ -681,6 +687,11 @@ class RwfitSession extends ChangeNotifier {
         throw StateError('스마트링 연결이 변경되었습니다.');
       }
       if (!fromColdLaunch) {
+        if (!reconnect && defaultTargetPlatform == TargetPlatform.iOS) {
+          // Only remember an app-selected ring after its own menu confirms
+          // the connection. A scan by itself must never create a binding.
+          await _sdk.iosSetBindedStatus(true).timeout(const Duration(seconds: 5));
+        }
         await prefs.setString(_bindingKey, jsonEncode(target.toMap()));
         await prefs.remove(_manualDisconnectKey);
       }
@@ -1028,7 +1039,7 @@ class RwfitSession extends ChangeNotifier {
         await prefs.setBool(_manualDisconnectKey, true);
       }
       await _sdk.stopScan();
-      await _sdk.disconnect();
+      await _sdk.disconnect(suppressAutoReconnect: rememberUserChoice);
       capabilities = null;
       device = null;
       battery = null;
