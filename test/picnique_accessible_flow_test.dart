@@ -1250,9 +1250,13 @@ void main() {
           activityYesterday.year != now.year) {
         await tap(find.byKey(const ValueKey('vital-calendar-previous-month')));
       }
-      await tap(find.byKey(ValueKey(
-        'vital-calendar-day-${activityYesterday.year}-${activityYesterday.month}-${activityYesterday.day}',
-      )));
+      await tap(
+        find.byKey(
+          ValueKey(
+            'vital-calendar-day-${activityYesterday.year}-${activityYesterday.month}-${activityYesterday.day}',
+          ),
+        ),
+      );
       expect(t.widget<ActivityGoalCard>(goal).steps, 4232);
       expect(t.widget<ActivityGoalCard>(goal).calories, 195500);
       expect(t.widget<ActivityGoalCard>(goal).distance, 2.41);
@@ -2227,7 +2231,14 @@ void main() {
       (21, 20, 70, 98, 31),
     ];
     for (final (hour, minute, bpm, oxygen, stress) in records) {
-      final at = DateTime(day.year, day.month, day.day, hour, minute);
+      final at = DateTime(
+        day.year,
+        day.month,
+        day.day,
+        hour,
+        minute,
+        hour == 21 ? 47 : 0,
+      );
       await db.insertHeartDetail(
         HeartDetailsCompanion.insert(date: at, bpm: bpm),
       );
@@ -2274,7 +2285,7 @@ void main() {
     }
 
     String reading() => t.widget<Text>(value).textSpan!.toPlainText();
-    String timeAt(DateTime date) => DateFormat.jms('ko').format(date);
+    String timeAt(DateTime date) => DateFormat.jm('ko').format(date);
     for (final (route, id, metric, unit, last, minimum, maximum) in [
       (
         '/health-heart-rate-detail',
@@ -2307,6 +2318,10 @@ void main() {
       expect(history.low, minimum);
       expect(history.high, maximum);
       expect(reading(), '$last  $unit');
+      expect(history.marks.last.start.second, 47);
+      final latestTime = timeAt(history.marks.last.start);
+      expect(t.widget<Text>(time).data, latestTime);
+      expect(t.getSemantics(plot).value, contains(latestTime));
       final summary = find.byKey(ValueKey('$id-stat-average'));
       void expectCenteredSummary() {
         final panel = find.ancestor(
@@ -2391,6 +2406,13 @@ void main() {
         expect(t.getRect(summary).left, greaterThan(0), reason: code);
         expect(t.getRect(summary).right, lessThan(320), reason: code);
         expect(t.getSize(plot).width, greaterThan(190), reason: code);
+        expect(
+          t.widget<Text>(time).data,
+          DateFormat.jm(
+            Localizations.localeOf(t.element(time)).toLanguageTag(),
+          ).format(history.marks.last.start),
+          reason: code,
+        );
         expect(t.takeException(), isNull, reason: '$metric: $code');
         expectCenteredSummary();
         if (metric == DataType.Stress && code == 'de') {

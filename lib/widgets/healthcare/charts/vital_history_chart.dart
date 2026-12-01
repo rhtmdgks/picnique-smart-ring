@@ -83,7 +83,7 @@ class _VitalHistoryChartState extends State<VitalHistoryChart> {
     final tr = PicniqueStrings.of(context).translate;
     final unit = tr(widget.unit);
     final dateFormat = DateFormat.MMMd(locale);
-    final clock = DateFormat.jms(locale).format;
+    final clock = DateFormat.jm(locale).format;
     final number = NumberFormat.decimalPattern(locale).format;
     String interval(DateTime a, DateTime end) {
       final b = DateTime(end.year, end.month, end.day - 1);

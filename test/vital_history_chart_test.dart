@@ -211,7 +211,8 @@ void main() {
       expect(find.byKey(const ValueKey('vital-plot')), findsNothing);
       final at = DateTime(day.year, day.month, day.day, 9, 23, 17);
       await show([VitalMark(at, at, 100, 100, 1)]);
-      expect(find.textContaining('9:23:17'), findsOneWidget);
+      expect(find.textContaining('9:23'), findsOneWidget);
+      expect(find.textContaining('9:23:17'), findsNothing);
       expect(
         t
             .widget<Text>(find.byKey(const ValueKey('vital-value')))
