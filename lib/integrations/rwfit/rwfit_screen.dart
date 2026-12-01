@@ -80,11 +80,7 @@ class _RwfitScreenState extends State<RwfitScreen> {
   String _name(BleDevice device) =>
       device.name.trim().isEmpty ? '(이름 없음)' : device.name;
 
-  Future<void> _connect(
-    BleDevice device, {
-    required bool fromRecent,
-    required bool useSavedTransport,
-  }) async {
+  Future<void> _connect(BleDevice device, {required bool fromRecent}) async {
     if (_pendingName != null || _starting) return;
     setState(() {
       _pendingName = _name(device);
@@ -105,7 +101,6 @@ class _RwfitScreenState extends State<RwfitScreen> {
     try {
       await session.connect(
         device,
-        reconnect: useSavedTransport,
         fromRecent: fromRecent,
         canStart: () => mounted && ModalRoute.of(context)?.isCurrent == true,
         onReady: closeIfConfirmed,
@@ -136,13 +131,11 @@ class _RwfitScreenState extends State<RwfitScreen> {
       final session = widget.session;
       String identityOf(BleDevice device) =>
           session.identity(device).trim().toLowerCase();
-      final discovered = {
+      final rows = {
         for (final device in session.devices) identityOf(device): device,
       };
       final saved = session.savedDevice;
       final savedIdentity = saved == null ? null : identityOf(saved);
-      final rows = {...discovered};
-      if (saved != null) rows.putIfAbsent(savedIdentity!, () => saved);
       final scanning = _starting || session.scanInProgress;
       final connecting = _pendingName != null;
       final preparing = connecting && session.preparingRecentConnection;
@@ -270,7 +263,6 @@ class _RwfitScreenState extends State<RwfitScreen> {
                       ? () => _connect(
                           entry.value,
                           fromRecent: entry.key == savedIdentity,
-                          useSavedTransport: !discovered.containsKey(entry.key),
                         )
                       : null,
                 ),

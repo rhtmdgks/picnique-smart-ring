@@ -56,9 +56,9 @@ class _App {
 
   Iterable<MethodCall> called(String name) =>
       methods.where((method) => method.method == name);
-  Iterable<MethodCall> get starts => called(
-    'controlHealthData',
-  ).where((call) => (call.arguments as Map)['state'] == 1);
+  Iterable<MethodCall> get starts =>
+      called('controlHealthData')
+          .where((call) => (call.arguments as Map)['state'] == 1);
 
   Future<void> start({
     TargetPlatform platform = TargetPlatform.iOS,
@@ -271,6 +271,7 @@ void main() {
       await app.session.disconnect();
       await app.tap(find.byKey(const ValueKey('main-tab-2')));
       await app.tap(find.text('연결하기'));
+      await app.emit('scanResult', _ring.toMap());
       final ring = find.text(_ring.name);
       expect(ring, findsOneWidget);
       await t.tap(ring);
@@ -289,10 +290,11 @@ void main() {
       );
       await app.link('disconnected', device: other);
       expect(find.text('연결 준비 중'), findsOneWidget);
-      expect(app.called('reconnectDevice'), isEmpty);
+      expect(app.called('connectDevice'), hasLength(1));
       await app.link('disconnected');
       await t.pump();
-      expect(app.called('reconnectDevice'), hasLength(1));
+      expect(app.called('connectDevice'), hasLength(originalConnects + 1));
+      expect(app.called('reconnectDevice'), isEmpty);
       expect(app.called('disconnect'), hasLength(originalDisconnects + 1));
       expect(find.text('연결 준비 중'), findsNothing);
       expect(find.text('스마트링 연결 중'), findsOneWidget);
@@ -313,6 +315,7 @@ void main() {
       await app.session.disconnect();
       await app.tap(find.byKey(const ValueKey('main-tab-2')));
       await app.tap(find.text('연결하기'));
+      await app.emit('scanResult', _ring.toMap());
       await t.tap(find.text(_ring.name));
       await t.pump();
       await t.pump(const Duration(seconds: 9));
@@ -321,7 +324,7 @@ void main() {
       expect(app.called('reconnectDevice'), isEmpty);
       await app.link('disconnected');
       await t.pump();
-      expect(app.called('reconnectDevice'), isEmpty);
+      expect(app.called('connectDevice'), hasLength(1));
       await app.disposeApp();
     },
   );
@@ -341,6 +344,17 @@ void main() {
         uuid: 'mock-ring-2',
         rssi: -55,
       );
+      expect(find.text(_ring.name), findsNothing);
+      expect(find.text('최근 연결한 기기'), findsNothing);
+      await app.emit('scanResult', second.toMap());
+      expect(find.text(_ring.name), findsNothing);
+      expect(find.text(second.name), findsOneWidget);
+      await app.emit('scanFinish');
+      await t.pumpAndSettle();
+      await capture(t, 'scan-only-recent-not-found-ko');
+      await app.tap(find.byKey(const ValueKey('rwfit-rescan-action')));
+      expect(find.text(second.name), findsNothing);
+      expect(find.text(_ring.name), findsNothing);
       await app.emit('scanResult', _ring.toMap());
       await app.emit('scanResult', second.toMap());
       expect(find.text(_ring.name), findsOneWidget);
