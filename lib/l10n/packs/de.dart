@@ -110,6 +110,9 @@ MAC 주소|MAC-Adresse
 스마트링 연결을 끊었습니다.|Die Verbindung zum Ring wurde getrennt.
 스마트링 검색 중|Ringe werden gesucht
 스마트링 연결 중|Verbindung zum Ring wird aufgebaut
+연결 준비 중|Verbindung wird vorbereitet
+이전 연결 정리가 끝나면 자동으로 연결해요.|Die Verbindung wird automatisch hergestellt, sobald die vorherige getrennt ist.
+이전 연결을 정리하지 못했어요. 잠시 후 다시 시도해 주세요.|Die vorherige Verbindung konnte nicht getrennt werden. Versuche es gleich noch einmal.
 스마트링을 찾았어요|Ring gefunden
 탐색을 마쳤어요|Suche abgeschlossen
 주변 기기 탐색|Geräte in der Nähe

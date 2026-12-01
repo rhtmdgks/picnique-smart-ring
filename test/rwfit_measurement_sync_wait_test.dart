@@ -259,6 +259,111 @@ void main() {
     );
   }
 
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets('$platform recent ring waits once for real disconnect', (
+      t,
+    ) async {
+      final app = _App(t);
+      await app.start(platform: platform);
+      final originalConnects = app.called('connectDevice').length;
+      final originalDisconnects = app.called('disconnect').length;
+      await app.link('connected');
+      await app.session.disconnect();
+      await app.tap(find.byKey(const ValueKey('main-tab-2')));
+      await app.tap(find.text('연결하기'));
+      final ring = find.text(_ring.name);
+      expect(ring, findsOneWidget);
+      await t.tap(ring);
+      await t.pump();
+      expect(find.text('연결 준비 중'), findsOneWidget);
+      expect(find.text('이전 연결 정리가 끝나면 자동으로 연결해요.'), findsOneWidget);
+      expect(app.called('reconnectDevice'), isEmpty);
+      expect(app.called('connectDevice'), hasLength(originalConnects));
+      await capture(t, 'recent-ring-preparing-${platform.name}-ko');
+      // A different peripheral's event must not release the request.
+      const other = BleDevice(
+        name: 'Other',
+        mac: '',
+        uuid: 'wrong-peer',
+        rssi: -50,
+      );
+      await app.link('disconnected', device: other);
+      expect(find.text('연결 준비 중'), findsOneWidget);
+      expect(app.called('reconnectDevice'), isEmpty);
+      await app.link('disconnected');
+      await t.pump();
+      expect(app.called('reconnectDevice'), hasLength(1));
+      expect(app.called('disconnect'), hasLength(originalDisconnects + 1));
+      expect(find.text('연결 준비 중'), findsNothing);
+      expect(find.text('스마트링 연결 중'), findsOneWidget);
+      await app.menu();
+      await t.pumpAndSettle();
+      expect(app.session.ready, isTrue);
+      expect(find.text('스마트링 연결'), findsNothing);
+      await app.disposeApp();
+    });
+  }
+
+  testWidgets(
+    'recent ring preparation reports timeout and never connects late',
+    (t) async {
+      final app = _App(t);
+      await app.start();
+      await app.link('connected');
+      await app.session.disconnect();
+      await app.tap(find.byKey(const ValueKey('main-tab-2')));
+      await app.tap(find.text('연결하기'));
+      await t.tap(find.text(_ring.name));
+      await t.pump();
+      await t.pump(const Duration(seconds: 9));
+      await t.pump();
+      expect(find.text('이전 연결을 정리하지 못했어요. 잠시 후 다시 시도해 주세요.'), findsOneWidget);
+      expect(app.called('reconnectDevice'), isEmpty);
+      await app.link('disconnected');
+      await t.pump();
+      expect(app.called('reconnectDevice'), isEmpty);
+      await app.disposeApp();
+    },
+  );
+
+  testWidgets(
+    'new search shows every SDK result once and marks the recent ring',
+    (t) async {
+      final app = _App(t);
+      await app.start();
+      await app.link('connected');
+      await app.session.disconnect();
+      await app.tap(find.byKey(const ValueKey('main-tab-2')));
+      await app.tap(find.text('연결하기'));
+      const second = BleDevice(
+        name: 'Second ring',
+        mac: '',
+        uuid: 'mock-ring-2',
+        rssi: -55,
+      );
+      await app.emit('scanResult', _ring.toMap());
+      await app.emit('scanResult', second.toMap());
+      expect(find.text(_ring.name), findsOneWidget);
+      expect(find.text(second.name), findsOneWidget);
+      expect(find.text('최근 연결한 기기'), findsOneWidget);
+      await capture(t, 'recent-ring-search-results-ko');
+      final tapTarget = find.byKey(
+        const ValueKey('rwfit-scan-device-mock-ring-2'),
+      );
+      await t.ensureVisible(tapTarget);
+      await t.tap(tapTarget);
+      await t.pump();
+      await t.pump();
+      expect(find.text('연결 준비 중'), findsNothing);
+      expect(app.called('connectDevice'), hasLength(2));
+      expect(app.called('reconnectDevice'), isEmpty);
+      await app.menu(second);
+      await t.pumpAndSettle();
+      expect(app.session.isReadyFor(second), isTrue);
+      await app.disposeApp();
+    },
+  );
+
   testWidgets('an explicit disconnect survives a cold launch', (t) async {
     final app = _App(t);
     await app.start(saved: _ring, explicitlyDisconnected: true);

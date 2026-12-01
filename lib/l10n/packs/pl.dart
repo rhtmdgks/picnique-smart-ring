@@ -110,6 +110,9 @@ MAC 주소|Adres MAC
 스마트링 연결을 끊었습니다.|Pierścień został rozłączony.
 스마트링 검색 중|Wyszukiwanie pierścieni
 스마트링 연결 중|Łączenie z pierścieniem
+연결 준비 중|Przygotowywanie połączenia
+이전 연결 정리가 끝나면 자동으로 연결해요.|Połączenie rozpocznie się automatycznie po zamknięciu poprzedniego.
+이전 연결을 정리하지 못했어요. 잠시 후 다시 시도해 주세요.|Nie udało się zamknąć poprzedniego połączenia. Spróbuj ponownie za chwilę.
 스마트링을 찾았어요|Znaleziono pierścień
 탐색을 마쳤어요|Wyszukiwanie zakończone
 주변 기기 탐색|Urządzenia w pobliżu

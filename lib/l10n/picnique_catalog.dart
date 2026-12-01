@@ -130,6 +130,9 @@ MAC 주소|MAC address|Dirección MAC|Endereço MAC|Indirizzo MAC|Adresse MAC
 스마트링 연결을 끊었습니다.|Ring disconnected.|Anillo desconectado.|Anel desconectado.|Anello disconnesso.|Bague déconnectée.
 스마트링 검색 중|Looking for rings|Buscando anillos|Buscando anéis|Ricerca degli anelli|Recherche de bagues
 스마트링 연결 중|Connecting to your ring|Conectando el anillo|Conectando o anel|Connessione all’anello|Connexion à votre bague
+연결 준비 중|Preparing to connect|Preparando la conexión|Preparando a conexão|Preparazione della connessione|Préparation de la connexion
+이전 연결 정리가 끝나면 자동으로 연결해요.|We’ll connect automatically once the previous connection has closed.|Nos conectaremos automáticamente al cerrar la conexión anterior.|A conexão será automática assim que a anterior for encerrada.|La connessione partirà automaticamente dopo la chiusura di quella precedente.|La connexion se fera automatiquement après la fermeture de la précédente.
+이전 연결을 정리하지 못했어요. 잠시 후 다시 시도해 주세요.|We couldn’t close the previous connection. Try again in a moment.|No se pudo cerrar la conexión anterior. Vuelve a intentarlo en un momento.|Não foi possível encerrar a conexão anterior. Tente novamente daqui a pouco.|Non è stato possibile chiudere la connessione precedente. Riprova tra poco.|Impossible de fermer la connexion précédente. Réessayez dans un instant.
 스마트링을 찾았어요|Ring found|Anillo localizado|Anel encontrado|Anello trovato|Bague détectée
 탐색을 마쳤어요|Search complete|Búsqueda finalizada|Busca concluída|Ricerca completata|Recherche terminée
 주변 기기 탐색|Nearby devices|Dispositivos cercanos|Dispositivos próximos|Dispositivi vicini|Appareils à proximité

@@ -21,6 +21,18 @@ class RingHistoryRefreshUnavailable implements Exception {
   final String message;
 }
 
+/// A recent-ring request could not safely pass the previous link's teardown.
+class RingReconnectPreparationTimeout implements Exception {
+  const RingReconnectPreparationTimeout();
+}
+
+class _RingDisconnectBarrier {
+  _RingDisconnectBarrier(this.target);
+  final BleDevice target;
+  final nativeDown = Completer<void>();
+  final commandDone = Completer<bool>();
+}
+
 /// RWFit-only session. Never shares a BLE connection with the legacy QRing bridge.
 /// Contract pinned to the SDK snapshot in Picnique Inc. (be17a8f306e19aa3de2e306c044d94e5d76c691f).
 class RwfitSession extends ChangeNotifier {
@@ -101,6 +113,9 @@ class RwfitSession extends ChangeNotifier {
   bool get recovering => _recovering;
   bool _disposed = false;
   bool _connecting = false;
+  _RingDisconnectBarrier? _recentDisconnect;
+  bool _preparingRecentConnection = false;
+  bool get preparingRecentConnection => _preparingRecentConnection;
   bool _requiresReconnect = false;
   Completer<void>? _readyWaiter;
   Completer<void>? _operation;
@@ -156,6 +171,15 @@ class RwfitSession extends ChangeNotifier {
       }
     }, onError: _scanStreamError));
     _subscriptions.add(_sdk.onConnectState.listen((event) {
+      final retiring = _recentDisconnect;
+      if (retiring != null &&
+          event.state == ConnectState.disconnected &&
+          !_differentPeer(retiring.target, event.uuid, event.mac)) {
+        if (!retiring.nativeDown.isCompleted) retiring.nativeDown.complete();
+        if (_userDisconnected && _operation?.isCompleted == false) {
+          _operation!.completeError(StateError('Device disconnected'));
+        }
+      }
       final target = device;
       if (_userDisconnected && (!_connecting || _launchRecoveryActive)) return;
       if (_launchRecoveryStarted && target == null && !_connecting) return;
@@ -523,6 +547,8 @@ class RwfitSession extends ChangeNotifier {
   Future<void> connect(
     BleDevice target, {
     bool reconnect = false,
+    bool fromRecent = false,
+    bool Function()? canStart,
     VoidCallback? onReady,
   }) async {
     if (_otaLocked) throw StateError('Firmware update owns this ring');
@@ -530,14 +556,51 @@ class RwfitSession extends ChangeNotifier {
       onReady?.call();
       return;
     }
+    if (_preparingRecentConnection) return;
+    final retiring = _recentDisconnect;
+    var previousLinkClosed = false;
+    if (fromRecent && retiring != null &&
+        identity(retiring.target).toLowerCase() == identity(target).toLowerCase()) {
+      _preparingRecentConnection = true;
+      _changed();
+      final watch = Stopwatch()..start();
+      const limit = Duration(seconds: 8);
+      try {
+        final accepted = await retiring.commandDone.future.timeout(limit);
+        if (canStart?.call() == false || _disposed) return;
+        if (!accepted) throw const RingReconnectPreparationTimeout();
+        await retiring.nativeDown.future.timeout(limit - watch.elapsed);
+        while (busy || _connecting || _recovering || _scanStarting) {
+          if (canStart?.call() == false || _disposed) return;
+          if (watch.elapsed >= limit) throw const RingReconnectPreparationTimeout();
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+        }
+        if (!identical(_recentDisconnect, retiring)) return;
+        _recentDisconnect = null;
+        previousLinkClosed = true;
+      } on TimeoutException {
+        if (canStart?.call() == false || _disposed) return;
+        throw const RingReconnectPreparationTimeout();
+      } finally {
+        _preparingRecentConnection = false;
+        _changed();
+      }
+    }
+    if (canStart?.call() == false || _disposed) return;
     _recoverySpent = false;
-    await _connect(target, reconnect: reconnect, onReady: onReady);
+    await _connect(
+      target,
+      reconnect: reconnect,
+      previousLinkClosed: previousLinkClosed,
+      onReady: onReady,
+    );
   }
 
   Future<void> _connect(
     BleDevice target, {
     required bool reconnect,
     bool fromColdLaunch = false,
+    bool previousLinkClosed = false,
     VoidCallback? onReady,
   }) async {
     if (_otaLocked || busy || _connecting || _scanStarting || _disposed) {
@@ -583,7 +646,7 @@ class RwfitSession extends ChangeNotifier {
         await _sdk.stopScan();
         _finishScan(completed: false);
       }
-      if (!fromColdLaunch && await _sdk.isConnected()) {
+      if (!fromColdLaunch && !previousLinkClosed && await _sdk.isConnected()) {
         // Auto-recovery cannot tear down a link that recovered meanwhile.
         if (_recovering) return;
         await _sdk.disconnect();
@@ -626,6 +689,7 @@ class RwfitSession extends ChangeNotifier {
         throw StateError('스마트링 연결이 변경되었습니다.');
       }
       savedDevice = target;
+      _recentDisconnect = null;
       _recoverEnabled = true;
       _userDisconnected = false;
       _changed();
@@ -697,6 +761,7 @@ class RwfitSession extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_bindingKey);
     savedDevice = null;
+    _recentDisconnect = null;
     _changed();
   }
   Future<void> refreshHistory({bool userInitiated = false, bool force = false}) {
@@ -940,6 +1005,13 @@ class RwfitSession extends ChangeNotifier {
   }
   Future<void> disconnect({bool rememberUserChoice = true}) async {
     if (_otaLocked) throw StateError('Firmware update owns this ring');
+    final oldLink = device;
+    final wasActive = state != ConnectState.disconnected &&
+        state != ConnectState.failed;
+    final teardown = rememberUserChoice && oldLink != null && wasActive
+        ? _RingDisconnectBarrier(oldLink)
+        : null;
+    if (teardown != null) _recentDisconnect = teardown;
     _userDisconnected = true;
     _clearBatteryLink();
     _recoverEnabled = false;
@@ -949,19 +1021,25 @@ class RwfitSession extends ChangeNotifier {
     if (_launchRecoveryActive && _readyWaiter?.isCompleted == false) {
       _readyWaiter!.completeError(StateError('Saved ring recovery was cancelled.'));
     }
-    _finishScan(completed: false);
-    if (rememberUserChoice) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_manualDisconnectKey, true);
+    try {
+      _finishScan(completed: false);
+      if (rememberUserChoice) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(_manualDisconnectKey, true);
+      }
+      await _sdk.stopScan();
+      await _sdk.disconnect();
+      capabilities = null;
+      device = null;
+      battery = null;
+      scanning = false;
+      state = ConnectState.disconnected;
+      if (teardown != null) teardown.commandDone.complete(true);
+      _changed();
+    } catch (_) {
+      if (teardown != null) teardown.commandDone.complete(false);
+      rethrow;
     }
-    await _sdk.stopScan();
-    await _sdk.disconnect();
-    capabilities = null;
-    device = null;
-    battery = null;
-    scanning = false;
-    state = ConnectState.disconnected;
-    _changed();
   }
   Future<void> close() async {
     try { await disconnect(rememberUserChoice: false); } finally {

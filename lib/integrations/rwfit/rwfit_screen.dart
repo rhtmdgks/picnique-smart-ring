@@ -1,7 +1,9 @@
 import '../../widgets/picnique_ui.dart';
 import '../../widgets/health_refresh_action.dart';
 import '../../widgets/setting/ring_figure.dart';
+
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -78,7 +80,11 @@ class _RwfitScreenState extends State<RwfitScreen> {
   String _name(BleDevice device) =>
       device.name.trim().isEmpty ? '(이름 없음)' : device.name;
 
-  Future<void> _connect(BleDevice device, {required bool saved}) async {
+  Future<void> _connect(
+    BleDevice device, {
+    required bool fromRecent,
+    required bool useSavedTransport,
+  }) async {
     if (_pendingName != null || _starting) return;
     setState(() {
       _pendingName = _name(device);
@@ -99,7 +105,9 @@ class _RwfitScreenState extends State<RwfitScreen> {
     try {
       await session.connect(
         device,
-        reconnect: saved,
+        reconnect: useSavedTransport,
+        fromRecent: fromRecent,
+        canStart: () => mounted && ModalRoute.of(context)?.isCurrent == true,
         onReady: closeIfConfirmed,
       );
       if (!mounted || _closedOnConnection) return;
@@ -107,6 +115,10 @@ class _RwfitScreenState extends State<RwfitScreen> {
         closeIfConfirmed();
       } else {
         setState(() => _failure = '연결에 실패했습니다. 다시 시도해 주세요.');
+      }
+    } on RingReconnectPreparationTimeout {
+      if (mounted && !_closedOnConnection) {
+        setState(() => _failure = '이전 연결을 정리하지 못했어요. 잠시 후 다시 시도해 주세요.');
       }
     } catch (_) {
       if (mounted && !_closedOnConnection) {
@@ -122,16 +134,24 @@ class _RwfitScreenState extends State<RwfitScreen> {
     animation: widget.session,
     builder: (context, _) {
       final session = widget.session;
-      final rows = <String, BleDevice>{
-        for (final device in session.devices) session.identity(device): device,
+      String identityOf(BleDevice device) =>
+          session.identity(device).trim().toLowerCase();
+      final discovered = {
+        for (final device in session.devices) identityOf(device): device,
       };
       final saved = session.savedDevice;
-      if (saved != null) rows.putIfAbsent(session.identity(saved), () => saved);
+      final savedIdentity = saved == null ? null : identityOf(saved);
+      final rows = {...discovered};
+      if (saved != null) rows.putIfAbsent(savedIdentity!, () => saved);
       final scanning = _starting || session.scanInProgress;
       final connecting = _pendingName != null;
+      final preparing = connecting && session.preparingRecentConnection;
+      final canChoose = !connecting && !_starting && !session.connecting;
       final scanError = session.scanError;
       final failure = _failure ?? scanError;
-      final status = connecting
+      final status = preparing
+          ? '연결 준비 중'
+          : connecting
           ? '스마트링 연결 중'
           : scanning
           ? '스마트링 검색 중'
@@ -158,24 +178,70 @@ class _RwfitScreenState extends State<RwfitScreen> {
             ),
             const SizedBox(height: 8),
             PicPanel(
+              color: preparing ? porcelain : panelColor,
               padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Center(child: RingFigure(width: 152)),
                   const SizedBox(height: 24),
-                  Semantics(
-                    liveRegion: true,
-                    child: LocalText(
-                      status,
-                      style: titleStyle.copyWith(
-                        fontSize: 24,
-                        letterSpacing: -.4,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (preparing) ...[
+                        ExcludeSemantics(
+                          child: SizedBox.square(
+                            dimension: 42,
+                            child: Center(
+                              child: MediaQuery.disableAnimationsOf(context)
+                                  ? const PicIcon(
+                                      sh.LucideIcons.hourglass,
+                                      color: plumInk,
+                                      size: 20,
+                                    )
+                                  : const sh.ComponentTheme(
+                                      data: sh.CircularProgressIndicatorTheme(
+                                        size: 32,
+                                        color: plum,
+                                        backgroundColor: Color(0xffc8b7d4),
+                                        strokeWidth: 3,
+                                      ),
+                                      child: sh.CircularProgressIndicator(),
+                                    ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: LocalText(
+                            status,
+                            style: titleStyle.copyWith(
+                              fontSize: 24,
+                              letterSpacing: -.4,
+                              color: preparing ? plumInk : null,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                   if (connecting && _pendingName != null)
-                    Text(_pendingName!, style: detailStyle),
+                    Text(
+                      _pendingName!,
+                      style: detailStyle.copyWith(
+                        color: preparing ? mutedPlum : null,
+                      ),
+                    ),
+                  if (preparing) ...[
+                    const SizedBox(height: 8),
+                    LocalText(
+                      '이전 연결 정리가 끝나면 자동으로 연결해요.',
+                      style: detailStyle.copyWith(color: mutedPlum),
+                    ),
+                  ],
                   if (failure != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -194,24 +260,20 @@ class _RwfitScreenState extends State<RwfitScreen> {
                 style: detailStyle,
               )
             else
-              Column(
-                children: [
-                  for (final device in rows.values)
-                    _ScanResult(
-                      device: device,
-                      name: _name(device),
-                      saved:
-                          saved != null &&
-                          session.identity(saved) == session.identity(device),
-                      onPressed: connecting || _starting || session.connecting
-                          ? null
-                          : () => _connect(
-                              device,
-                              saved: !session.devices.contains(device),
-                            ),
-                    ),
-                ],
-              ),
+              for (final entry in rows.entries)
+                _ScanResult(
+                  key: ValueKey('rwfit-scan-device-${entry.key}'),
+                  device: entry.value,
+                  name: _name(entry.value),
+                  saved: entry.key == savedIdentity,
+                  onPressed: canChoose
+                      ? () => _connect(
+                          entry.value,
+                          fromRecent: entry.key == savedIdentity,
+                          useSavedTransport: !discovered.containsKey(entry.key),
+                        )
+                      : null,
+                ),
             const sh.Divider(),
           ],
         ),
@@ -222,6 +284,7 @@ class _RwfitScreenState extends State<RwfitScreen> {
 
 class _ScanResult extends StatelessWidget {
   const _ScanResult({
+    super.key,
     required this.device,
     required this.name,
     required this.saved,
@@ -255,7 +318,11 @@ class _ScanResult extends StatelessWidget {
         : '${device.rssi} dBm';
     return Semantics(
       button: true,
-      label: hasMac ? '$displayName, $macLabel, $mac, $status' : displayName,
+      label: hasMac
+          ? '$displayName, $macLabel, $mac, $status'
+          : saved
+          ? '$displayName, $status'
+          : displayName,
       enabled: onPressed != null,
       onTap: onPressed,
       excludeSemantics: true,
@@ -275,10 +342,8 @@ class _ScanResult extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(displayName, style: rowStyle),
-                      if (hasMac) ...[
-                        Text('$macLabel: $mac', style: detailStyle),
-                        Text(status, style: detailStyle),
-                      ],
+                      if (hasMac) Text('$macLabel: $mac', style: detailStyle),
+                      if (hasMac || saved) Text(status, style: detailStyle),
                     ],
                   ),
                 ),
