@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
@@ -24,6 +25,15 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       SharedPreferences.setMockInitialValues({});
+      const healthChannel = MethodChannel('picnique/apple_health');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(healthChannel, (call) async {
+        expect(call.method, 'status');
+        return {'available': true, 'hr': 'unknown', 'bo': 'unknown'};
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(healthChannel, null),
+      );
       if (const bool.fromEnvironment('PICNIQUE_RENDER')) {
         await tester.runAsync(loadFonts);
       }
@@ -64,6 +74,7 @@ void main() {
         await tester.tap(health);
         await tester.pumpAndSettle();
         expect(find.byType(AppleHealthScreen), findsOneWidget);
+        await capture(tester, 'apple-health-ios');
       }
     });
   }
