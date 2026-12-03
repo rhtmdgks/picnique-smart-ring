@@ -1,7 +1,12 @@
+import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/ring_backend.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_history_store.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_session.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/user_setting.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/apple_health_screen.dart';
@@ -25,6 +30,14 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       SharedPreferences.setMockInitialValues({});
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final ring = RwfitSession(store: RwfitHistoryStore(db));
+      RingBackend.rwfit = ring;
+      addTearDown(() async {
+        RingBackend.rwfit = null;
+        ring.dispose();
+        await db.close();
+      });
       const healthChannel = MethodChannel('picnique/apple_health');
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(healthChannel, (call) async {
@@ -64,6 +77,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(RingBatteryAlertRow), findsOneWidget);
+      expect(find.text('링 배터리 부족 알림'), findsOneWidget);
       final health = find.text('Apple 건강');
       expect(
         health,
