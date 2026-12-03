@@ -11,6 +11,9 @@ import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/apple_health_screen.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
 
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/ring_backend.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_session.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('every supported locale covers every settings state', () {
@@ -131,6 +134,74 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('먼저 내 링을 연결해 주세요.'), findsOneWidget);
       expect(calls, isNot(contains('export')));
+    },
+  );
+  test(
+    'export action crosses the native bridge with only the permitted ring sample and sends no raw identifiers',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final store = RwfitHistoryStore(db);
+      final session = RwfitSession(store: store);
+      RingBackend.rwfit = session;
+      addTearDown(() async {
+        RingBackend.rwfit = null;
+        session.dispose();
+        await db.close();
+      });
+      session.savedDevice = const BleDevice(
+        name: 'Test ring',
+        mac: '',
+        uuid: 'synthetic-ring-key',
+        rssi: -55,
+      );
+      await store.save(
+        'synthetic-ring-key',
+        SyncResult(
+          type: 'bo',
+          data: [
+            {
+              'items': [
+                {'time': 100, 'bloodOxy': 97},
+              ],
+            },
+          ],
+        ),
+      );
+      await store.save(
+        'other',
+        SyncResult(
+          type: 'bo',
+          data: [
+            {
+              'items': [
+                {'time': 200, 'bloodOxy': 88},
+              ],
+            },
+          ],
+        ),
+      );
+      final exports = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (c) async {
+        if (c.method == 'status') {
+          return {'available': true, 'hr': 'denied', 'bo': 'authorized'};
+        }
+        if (c.method == 'export') {
+          exports.add(c.arguments);
+          return true;
+        }
+        fail('No prompt or read method should be called');
+      });
+      final service = const RingAppleHealthService();
+      expect(await service.exportLatest(), AppleHealthExport.synced);
+      expect(await service.exportLatest(), AppleHealthExport.synced);
+      expect(exports.length, 2);
+      expect(exports.first, exports.last);
+      final sample = (exports.first as List).single as Map;
+      expect(sample['kind'], 'bo');
+      expect(sample['value'], 97);
+      expect(sample['seconds'], 100);
+      expect(sample['syncId'], matches(RegExp(r'^[a-f0-9]{64}$')));
+      expect(sample.keys.toSet(), {'kind', 'value', 'seconds', 'syncId'});
     },
   );
   testWidgets('unavailable device does not present permissions or export', (
