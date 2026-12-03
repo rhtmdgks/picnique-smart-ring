@@ -163,8 +163,9 @@ class BatteryNotificationService {
         if (channels?.any(
               (c) => c.id == _lowChannelId && c.importance == Importance.none,
             ) ==
-            true)
+            true) {
           return false;
+        }
       }
       return true;
     }

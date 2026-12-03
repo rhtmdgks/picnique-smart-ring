@@ -25,9 +25,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messages = <MethodCall>[];
   var grant = true;
+  var mutedChannel = false;
   var failPosting = false;
   void setup(WidgetTester t, TargetPlatform platform) {
     messages.clear();
+    mutedChannel = false;
     grant = true;
     failPosting = false;
     debugDefaultTargetPlatformOverride = platform;
@@ -50,7 +52,21 @@ void main() {
         'areNotificationsEnabled' ||
         'requestNotificationsPermission' ||
         'requestPermissions' => grant,
-        'getNotificationChannels' => [],
+        'getNotificationChannels' => [
+          if (mutedChannel)
+            {
+              'id': 'battery_low_alert',
+              'name': 'Battery',
+              'importance': 0,
+              'showBadge': false,
+              'bypassDnd': false,
+              'playSound': false,
+              'enableVibration': false,
+              'enableLights': false,
+              'ledColor': 0,
+              'audioAttributesUsage': 5,
+            },
+        ],
         'initialize' => true,
         'show' when failPosting => throw PlatformException(code: 'unavailable'),
         _ => null,
@@ -94,6 +110,12 @@ void main() {
           stillConnected: () => false,
         );
         expect(shows(), 0);
+        if (platform == TargetPlatform.android) {
+          mutedChannel = true;
+          await level(19);
+          expect(shows(), 0);
+          mutedChannel = false;
+        }
         await Future.wait([level(20), level(20), level(18), level(1)]);
         expect(shows(), 1);
         final body =
