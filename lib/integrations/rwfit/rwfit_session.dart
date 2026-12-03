@@ -1,4 +1,5 @@
 import '../../services/ring_session_arbiter.dart';
+import '../../services/battery_notification_service.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
@@ -491,6 +492,10 @@ class RwfitSession extends ChangeNotifier {
           return;
         }
         battery = power;
+        unawaited(BatteryNotificationService.onBatteryLevel(power,
+          ring: identity(link), stillConnected: () => !_disposed &&
+              ready && !_userDisconnected && epoch == _connectionEpoch &&
+              identical(link, device)));
       } catch (_) {
         // A transient failure cannot erase this link's last good value.
       } finally {

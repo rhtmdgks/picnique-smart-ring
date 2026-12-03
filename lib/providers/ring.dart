@@ -137,8 +137,9 @@ class Ring with ChangeNotifier {
       );
     }
 
-    if (normalized != null && !_isCharging) {
-      BatteryNotificationService.onBatteryLevel(normalized);
+    if (normalized != null && !_isCharging && _isConnected && _batteryFromRealtime) {
+      BatteryNotificationService.onBatteryLevel(normalized,
+          stillConnected: () => _isConnected && !_isCharging);
     }
   }
 

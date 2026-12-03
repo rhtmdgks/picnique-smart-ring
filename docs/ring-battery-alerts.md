@@ -1,0 +1,9 @@
+# Ring battery alerts (RWFit default)
+
+Settings → Device management → Low ring battery alert. This is an opt-in **local phone notification**, not a remote push service. It requires the OS permission/channel to allow notifications. No readings are uploaded. The setting is off for new installs and upgrades from the former automatically enabled legacy preference.
+
+A validated power query result for the active ready ring at 0–20% starts one low-battery episode. It is rearmed only when that ring is observed at 25% or more. Duplicate and declining samples, reconnect and app restarts do not repeat it. Alert history is stored locally per pseudonymous device key. No ring identifier or health metric appears in the alert. A disabled OS permission or failed post does not consume the episode.
+
+The app reuses the SDK's normal serialized read on connection, foreground resume and battery-change hints. It does not start a second BLE session, poll a disconnected device, or schedule an alarm based on an estimated discharge time. A fresh reading is necessary. The app cannot guarantee real-time warnings while force-quit or suspended; the next valid reading can trigger the alert. Delivery style can also be controlled by iOS Focus or Android notification settings.
+
+Device acceptance: turn on in Settings, approve the system prompt, obtain a real low reading while connected; confirm alert appears once and the handset does not show raw device IDs. On Android, also mute the low-battery channel only, restore it and obtain a fresh low reading; on iOS repeat with Focus disabled to check the foreground banner. Further discharge must not alert again until a real rearm reading. Test with new install, upgrade and permission denial; no alert should be shown until explicitly enabled. Hardware delivery is separate from the automated method-channel tests.

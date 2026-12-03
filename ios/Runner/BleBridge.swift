@@ -103,11 +103,11 @@ enum IosPendingHealthQueue {
 }
 
 enum IosRingBackgroundAlertPrefs {
-  private static let enabledKey = "flutter.battery_low_alert_enabled"
+  private static let enabledKey = "flutter.picnique.ring-alerts.opt-in.v2"
 
   static var isBatteryLowAlertEnabled: Bool {
     let d = UserDefaults.standard
-    if d.object(forKey: enabledKey) == nil { return true }
+    if d.object(forKey: enabledKey) == nil { return false }
     return d.bool(forKey: enabledKey)
   }
 }

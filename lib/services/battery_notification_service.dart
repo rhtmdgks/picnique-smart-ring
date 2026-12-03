@@ -1,4 +1,11 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+
+import '../l10n/picnique_locale.dart';
+import 'ring_battery_alert_copy.dart';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_charging_live_activity.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,7 +14,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 class BatteryNotificationService {
   BatteryNotificationService._();
 
-  static const prefsKeyEnabled = 'battery_low_alert_enabled';
+  // v1 was automatically written true on startup, so it is not user consent.
+  static const prefsKeyEnabled = 'picnique.ring-alerts.opt-in.v2';
   static const lowThreshold = 20;
   static const resetThreshold = 25;
   static const fullChargeThreshold = 95;
@@ -25,16 +33,33 @@ class BatteryNotificationService {
       FlutterLocalNotificationsPlugin();
 
   static bool _initialized = false;
-  static int? _lastNotifiedLevel;
+  static Future<void>? _initializing;
+  static Future<void>? _queued;
+  static Future<void> _serialize(Future<void> Function() action) {
+    final next = (_queued ?? Future<void>.value()).then((_) => action());
+    final tail = next.catchError((Object _) {});
+    _queued = tail;
+    return next.whenComplete(() {
+      if (identical(_queued, tail)) _queued = null;
+    });
+  }
+
+  static String _episode(String ring) =>
+      'picnique.ring-alerts.low.v2.${sha256.convert(utf8.encode(ring.trim().toLowerCase()))}';
   static bool? _lastChargingState;
   static int? _lastChargingProgressLevel;
   static DateTime? _lastChargingProgressAt;
   static bool _fullChargeNotified = false;
 
-  static Future<void> initialize() async {
-    if (_initialized) return;
+  static Future<void> initialize() {
+    if (_initialized) return Future.value();
+    return _initializing ??= _initialize().whenComplete(
+      () => _initializing = null,
+    );
+  }
 
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+  static Future<void> _initialize() async {
+    const android = AndroidInitializationSettings('ic_ring_battery_alert');
     const ios = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
@@ -73,25 +98,18 @@ class BatteryNotificationService {
 
   static Future<bool> isEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(prefsKeyEnabled) ?? true;
+    return prefs.getBool(prefsKeyEnabled) ?? false;
   }
 
-  /// 반지 연결·백그라운드 keepalive 전 배터리 부족 푸시를 켜고 권한을 요청한다.
-  static Future<void> ensureReadyForBackgroundAlerts() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!prefs.containsKey(prefsKeyEnabled)) {
-      await prefs.setBool(prefsKeyEnabled, true);
-    }
-    if (prefs.getBool(prefsKeyEnabled) ?? true) {
-      await requestNotificationPermission();
-    }
-  }
+  /// Link/reconnect alone must never prompt for notification permission.
+  static Future<void> ensureReadyForBackgroundAlerts() => initialize();
 
-  static Future<void> setEnabled(bool enabled) async {
+  static Future<void> setEnabled(bool enabled) => _serialize(() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(prefsKeyEnabled, enabled);
+    if (!await prefs.setBool(prefsKeyEnabled, enabled)) {
+      throw StateError('Unable to save the notification preference');
+    }
     if (!enabled) {
-      _lastNotifiedLevel = null;
       _lastChargingState = null;
       _lastChargingProgressLevel = null;
       _lastChargingProgressAt = null;
@@ -100,9 +118,10 @@ class BatteryNotificationService {
       await _plugin.cancel(_chargingNotificationId);
       await _plugin.cancel(_fullChargeNotificationId);
     }
-  }
+  });
 
   static Future<bool> requestNotificationPermission() async {
+    await initialize();
     final android = _plugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
@@ -119,23 +138,35 @@ class BatteryNotificationService {
     if (ios != null) {
       final result = await ios.requestPermissions(
         alert: true,
-        badge: true,
+        badge: false,
         sound: true,
       );
       return result ?? false;
     }
 
-    return true;
+    return false;
   }
 
-  static Future<bool> hasNotificationPermission() async {
+  static Future<bool> hasNotificationPermission({
+    bool lowChannel = false,
+  }) async {
     final android = _plugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
     if (android != null) {
-      final enabled = await android.areNotificationsEnabled();
-      return enabled ?? false;
+      if (await android.areNotificationsEnabled() != true) return false;
+      if (lowChannel) {
+        // Android 8+: allow the user to mute just this channel even when app
+        // notifications overall are on. Below Android 8 the list is empty.
+        final channels = await android.getNotificationChannels();
+        if (channels?.any(
+              (c) => c.id == _lowChannelId && c.importance == Importance.none,
+            ) ==
+            true)
+          return false;
+      }
+      return true;
     }
 
     final ios = _plugin
@@ -147,27 +178,67 @@ class BatteryNotificationService {
       return settings?.isEnabled ?? false;
     }
 
-    return true;
+    return false;
   }
 
-  static Future<void> onBatteryLevel(int? battery) async {
-    if (battery == null) return;
-    if (!await isEnabled()) return;
-    if (battery > lowThreshold) {
-      if (battery >= resetThreshold) {
-        _lastNotifiedLevel = null;
-      }
+  /// Called only with a valid SDK reading from the current link. Persist the
+  /// low episode per ring so another tab, reconnect, or process restart cannot
+  /// ring again until a fresh reading reaches the recovery threshold.
+  static Future<void> onBatteryLevel(
+    int? battery, {
+    String ring = 'legacy',
+    bool Function()? stillConnected,
+  }) async {
+    if (battery == null ||
+        battery < 0 ||
+        battery > 100 ||
+        ring.trim().isEmpty) {
       return;
     }
-
-    if (_lastNotifiedLevel != null && battery >= _lastNotifiedLevel!) {
-      return;
+    try {
+      await _serialize(() async {
+        if (stillConnected?.call() == false) return;
+        final prefs = await SharedPreferences.getInstance();
+        final key = _episode(ring);
+        final latched = prefs.getBool(key) ?? false;
+        if (battery >= resetThreshold) {
+          if (latched) await prefs.remove(key);
+          return;
+        }
+        if (battery > lowThreshold ||
+            latched ||
+            prefs.getBool(prefsKeyEnabled) != true) {
+          return;
+        }
+        await initialize();
+        if (!await hasNotificationPermission(lowChannel: true) ||
+            stillConnected?.call() == false) {
+          return;
+        }
+        final preferred =
+            prefs.getString(PicniqueLanguage.preferenceKey) ??
+            PicniqueLanguage.resolveDeviceLocales(
+              PlatformDispatcher.instance.locales,
+              PicniqueLanguage.supportedLocales,
+            ).languageCode;
+        // Arm before posting to survive process death after delivery.
+        if (!await prefs.setBool(key, true)) return;
+        try {
+          if (stillConnected?.call() == false) {
+            await prefs.remove(key);
+            return;
+          }
+          await _showLowBatteryAlert(battery, ringBatteryAlertCopy(preferred));
+        } catch (_) {
+          await prefs.remove(
+            key,
+          ); // OS submission failed; allow the next real reading to retry.
+          rethrow;
+        }
+      });
+    } catch (e) {
+      debugPrint('[BATTERY_ALERT] delivery unavailable: ${e.runtimeType}');
     }
-
-    if (!await hasNotificationPermission()) return;
-
-    await _showLowBatteryAlert(battery);
-    _lastNotifiedLevel = battery;
   }
 
   static Future<void> onChargingState({
@@ -231,8 +302,7 @@ class BatteryNotificationService {
         : now.difference(lastAt);
 
     // Live Activity / Live Update: update more frequently than old banners.
-    final shouldUpdateSurface =
-        levelDelta >= 1 || timeElapsed.inMinutes >= 1;
+    final shouldUpdateSurface = levelDelta >= 1 || timeElapsed.inMinutes >= 1;
     if (shouldUpdateSurface) {
       await RingChargingLiveActivity.sync(
         isCharging: true,
@@ -252,31 +322,32 @@ class BatteryNotificationService {
     }
   }
 
-  static Future<void> _showLowBatteryAlert(int battery) async {
-    try {
-      await _plugin.show(
-        _lowNotificationId,
-        '스마트링 배터리 부족',
-        '배터리가 $battery%입니다. 충전해 주세요.',
-        const NotificationDetails(
-          android: AndroidNotificationDetails(
-            _lowChannelId,
-            _lowChannelName,
-            channelDescription: '스마트링 배터리가 부족할 때 알려줍니다.',
-            importance: Importance.high,
-            priority: Priority.high,
-            icon: '@mipmap/ic_launcher',
-          ),
-          iOS: DarwinNotificationDetails(
-            presentAlert: true,
-            presentBadge: true,
-            presentSound: true,
-          ),
+  static Future<void> _showLowBatteryAlert(
+    int battery,
+    RingBatteryAlertCopy copy,
+  ) async {
+    await _plugin.show(
+      _lowNotificationId,
+      copy.title,
+      copy.body.replaceAll('{n}', '$battery'),
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _lowChannelId,
+          _lowChannelName,
+          channelDescription: '스마트링 배터리가 부족할 때 알려줍니다.',
+          importance: Importance.high,
+          priority: Priority.high,
+          icon: 'ic_ring_battery_alert',
         ),
-      );
-    } catch (e) {
-      debugPrint('[BATTERY_ALERT] show failed: $e');
-    }
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: false,
+          presentBanner: true,
+          presentList: true,
+          presentSound: true,
+        ),
+      ),
+    );
   }
 
   static Future<void> _showFullChargeAlert(int battery) async {
@@ -292,7 +363,7 @@ class BatteryNotificationService {
             channelDescription: '스마트링 충전 상태를 알려줍니다.',
             importance: Importance.high,
             priority: Priority.high,
-            icon: '@mipmap/ic_launcher',
+            icon: 'ic_ring_battery_alert',
           ),
           iOS: DarwinNotificationDetails(
             presentAlert: true,

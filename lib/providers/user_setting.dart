@@ -69,10 +69,7 @@ class UserSetting with ChangeNotifier {
   Future<void> loadFromPrefs() async {
     final prefs = await SharedPreferences.getInstance();
     _activityGoals = DailyActivityGoals._fromPrefs(prefs.get(_kActivityGoals));
-    _isChargeAlarmOn = prefs.getBool(_kChargeAlarm) ?? true;
-    if (!prefs.containsKey(_kChargeAlarm)) {
-      await prefs.setBool(_kChargeAlarm, true);
-    }
+    _isChargeAlarmOn = prefs.getBool(_kChargeAlarm) ?? false;
     _loaded = true;
     notifyListeners();
   }
@@ -106,8 +103,8 @@ class UserSetting with ChangeNotifier {
       if (!granted) return false;
     }
 
-    _isChargeAlarmOn = enabled;
     await BatteryNotificationService.setEnabled(enabled);
+    _isChargeAlarmOn = enabled;
     notifyListeners();
     return true;
   }
