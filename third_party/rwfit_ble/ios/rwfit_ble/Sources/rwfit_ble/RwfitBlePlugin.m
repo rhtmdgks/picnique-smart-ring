@@ -18,6 +18,9 @@
 @property (nonatomic, assign) BOOL forwardHealthSyncEvents;
 @property (nonatomic, assign) BOOL bindingCleared;
 @property (nonatomic, assign) NSUInteger bindingGeneration;
+@property (nonatomic, copy) NSString *connectedUUID;
+@property (nonatomic, copy) NSString *menuUUID;
+@property (nonatomic, assign) NSUInteger menuGeneration;
 // Main queue only; nil after a terminal callback. Never overlap writes to the same ring.
 @property (nonatomic, copy) NSUUID *otaAttempt;
 @property (nonatomic, assign) NSUInteger otaBindingGeneration;
@@ -118,11 +121,44 @@
         }
         [DHBleCentralManager disconnectDevice];
         [self ok:result extra:nil];
+    } else if ([m isEqualToString:@"resumeConnectedRing"]) {
+        NSString *expected = [self stringValue:args[@"uuid"]];
+        BOOL samePeer = !self.bindingCleared && [DHBleCentralManager isConnected] &&
+            [self uuid:expected matches:self.connectedUUID] &&
+            [self uuid:expected matches:[DHBleCentralManager currentBindedUUID]];
+        NSMutableDictionary *reply = [@{@"samePeer": @(samePeer)} mutableCopy];
+        if (samePeer) {
+            [DHBleCentralManager shareInstance].connectDelegate = self;
+            [self registerObserversIfNeeded];
+            if ([args[@"readCapabilities"] boolValue] && self.deviceFuncModel &&
+                self.menuGeneration == self.bindingGeneration &&
+                [self uuid:expected matches:self.menuUUID]) {
+                reply[@"menu"] = @{
+                    @"uuid": expected,
+                    @"supportMenu": [self supportMenuDictionary:self.deviceFuncModel]
+                };
+            }
+        }
+        [self ok:result extra:reply];
     } else if ([m isEqualToString:@"reconnectDevice"]) {
         // The vendor reconnect API has no target argument: it uses its own
         // saved binding. Never let that binding attach a different ring.
         NSString *expected = [self stringValue:args[@"uuid"]];
         NSString *bound = [DHBleCentralManager currentBindedUUID];
+        if ([args[@"recoverPeer"] boolValue]) {
+            if (![self uuid:expected matches:bound]) {
+                [self fail:result code:-2 msg:@"saved ring could not be verified"];
+                return;
+            }
+            if ([DHBleCentralManager isConnected]) {
+                if ([self uuid:expected matches:self.connectedUUID]) {
+                    [self ok:result extra:nil];
+                } else {
+                    [self fail:result code:-2 msg:@"connected ring could not be verified"];
+                }
+                return;
+            }
+        }
         if (expected.length > 0 && bound.length > 0 &&
             [expected caseInsensitiveCompare:bound] != NSOrderedSame) {
             [self fail:result code:-2 msg:@"saved ring does not match the SDK binding"];
@@ -725,6 +761,11 @@
     }
 }
 
+- (BOOL)uuid:(NSString *)expected matches:(NSString *)actual {
+    return expected.length > 0 && actual.length > 0 &&
+        [expected caseInsensitiveCompare:actual] == NSOrderedSame;
+}
+
 - (void)stopPendingAutoReconnect {
     DHBleCentralManager *manager = [DHBleCentralManager shareInstance];
     manager.isAutoReconnecting = NO;
@@ -1034,12 +1075,18 @@
     if (self.bindingCleared) return;
     self.scanning = NO;
     [self cancelScanTimeout];
+    self.connectedUUID = peripheral.identifier.UUIDString;
+    // A new link needs its own capability event.
+    self.menuUUID = nil;
+    self.deviceFuncModel = nil;
     [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"connected" peripheral:peripheral extra:nil]];
 }
 
 - (void)centralManagerDidFunctionMenu:(DeviceFuncV2Model *)deviceFuncModel peripheral:(DHPeripheralModel *)peripheral {
     if (self.bindingCleared) return;
     self.deviceFuncModel = deviceFuncModel;
+    self.menuUUID = [self peripheralUUID:peripheral];
+    self.menuGeneration = self.bindingGeneration;
     [self fire:@"rwfit:functionMenu" data:@{
         @"state": @"ready",
         @"name": peripheral.name ?: @"",
@@ -1050,7 +1097,12 @@
 }
 
 - (void)centralManagerDidDisconnectPeripheral:(CBPeripheral *)peripheral {
-    self.deviceFuncModel = nil;
+    if (self.connectedUUID == nil ||
+        [self uuid:self.connectedUUID matches:peripheral.identifier.UUIDString]) {
+        self.connectedUUID = nil;
+        self.menuUUID = nil;
+        self.deviceFuncModel = nil;
+    }
     self.scanning = NO;
     [self cancelScanTimeout];
     [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"disconnected" peripheral:peripheral extra:nil]];

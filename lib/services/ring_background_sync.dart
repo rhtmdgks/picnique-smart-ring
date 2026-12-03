@@ -19,6 +19,7 @@ class RingSyncController with ChangeNotifier {
   final _session = RingBackend.rwfit;
   final _arbiter = RingSessionArbiter.instance;
   bool _startupRequested = false;
+  int _lastRecoveryRevision = 0;
   bool _pending = false;
   bool _foreground = true;
   bool _active = true;
@@ -83,6 +84,10 @@ class RingSyncController with ChangeNotifier {
   void _onRwfit() {
     final session = _session;
     if (session == null) return;
+    if (_lastRecoveryRevision != session.recoveryRevision) {
+      _lastRecoveryRevision = session.recoveryRevision;
+      requestHealthcareEntryRefresh();
+    }
     final next = session.syncing
         ? RingSyncStatus.syncing
         : session.syncError != null

@@ -47,13 +47,15 @@ class RealTimeDataCard extends StatefulWidget {
 class _RealTimeDataCardState extends State<RealTimeDataCard> {
   bool _measuring = false;
   bool _waitingForHistory = false;
+  bool _waitingForLink = false;
   final _cancelled = ValueNotifier(false);
   String? _feedback;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (ModalRoute.isCurrentOf(context) == false && _waitingForHistory) {
+    if (ModalRoute.isCurrentOf(context) == false &&
+        (_waitingForHistory || _waitingForLink)) {
       _cancelled.value = true;
     }
   }
@@ -99,7 +101,8 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
 
     final ring = context.read<Ring>();
     final rwfit = RingBackend.rwfit;
-    if (!(rwfit?.ready ?? ring.isConnected) ||
+    final waitingForLink = rwfit?.waitingForSavedRingReady ?? false;
+    if (!(rwfit?.ready ?? ring.isConnected) && !waitingForLink ||
         (rwfit?.userDisconnected ?? false)) {
       _report(_notReadyMessage(ring));
       return;
@@ -110,6 +113,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
       _feedback = null;
       _measuring = true;
       _waitingForHistory = rwfit?.measurementIsWaitingOnHistory ?? false;
+      _waitingForLink = waitingForLink;
     });
     try {
       if (!RingBackend.isRwfit && !ring.sdkReady) {
@@ -143,8 +147,11 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
             isVisible: () =>
                 mounted && ModalRoute.of(context)?.isCurrent != false,
             onStarting: () {
-              if (mounted && _waitingForHistory) {
-                setState(() => _waitingForHistory = false);
+              if (mounted && (_waitingForHistory || _waitingForLink)) {
+                setState(() {
+                  _waitingForHistory = false;
+                  _waitingForLink = false;
+                });
               }
             },
           );
@@ -193,6 +200,7 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
         setState(() {
           _measuring = false;
           _waitingForHistory = false;
+          _waitingForLink = false;
           _provisional = null;
         });
       }
@@ -206,11 +214,14 @@ class _RealTimeDataCardState extends State<RealTimeDataCard> {
         key: ValueKey(
           _waitingForHistory
               ? 'manual-measurement-waiting-for-sync'
+              : _waitingForLink
+              ? 'manual-measurement-waiting-for-link'
               : 'manual-measurement-active',
         ),
         metric: widget.dataType,
         receivedValue: _waitingForHistory ? null : _provisional,
         waitingForHistory: _waitingForHistory,
+        waitingForLink: _waitingForLink,
       );
     }
     final heart = widget.dataType == DataType.HeartRate;

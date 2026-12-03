@@ -39,7 +39,8 @@ extension RwfitMeasurementAfterSync on RwfitSession {
         );
       }
     }
-    if (_disposed || userDisconnected || !ready) {
+    final waitedForLink = waitingForSavedRingReady;
+    if (_disposed || userDisconnected || (!ready && !waitedForLink)) {
       throw const RwfitMeasurementHistoryBlocked(
         RwfitHistoryMeasurementBlock.linkChanged,
       );
@@ -49,7 +50,7 @@ extension RwfitMeasurementAfterSync on RwfitSession {
         RwfitHistoryMeasurementBlock.alreadyWaitingOrTimedOut,
       );
     }
-    if (!measurementIsWaitingOnHistory) {
+    if (!measurementIsWaitingOnHistory && !waitedForLink && !_recovering) {
       onStarting();
       await measure(metric);
       return true;
@@ -57,17 +58,25 @@ extension RwfitMeasurementAfterSync on RwfitSession {
 
     final link = device;
     final epoch = _connectionEpoch;
+    var waitedForHistory = measurementIsWaitingOnHistory;
     bool sameLink() =>
         !_disposed &&
         !userDisconnected &&
-        ready &&
+        (ready || (waitedForLink && waitingForSavedRingReady)) &&
         link != null &&
         identical(device, link) &&
         _connectionEpoch == epoch;
+    bool canStart() =>
+        ready &&
+        !_recovering &&
+        !_connecting &&
+        !busy &&
+        _batteryReading == null &&
+        !measurementIsWaitingOnHistory;
     final waiter = Completer<void>();
     void onChanged() {
-      if (!waiter.isCompleted &&
-          (leftScreen() || !sameLink() || !measurementIsWaitingOnHistory)) {
+      waitedForHistory |= measurementIsWaitingOnHistory;
+      if (!waiter.isCompleted && (leftScreen() || !sameLink() || canStart())) {
         waiter.complete();
       }
     }
@@ -80,17 +89,19 @@ extension RwfitMeasurementAfterSync on RwfitSession {
       onChanged();
       await waiter.future.timeout(
         _historyWaitLimit,
-        onTimeout: () => throw const RwfitMeasurementHistoryBlocked(
-          RwfitHistoryMeasurementBlock.alreadyWaitingOrTimedOut,
+        onTimeout: () => throw RwfitMeasurementHistoryBlocked(
+          measurementIsWaitingOnHistory
+              ? RwfitHistoryMeasurementBlock.alreadyWaitingOrTimedOut
+              : RwfitHistoryMeasurementBlock.linkChanged,
         ),
       );
       if (leftScreen()) return false;
-      if (!sameLink()) {
+      if (!sameLink() || !canStart()) {
         throw const RwfitMeasurementHistoryBlocked(
           RwfitHistoryMeasurementBlock.linkChanged,
         );
       }
-      if (syncError != null) {
+      if (waitedForHistory && syncError != null) {
         throw const RwfitMeasurementHistoryBlocked(
           RwfitHistoryMeasurementBlock.syncFailed,
         );

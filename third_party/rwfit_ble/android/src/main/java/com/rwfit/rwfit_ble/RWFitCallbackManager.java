@@ -36,6 +36,8 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
     private EventChannel.EventSink sink;
     private RwfitBlePlugin plugin; // 用于 functionMenu 就绪后自动启用音乐控制
     private volatile String connectedMac = "";
+    private volatile String confirmedLinkMac = "";
+    private volatile int confirmedLinkEpoch;
     private volatile boolean bindingCleared;
     private volatile int bindingGeneration;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -60,7 +62,15 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
 
     String getConnectedMac() { return connectedMac; }
 
-    void clearConnectedMac() { connectedMac = ""; }
+    String getConfirmedLinkMac() { return confirmedLinkMac; }
+
+    int getConfirmedLinkEpoch() { return confirmedLinkEpoch; }
+
+    void clearConnectedMac() {
+        connectedMac = "";
+        confirmedLinkMac = "";
+        confirmedLinkEpoch++;
+    }
 
     void beginConnection() {
         bindingGeneration++;
@@ -134,6 +144,8 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
     public void onRingConnected(BleDevice device) {
         if (bindingCleared) return;
         cacheConnectedMac(device);
+        confirmedLinkMac = connectedMac;
+        confirmedLinkEpoch++;
         JSONObject data = new JSONObject();
         data.put("state", "connected");
         if (device != null) {

@@ -209,11 +209,24 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
                     break;
                 case "connectDevice":
                 case "reconnectDevice": {
+                    if (Boolean.TRUE.equals(call.argument("recoverPeer"))
+                            && DHBleSdk.INSTANCE.isBleConnected()) {
+                        String expected = s(call, "mac");
+                        if (!expected.isEmpty() && expected.equalsIgnoreCase(cb().getConfirmedLinkMac())) {
+                            result.success(success());
+                        } else {
+                            result.error(-2, "connected ring could not be verified");
+                        }
+                        break;
+                    }
                     if (connectDevice(call, result)) {
                         result.success(success());
                     }
                     break;
                 }
+                case "resumeConnectedRing":
+                    resumeConnectedRing(call, result);
+                    break;
                 case "disconnect":
                     cb().clearConnectedMac();
                     DHBleSdk.INSTANCE.disconnect();
@@ -1309,6 +1322,54 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
         bean.setBtName(s(call, "name"));
         DHBleSdk.INSTANCE.setRingBtName(bean);
         statusReply(result, "setRingBtName failed");
+    }
+
+    private boolean matchesConnectedRing(String expected) {
+        return !expected.isEmpty() && DHBleSdk.INSTANCE.isBleConnected()
+                && expected.equalsIgnoreCase(cb().getConfirmedLinkMac());
+    }
+
+    private void resumeConnectedRing(MethodCall call, final Reply result) {
+        final String expected = s(call, "mac");
+        Map<String, Object> reply = success();
+        final boolean samePeer = matchesConnectedRing(expected);
+        reply.put("samePeer", samePeer);
+        if (samePeer) DHBleSdk.INSTANCE.setConnectBleCallback(cb());
+        if (!samePeer || !Boolean.TRUE.equals(call.argument("readCapabilities"))) {
+            result.success(reply);
+            return;
+        }
+        final int linkEpoch = cb().getConfirmedLinkEpoch();
+        final Handler callbackHandler = new Handler(Looper.getMainLooper());
+        final class MenuReply implements SupportCallback {
+            private final Runnable deadline = () -> finish(null);
+            private boolean done;
+
+            void finish(SupportMenuBean bean) {
+                if (done) return;
+                done = true;
+                callbackHandler.removeCallbacks(deadline);
+                DHBleSdk.INSTANCE.dispose(this);
+                boolean same = matchesConnectedRing(expected)
+                        && linkEpoch == cb().getConfirmedLinkEpoch();
+                reply.put("samePeer", same);
+                if (same && bean != null) {
+                    Map<String, Object> menu = new HashMap<>();
+                    menu.put("mac", expected);
+                    menu.put("supportMenu", supportMenuMap(bean));
+                    reply.put("menu", menu);
+                }
+                result.success(reply);
+            }
+
+            @Override public void onSuccess() {}
+            @Override public void onFail(int code) { callbackHandler.post(() -> finish(null)); }
+            @Override public void onResult(SupportMenuBean bean) { callbackHandler.post(() -> finish(bean)); }
+        }
+        final MenuReply response = new MenuReply();
+        callbackHandler.postDelayed(response.deadline, 5000);
+        DHBleSdk.INSTANCE.subscribeData(response);
+        DHBleSdk.INSTANCE.getFunctionListV2JL();
     }
 
     private void getFunctionList(final Reply result) {

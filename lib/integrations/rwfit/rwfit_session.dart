@@ -40,6 +40,7 @@ class RwfitSession extends ChangeNotifier {
   RwfitSession({required this.store, OtaCatalog? otaCatalog, OtaJournal? otaJournal}) {
     ota = RwfitOta(_SessionOtaPort(this),
         catalog: otaCatalog ?? const VendorOtaCatalog(), journal: otaJournal);
+    RingSessionArbiter.instance.addListener(_scheduleRecovery);
   }
   late final RwfitOta ota;
   bool _otaOwner = false;
@@ -81,7 +82,7 @@ class RwfitSession extends ChangeNotifier {
 
   void leavePicker() {
     if (_pickerDepth > 0) _pickerDepth--;
-    if (_pickerDepth == 0 && !connected) _scheduleRecovery();
+    if (_pickerDepth == 0 && !ready) _scheduleRecovery();
     _changed();
   }
 
@@ -111,6 +112,11 @@ class RwfitSession extends ChangeNotifier {
   bool _recovering = false;
   bool _recoverySpent = false;
   Timer? _recoveryTimer;
+  bool _confirmedSavedLink = false;
+  bool _rejectLateRecoveryEvents = false;
+  bool _recoveryConnectIssued = false;
+  int _recoveryRevision = 0;
+  int get recoveryRevision => _recoveryRevision;
   bool get recovering => _recovering;
   bool _disposed = false;
   bool _connecting = false;
@@ -132,9 +138,16 @@ class RwfitSession extends ChangeNotifier {
 
   List<BleDevice> get devices => _discovery.devices;
   bool get connected => state == ConnectState.connected;
-  bool get ready => connected && capabilities != null && !_requiresReconnect;
+  bool get waitingForSavedRingReady => connected && _confirmedSavedLink &&
+      !ready && !_userDisconnected && !_requiresReconnect && !_rejectLateRecoveryEvents;
+  bool get ready => connected && capabilities != null && !_requiresReconnect &&
+      (!_userDisconnected || (_connecting && !_launchRecoveryActive && !_recovering));
   String identity(BleDevice d) => rwfitIdentity(d);
-  void _changed() { if (!_disposed) notifyListeners(); }
+  void _changed() {
+    if (_disposed) return;
+    if (!ready) _scheduleRecovery();
+    notifyListeners();
+  }
 
   bool _differentPeer(BleDevice target, String? uuid, String? mac) {
     if ((target.uuid?.isNotEmpty ?? false) && (uuid?.isNotEmpty ?? false)) {
@@ -144,11 +157,19 @@ class RwfitSession extends ChangeNotifier {
         target.mac.toLowerCase() != mac!.toLowerCase();
   }
 
+  bool _matchesPeer(BleDevice target, String? uuid, String? mac) =>
+      (target.uuid?.isNotEmpty ?? false)
+          ? target.uuid!.toLowerCase() == uuid?.toLowerCase()
+          : target.mac.isNotEmpty && target.mac.toLowerCase() == mac?.toLowerCase();
+
   void _invalidateReadyLink() {
     if (capabilities == null) return;
     _connectionEpoch++;
     capabilities = null;
     _clearBatteryLink();
+    if (_operation?.isCompleted == false) {
+      _operation!.completeError(StateError('스마트링 연결이 변경되었습니다.'));
+    }
     _changed();
   }
 
@@ -181,15 +202,26 @@ class RwfitSession extends ChangeNotifier {
           _operation!.completeError(StateError('Device disconnected'));
         }
       }
+      if (_rejectLateRecoveryEvents && !_otaOwner) return;
       final target = device;
       if (_userDisconnected && (!_connecting || _launchRecoveryActive)) return;
       if (_launchRecoveryStarted && target == null && !_connecting) return;
       if (target != null && _differentPeer(target, event.uuid, event.mac)) {
         if (event.state == ConnectState.connecting || event.state == ConnectState.connected) {
+          _confirmedSavedLink = false;
           _invalidateReadyLink();
+          if (event.state == ConnectState.connected && _recoveryConnectIssued &&
+              _readyWaiter?.isCompleted == false) {
+            _readyWaiter!.completeError(StateError('Unexpected ring during recovery'));
+          }
         }
         return;
       }
+      if (event.state == ConnectState.connected && target != null &&
+          !_connecting && !_matchesPeer(target, event.uuid, event.mac)) return;
+      final saved = savedDevice;
+      _confirmedSavedLink = event.state == ConnectState.connected &&
+          saved != null && _matchesPeer(saved, event.uuid, event.mac);
       final wasConnected = connected;
       // A physical BLE connection does not mean the relaunched SDK can use it.
       if (_launchRecoveryActive && !ready && event.state == ConnectState.connected) return;
@@ -198,6 +230,7 @@ class RwfitSession extends ChangeNotifier {
       if (state == ConnectState.connecting && capabilities != null) {
         // Some native reconnects report connecting without first reporting a loss.
         _invalidateReadyLink();
+        if (!_connecting) _scheduleRecovery();
         return;
       }
       if (state == ConnectState.failed || state == ConnectState.disconnected) {
@@ -205,30 +238,15 @@ class RwfitSession extends ChangeNotifier {
         capabilities = null;
         _clearBatteryLink();
         final failure = StateError(event.reason ?? 'Device disconnected');
-        if (_readyWaiter?.isCompleted == false) _readyWaiter!.completeError(failure);
+        if (_readyWaiter?.isCompleted == false &&
+            (!_recoveryConnectIssued || event.state == ConnectState.failed || wasConnected)) {
+          _readyWaiter!.completeError(failure);
+        }
         if (_operation?.isCompleted == false) _operation!.completeError(failure);
-        if (wasConnected && !_connecting) _scheduleRecovery();
       }
       _changed();
     }, onError: _recordError));
-    _subscriptions.add(_sdk.onFunctionMenu.listen((menu) {
-      if (_userDisconnected && (!_connecting || _launchRecoveryActive)) return;
-      final wasReady = ready;
-      final current = device;
-      if (current == null) return;
-      final same = (current.uuid?.isNotEmpty ?? false)
-          ? menu.uuid?.toLowerCase() == current.uuid?.toLowerCase()
-          : current.mac.isNotEmpty && menu.mac.toLowerCase() == current.mac.toLowerCase();
-      if (!same) {
-        if (_differentPeer(current, menu.uuid, menu.mac)) _invalidateReadyLink();
-        return;
-      }
-      capabilities = menu;
-      state = ConnectState.connected;
-      if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();
-      _changed();
-      if (!wasReady && !_connecting) _scheduleBatteryRefresh();
-    }, onError: _recordError));
+    _subscriptions.add(_sdk.onFunctionMenu.listen(_acceptFunctionMenu, onError: _recordError));
     // The vendor push has no peer identifier. Use it as a refresh hint,
     // never as a reading for whichever ring happens to be connected now.
     _subscriptions.add(_sdk.onBatteryChanged.listen((_) {
@@ -431,7 +449,7 @@ class RwfitSession extends ChangeNotifier {
       _batteryRefreshTimer?.cancel();
       _batteryRefreshTimer = null;
       if (_measurementWaitingForHistory) _changed();
-    } else if (!connected) {
+    } else if (!ready) {
       restoreSavedConnectionOnLaunch();
       _scheduleRecovery();
     } else if (resumed) {
@@ -512,40 +530,125 @@ class RwfitSession extends ChangeNotifier {
     });
   }
 
+  bool get _automaticRecoveryAllowed =>
+      !_otaLocked && !_disposed && _appForeground && _recoverEnabled &&
+      !_userDisconnected && _pickerDepth == 0 && !scanInProgress &&
+      !_launchRecoveryActive;
+
+  bool get _recoveryTransportAvailable =>
+      !busy && _batteryReading == null &&
+      RingSessionArbiter.instance.backgroundOpsAllowed;
+
   void _scheduleRecovery() {
-    if (_otaLocked || _disposed || !_appForeground || !_recoverEnabled || _recovering ||
-        _recoverySpent || _pickerDepth > 0 || _recoveryTimer != null || savedDevice == null) return;
+    if (!_automaticRecoveryAllowed || ready || _connecting || _recovering ||
+        _recoverySpent || _recoveryTimer != null || savedDevice == null ||
+        !_recoveryTransportAvailable) return;
     _recoveryTimer = Timer(const Duration(seconds: 2), () {
       _recoveryTimer = null;
-      if (_otaLocked || _disposed || _pickerDepth > 0 || !_appForeground || !_recoverEnabled || connected) return;
-      if (busy || _connecting || scanning || _scanStarting ||
-          !RingSessionArbiter.instance.backgroundOpsAllowed) {
-        // Do not retry forever while another feature owns the transport.
-        _recoverySpent = true;
-        debugPrint('[RWFIT_LINK] recovery skipped; another operation is active');
-        return;
-      }
+      // A release notification can re-arm this timer if another task won.
+      if (!_automaticRecoveryAllowed || ready || _connecting || _recovering ||
+          !_recoveryTransportAvailable) return;
       unawaited(_recoverOnce());
     });
   }
 
   Future<void> _recoverOnce() async {
     final saved = savedDevice;
-    if (saved == null) return;
-    _recoverySpent = true;
+    if (saved == null || identity(saved).isEmpty) return;
     _recovering = true;
     _changed();
+    bool mayContinue() =>
+        _automaticRecoveryAllowed && _recoveryTransportAvailable &&
+        identical(saved, savedDevice);
     try {
-      // The SDK may already have recovered on its own.
-      if (!await _sdk.isConnected() && _pickerDepth == 0 && _recoverEnabled && _appForeground && !_disposed) {
-        debugPrint('[RWFIT_LINK] one foreground recovery attempt');
-        await _connect(saved, reconnect: true);
+      final nativeConnected = await _sdk.isConnected().timeout(const Duration(seconds: 3));
+      if (!mayContinue()) return;
+      if (!isReadyFor(saved)) {
+        _recoverySpent = true;
+        if (nativeConnected) {
+          await _resumeConnectedRing(saved, mayContinue);
+        } else {
+          debugPrint('[RWFIT_LINK] one foreground session recovery attempt');
+          await _connect(saved, reconnect: true, sessionRecovery: true);
+        }
       }
+      if (mayContinue() && isReadyFor(saved)) _recoveryRevision++;
     } catch (e) {
+      _recoverySpent = true;
+      // A failed new link is retired by _connect. A resumed physical link
+      // may still deliver a legitimate same-ring menu without another attempt.
       debugPrint('[RWFIT_LINK] recovery failed: ${e is RwfitException ? e.code : e.runtimeType}');
     } finally {
       _recovering = false;
       _changed();
+    }
+  }
+
+  void _acceptFunctionMenu(FunctionMenu menu) {
+    if (_rejectLateRecoveryEvents && !_otaOwner) return;
+    if (_userDisconnected && (!_connecting || _launchRecoveryActive)) return;
+    final wasReady = ready;
+    final current = device;
+    if (current == null) return;
+    if (!_matchesPeer(current, menu.uuid, menu.mac)) {
+      if (_differentPeer(current, menu.uuid, menu.mac)) _invalidateReadyLink();
+      return;
+    }
+    // On a new command the vendor can deliver the menu before link state.
+    // Outside a live attempt an old menu cannot resurrect a down link.
+    final expectsMenu = _readyWaiter?.isCompleted == false &&
+        (!_recovering || _recoveryConnectIssued);
+    if (!expectsMenu && !connected && !_otaOwner) return;
+    capabilities = menu;
+    state = ConnectState.connected;
+    if (ready) {
+      _recoveryTimer?.cancel();
+      _recoveryTimer = null;
+    }
+    if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();
+    _changed();
+    if (!wasReady && !_connecting) _scheduleBatteryRefresh();
+  }
+
+  Future<void> _resumeConnectedRing(
+    BleDevice saved,
+    bool Function() mayContinue,
+  ) async {
+    final epoch = _connectionEpoch;
+    final current = device;
+    if (current == null || identity(current).toLowerCase() != identity(saved).toLowerCase()) return;
+    final response = await _sdk.resumeConnectedRing(
+      saved,
+      readCapabilities: !_requiresReconnect,
+    ).timeout(const Duration(seconds: 6));
+    if (!mayContinue() || epoch != _connectionEpoch || !identical(current, device)) return;
+    if (response['samePeer'] != true) {
+      _confirmedSavedLink = false;
+      if (!ready) state = ConnectState.disconnected;
+      return;
+    }
+    _confirmedSavedLink = true;
+    state = ConnectState.connected;
+    final payload = response['menu'];
+    if (!_requiresReconnect && payload is Map) {
+      _acceptFunctionMenu(FunctionMenu.fromMap(payload));
+    }
+    _changed();
+    if (ready || _requiresReconnect) return;
+
+    final prepared = Completer<void>();
+    void check() {
+      if (!prepared.isCompleted &&
+          (isReadyFor(saved) || !mayContinue() || epoch != _connectionEpoch)) {
+        prepared.complete();
+      }
+    }
+    addListener(check);
+    try {
+      check();
+      await prepared.future.timeout(const Duration(seconds: 8), onTimeout: () {});
+    } finally {
+      removeListener(check);
     }
   }
 
@@ -562,6 +665,7 @@ class RwfitSession extends ChangeNotifier {
     VoidCallback? onReady,
   }) async {
     if (_otaLocked) throw StateError('Firmware update owns this ring');
+    if (_recovering) throw StateError('스마트링 연결을 복구하고 있습니다.');
     if (isReadyFor(target)) {
       onReady?.call();
       return;
@@ -611,12 +715,14 @@ class RwfitSession extends ChangeNotifier {
     required bool reconnect,
     bool fromColdLaunch = false,
     bool previousLinkClosed = false,
+    bool sessionRecovery = false,
     VoidCallback? onReady,
   }) async {
     if (_otaLocked || busy || _connecting || _scanStarting || _disposed) {
       throw StateError('Operation already in progress');
     }
     _connecting = true;
+    if (!sessionRecovery) _rejectLateRecoveryEvents = false;
     _recoveryTimer?.cancel();
     _recoveryTimer = null;
     _lastRefresh = null;
@@ -624,12 +730,17 @@ class RwfitSession extends ChangeNotifier {
     capabilities = null;
     _clearBatteryLink();
     _requiresReconnect = false;
-    if (fromColdLaunch) {
+    if (sessionRecovery) _connectionEpoch++;
+    if (fromColdLaunch || sessionRecovery) {
       device = target;
       state = ConnectState.connecting;
       _changed();
     }
     void checkColdLaunch() {
+      if (sessionRecovery && (!_automaticRecoveryAllowed ||
+          !identical(savedDevice, target) || !_recoveryTransportAvailable)) {
+        throw StateError('Saved ring recovery was interrupted.');
+      }
       if (fromColdLaunch &&
           (_disposed || _userDisconnected || !_appForeground || _pickerDepth > 0)) {
         throw StateError('Saved ring recovery was interrupted.');
@@ -637,7 +748,7 @@ class RwfitSession extends ChangeNotifier {
     }
     try {
       await _batteryReading;
-      if (!fromColdLaunch) {
+      if (!fromColdLaunch && !sessionRecovery) {
         await _ensureScanPermissions();
       } else if (Platform.isAndroid) {
         final api = await const MethodChannel('picnique/backend')
@@ -652,26 +763,30 @@ class RwfitSession extends ChangeNotifier {
         await initialize().timeout(const Duration(seconds: 10));
         await _waitForIosBluetooth(_scanGeneration);
         checkColdLaunch();
-      } else {
+      } else if (!sessionRecovery) {
         await initialize();
         await _sdk.stopScan();
         _finishScan(completed: false);
       }
-      if (!fromColdLaunch && !previousLinkClosed && await _sdk.isConnected()) {
-        // Auto-recovery cannot tear down a link that recovered meanwhile.
-        if (_recovering) return;
+      if (!fromColdLaunch && !sessionRecovery &&
+          !previousLinkClosed && await _sdk.isConnected()) {
         await _sdk.disconnect();
       }
+      checkColdLaunch();
+      if (sessionRecovery && isReadyFor(target)) return;
       device = target;
       final waiter = Completer<void>();
       _readyWaiter = waiter;
       // Attach the failure handler before native callbacks can fire.
       if (!fromColdLaunch || !isReadyFor(target)) {
         final readyFuture = waiter.future.timeout(
-          Duration(seconds: fromColdLaunch ? 15 : 45),
+          Duration(seconds: (fromColdLaunch || sessionRecovery) ? 15 : 45),
         );
         Future<void> start() async {
-          if (reconnect) {
+          if (sessionRecovery) {
+            _recoveryConnectIssued = true;
+            await _sdk.recoverBinding(target);
+          } else if (reconnect) {
             if (defaultTargetPlatform == TargetPlatform.iOS) {
               await _sdk.iosSetBindedStatus(true);
             }
@@ -682,7 +797,8 @@ class RwfitSession extends ChangeNotifier {
           }
         }
         await Future.wait<void>([
-          fromColdLaunch ? start().timeout(const Duration(seconds: 10)) : start(),
+          (fromColdLaunch || sessionRecovery)
+              ? start().timeout(const Duration(seconds: 10)) : start(),
           readyFuture,
         ], eagerError: true);
       }
@@ -691,7 +807,7 @@ class RwfitSession extends ChangeNotifier {
       if (!isReadyFor(target)) {
         throw StateError('스마트링 연결이 변경되었습니다.');
       }
-      if (!fromColdLaunch) {
+      if (!fromColdLaunch && !sessionRecovery) {
         if (!reconnect && defaultTargetPlatform == TargetPlatform.iOS) {
           // Only remember an app-selected ring after its own menu confirms
           // the connection. A scan by itself must never create a binding.
@@ -715,7 +831,8 @@ class RwfitSession extends ChangeNotifier {
     } catch (e) {
       capabilities = null;
       _requiresReconnect = true;
-      if (fromColdLaunch) {
+      if (fromColdLaunch || sessionRecovery) {
+        if (sessionRecovery) _rejectLateRecoveryEvents = true;
         if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();
         device = null;
         state = ConnectState.disconnected;
@@ -725,13 +842,18 @@ class RwfitSession extends ChangeNotifier {
       }
       _recordError(e);
       rethrow;
-    } finally { _readyWaiter = null; _connecting = false; _changed(); }
+    } finally {
+      _recoveryConnectIssued = false;
+      _readyWaiter = null;
+      _connecting = false;
+      _changed();
+    }
   }
 
   /// Reopen an app-local SDK session, even if the OS still lists the ring.
   void restoreSavedConnectionOnLaunch() {
     final saved = savedDevice;
-    if (_launchRecoveryStarted || _disposed || _userDisconnected ||
+    if (_launchRecoveryStarted || _recoverEnabled || _disposed || _userDisconnected ||
         !_appForeground || _otaLocked || ready || _connecting || _recovering ||
         busy || scanInProgress || _pickerDepth > 0 || saved == null ||
         identity(saved).trim().isEmpty) {
@@ -761,6 +883,7 @@ class RwfitSession extends ChangeNotifier {
   }
   Future<void> reconnectSaved() async {
     if (_otaLocked) throw StateError('Firmware update owns this ring');
+    if (_recovering) return;
     final saved = savedDevice;
     if (saved == null) throw StateError('저장된 기기가 없습니다.');
     if (ready && device != null &&
@@ -832,7 +955,8 @@ class RwfitSession extends ChangeNotifier {
     Future<T> Function(void Function() checkLink, String preferenceKey) action,
   ) async {
     final current = device;
-    if (_otaLocked || !ready || busy || _batteryReading != null || _connecting || current == null ||
+    if (_otaLocked || !ready || busy || _batteryReading != null ||
+        _connecting || _recovering || current == null ||
         !RingSessionArbiter.instance.backgroundOpsAllowed) {
       throw StateError('스마트링 연결을 확인하거나 다른 작업이 끝난 뒤 다시 시도해 주세요.');
     }
@@ -907,7 +1031,9 @@ class RwfitSession extends ChangeNotifier {
 
   void _begin() {
     if (!ready) throw StateError('Wait for the device capability table or reconnect');
-    if (_otaLocked || busy || _batteryReading != null || _connecting) throw StateError('Only one device operation may run at a time');
+    if (_otaLocked || busy || _batteryReading != null || _connecting || _recovering) {
+      throw StateError('Only one device operation may run at a time');
+    }
     busy = true;
     error = null;
     _operation = Completer<void>();
@@ -973,6 +1099,7 @@ class RwfitSession extends ChangeNotifier {
       } finally {
         busy = false;
         arbiter.exitToBackground();
+        if (_requiresReconnect) _scheduleRecovery();
         _changed();
       }
     }
@@ -1005,8 +1132,11 @@ class RwfitSession extends ChangeNotifier {
       if (!ready || epoch != _connectionEpoch) {
         throw StateError('스마트링 연결이 변경되었습니다.');
       }
+      _recoverySpent = false;
     } catch (e) {
-      if (e is TimeoutException && connected) _requiresReconnect = true;
+      if (e is TimeoutException && connected && epoch == _connectionEpoch) {
+        _requiresReconnect = true;
+      }
       syncError = '스마트링 기록을 가져오지 못했습니다.';
       _recordError(e);
       rethrow;
@@ -1016,6 +1146,7 @@ class RwfitSession extends ChangeNotifier {
       _operation = null;
       syncing = false;
       busy = false;
+      if (_requiresReconnect) _scheduleRecovery();
       _changed();
     }
   }
@@ -1029,12 +1160,13 @@ class RwfitSession extends ChangeNotifier {
         : null;
     if (teardown != null) _recentDisconnect = teardown;
     _userDisconnected = true;
+    _confirmedSavedLink = false;
     _clearBatteryLink();
     _recoverEnabled = false;
     _recoveryTimer?.cancel();
     _recoveryTimer = null;
     _connectionEpoch++;
-    if (_launchRecoveryActive && _readyWaiter?.isCompleted == false) {
+    if ((_launchRecoveryActive || _recovering) && _readyWaiter?.isCompleted == false) {
       _readyWaiter!.completeError(StateError('Saved ring recovery was cancelled.'));
     }
     try {
@@ -1066,6 +1198,7 @@ class RwfitSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    RingSessionArbiter.instance.removeListener(_scheduleRecovery);
     _recoveryTimer?.cancel();
     _batteryRefreshTimer?.cancel();
     _batteryNotifyTimer?.cancel();

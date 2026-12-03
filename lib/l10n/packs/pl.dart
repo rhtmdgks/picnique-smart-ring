@@ -208,6 +208,9 @@ MAC 주소|Adres MAC
 동기화 대기 중|Oczekiwanie na synchronizację
 동기화가 끝나면 자동으로 측정해요.|Pomiar rozpocznie się automatycznie po synchronizacji.
 동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Synchronizacja nadal trwa. Spróbuj ponownie po jej zakończeniu.
+측정 준비 중|Przygotowanie pomiaru
+블루투스 연결됨 · 측정 준비 중|Bluetooth połączony · Przygotowanie pomiaru
+링이 준비되면 측정을 시작해요.|Pomiar rozpocznie się, gdy pierścień będzie gotowy.
 측정 중…|Trwa pomiar…
 측정 완료|Pomiar zakończony
 스마트링이 연결되어 있지 않아요.\n설정에서 반지 연결을 확인해 주세요.|Pierścień nie jest połączony. Sprawdź połączenie w ustawieniach.

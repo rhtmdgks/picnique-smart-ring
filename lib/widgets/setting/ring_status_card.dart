@@ -114,7 +114,13 @@ class RingStatusCard extends StatelessWidget {
             ringProvider.isConnected &&
             (ringProvider.address?.isNotEmpty ?? false);
         if (isConnected) {
+          final rwfit = RingBackend.rwfit;
           return _ConnectedRingCard(
+            status: rwfit == null || rwfit.ready
+                ? '연결됨'
+                : rwfit.waitingForSavedRingReady
+                ? '블루투스 연결됨 · 측정 준비 중'
+                : '연결 확인',
             name: ringProvider.name,
             address: _formatAddress(ringProvider.address!),
             battery: ringProvider.battery,
@@ -300,8 +306,10 @@ class _ConnectedRingCard extends StatelessWidget {
     required this.battery,
     required this.charging,
     required this.onDisconnect,
+    required this.status,
   });
 
+  final String status;
   final String? name;
   final String address;
   final int? battery;
@@ -337,12 +345,21 @@ class _ConnectedRingCard extends StatelessWidget {
         const SizedBox(height: 7),
         Semantics(
           liveRegion: true,
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 6,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const PicIcon(sh.LucideIcons.circleCheck, size: 15, color: plum),
-              LocalText('연결됨', style: labelStyle),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: PicIcon(
+                  status == '연결됨'
+                      ? sh.LucideIcons.circleCheck
+                      : sh.LucideIcons.clock,
+                  size: 15,
+                  color: plum,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(child: LocalText(status, style: labelStyle)),
             ],
           ),
         ),

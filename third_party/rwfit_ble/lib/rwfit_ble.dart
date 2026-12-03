@@ -53,6 +53,19 @@ class RwfitBle {
     'disconnect', {if (suppressAutoReconnect) 'suppressAutoReconnect': true},
   );
 
+  /// Restore SDK readiness on a verified, already connected peer.
+  Future<Map<String, dynamic>> resumeConnectedRing(
+    BleDevice device, {
+    required bool readCapabilities,
+  }) => callAsync('resumeConnectedRing', {
+    ...device.toMap(),
+    'readCapabilities': readCapabilities,
+  });
+
+  /// Recover only the saved peer, without replacing a live link.
+  Future<void> recoverBinding(BleDevice device) =>
+      callAsync('reconnectDevice', {...device.toMap(), 'recoverPeer': true});
+
   /// [iOS 专用] 设置绑定状态；Android no-op。
   Future<void> iosSetBindedStatus(bool isBinded) =>
       callAsync('iOSSetBindedStatus', {'isBinded': isBinded});
