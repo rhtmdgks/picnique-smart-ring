@@ -1,2 +1,3 @@
 "NSBluetoothAlwaysUsageDescription" = "Picnique utilise le Bluetooth pour connecter votre bague et synchroniser ses données.";
 "NSBluetoothPeripheralUsageDescription" = "Picnique utilise le Bluetooth pour connecter votre bague et synchroniser ses données.";
+"NSHealthUpdateUsageDescription" = "Enregistrez dans Santé la dernière mesure de fréquence cardiaque et de saturation en oxygène selon vos autorisations. Picnique ne lit pas vos données Santé.";

@@ -1,2 +1,3 @@
 "NSBluetoothAlwaysUsageDescription" = "Gumagamit ang Picnique ng Bluetooth para ikonekta ang iyong singsing at i-sync ang datos nito.";
 "NSBluetoothPeripheralUsageDescription" = "Gumagamit ang Picnique ng Bluetooth para ikonekta ang iyong singsing at i-sync ang datos nito.";
+"NSHealthUpdateUsageDescription" = "I-save sa Apple Health ang pinakahuling sukat ng tibok ng puso at oxygen sa dugo para lang sa mga uri na pinayagan mo. Hindi binabasa ng Picnique ang mga tala mo sa Health.";

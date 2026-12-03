@@ -1,4 +1,5 @@
 import Flutter
+import UserNotifications
 import UIKit
 import BackgroundTasks
 import CoreBluetooth
@@ -75,6 +76,7 @@ private final class TransparencyPreference: NSObject, FlutterStreamHandler {
     ) { task in
       task.setTaskCompleted(success: true)
     }
+    UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -82,6 +84,7 @@ private final class TransparencyPreference: NSObject, FlutterStreamHandler {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 
     let messenger = engineBridge.applicationRegistrar.messenger()
+    RingAppleHealth().register(messenger)
     FlutterEventChannel(name: "picnique/accessibility/transparency", binaryMessenger: messenger)
       .setStreamHandler(TransparencyPreference())
     // Dart owns backend initialization; the retired IosBleBridge stays disabled.

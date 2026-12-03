@@ -1,2 +1,3 @@
 "NSBluetoothAlwaysUsageDescription" = "Picnique hutumia Bluetooth kuunganisha pete yako na kusawazisha data yake.";
 "NSBluetoothPeripheralUsageDescription" = "Picnique hutumia Bluetooth kuunganisha pete yako na kusawazisha data yake.";
+"NSHealthUpdateUsageDescription" = "Hifadhi kipimo cha mwisho cha mapigo ya moyo na oksijeni katika damu kwa kila aina uliyoruhusu. Picnique haisomi rekodi zako za Health.";

@@ -1,2 +1,3 @@
 "NSBluetoothAlwaysUsageDescription" = "Picnique verwendet Bluetooth, um deinen Ring zu verbinden und seine Daten zu synchronisieren.";
 "NSBluetoothPeripheralUsageDescription" = "Picnique verwendet Bluetooth, um deinen Ring zu verbinden und seine Daten zu synchronisieren.";
+"NSHealthUpdateUsageDescription" = "Speichere pro freigegebenem Datentyp den letzten Ringmesswert für Herzfrequenz und Blutsauerstoff in Health. Picnique liest keine Daten aus Health.";

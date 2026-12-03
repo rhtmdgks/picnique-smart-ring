@@ -1,2 +1,3 @@
 "NSBluetoothAlwaysUsageDescription" = "Picnique dùng Bluetooth để kết nối với nhẫn và đồng bộ dữ liệu của nhẫn.";
 "NSBluetoothPeripheralUsageDescription" = "Picnique dùng Bluetooth để kết nối với nhẫn và đồng bộ dữ liệu của nhẫn.";
+"NSHealthUpdateUsageDescription" = "Lưu số đo nhịp tim và oxy trong máu mới nhất của nhẫn vào Sức khỏe, chỉ với từng loại bạn cho phép. Picnique không đọc hồ sơ trong Sức khỏe.";

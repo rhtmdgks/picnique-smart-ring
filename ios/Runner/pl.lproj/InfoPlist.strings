@@ -1,2 +1,3 @@
 "NSBluetoothAlwaysUsageDescription" = "Picnique używa Bluetooth do połączenia z pierścieniem i synchronizowania jego danych.";
 "NSBluetoothPeripheralUsageDescription" = "Picnique używa Bluetooth do połączenia z pierścieniem i synchronizowania jego danych.";
+"NSHealthUpdateUsageDescription" = "Zapisuj w aplikacji Zdrowie ostatni pomiar tętna i natlenienia krwi dla każdego dozwolonego typu. Picnique nie odczytuje danych z aplikacji Zdrowie.";

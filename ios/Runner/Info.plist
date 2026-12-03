@@ -66,6 +66,8 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Picnique saves your ring’s latest heart rate and blood oxygen readings to Apple Health only when you choose to share them.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>스마트링 연결을 위해 블루투스 권한이 필요합니다.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
