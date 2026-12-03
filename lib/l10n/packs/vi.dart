@@ -41,6 +41,7 @@ const viMessages = r'''
 버그 신고|Báo cáo sự cố
 건강 모니터링 설정|Theo dõi sức khỏe
 배터리·충전 알림|Thông báo pin và sạc
+Apple 건강|Sức khỏe Apple
 펌웨어 업데이트|Cập nhật firmware
 측정 범위|Khoảng giá trị đo
 일별 측정 범위|Khoảng giá trị đo theo ngày

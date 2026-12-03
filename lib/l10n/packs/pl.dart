@@ -41,6 +41,7 @@ const plMessages = r'''
 버그 신고|Zgłoś problem
 건강 모니터링 설정|Monitorowanie zdrowia
 배터리·충전 알림|Powiadomienia o baterii i ładowaniu
+Apple 건강|Zdrowie Apple
 펌웨어 업데이트|Aktualizacja oprogramowania pierścienia
 측정 범위|Zakres pomiarów
 일별 측정 범위|Dzienne zakresy pomiarów

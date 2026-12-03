@@ -2,17 +2,22 @@ import 'integrations/rwfit/ring_backend.dart';
 import 'integrations/rwfit/rwfit_session.dart';
 import 'integrations/rwfit/rwfit_history_store.dart';
 import 'integrations/rwfit/rwfit_screen.dart';
+
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
+
 import 'widgets/picnique_ui.dart';
 import 'widgets/legacy_material_scope.dart';
+
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'l10n/picnique_locale.dart';
 import 'l10n/shadcn_sw.dart';
 import 'screens/sub/language_setting_screen.dart';
+
 import 'package:flutter/services.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dart';
@@ -82,7 +87,11 @@ Future<void> runPicnique({required bool useRwfit}) async {
     }
   } else {
     await _ensureBatteryOptExclusion();
+  }
+  try {
     await BatteryNotificationService.initialize();
+  } catch (error) {
+    debugPrint('Ring alert setup failed: ${error.runtimeType}');
   }
   final appLanguage = PicniqueLanguage(await SharedPreferences.getInstance());
   runApp(PicniqueApp(language: appLanguage));

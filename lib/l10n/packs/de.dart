@@ -41,6 +41,7 @@ const deMessages = r'''
 버그 신고|Problem melden
 건강 모니터링 설정|Gesundheitsüberwachung
 배터리·충전 알림|Akku- und Ladehinweise
+Apple 건강|Apple Health
 펌웨어 업데이트|Firmware-Update
 측정 범위|Gemessener Bereich
 일별 측정 범위|Tägliche Messbereiche

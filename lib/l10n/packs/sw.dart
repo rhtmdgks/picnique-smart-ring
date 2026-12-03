@@ -41,6 +41,7 @@ const swMessages = r'''
 버그 신고|Ripoti tatizo
 건강 모니터링 설정|Ufuatiliaji wa afya
 배터리·충전 알림|Arifa za betri na kuchaji
+Apple 건강|Apple Health
 펌웨어 업데이트|Sasisho la programu ya ndani ya pete
 측정 범위|Kiwango cha chini na cha juu
 일별 측정 범위|Viwango vya kila siku

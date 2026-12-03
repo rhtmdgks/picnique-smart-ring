@@ -41,6 +41,7 @@ const filMessages = r'''
 버그 신고|Mag-ulat ng problema
 건강 모니터링 설정|Pagsubaybay sa kalusugan
 배터리·충전 알림|Mga abiso sa baterya at pag-charge
+Apple 건강|Apple Health
 펌웨어 업데이트|Pag-update ng firmware
 측정 범위|Saklaw ng mga sukat
 일별 측정 범위|Saklaw ng mga sukat kada araw

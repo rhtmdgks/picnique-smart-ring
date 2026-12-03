@@ -61,6 +61,7 @@ const _messages = r'''
 버그 신고|Report a problem|Informar de un problema|Relatar um problema|Segnala un problema|Signaler un problème
 건강 모니터링 설정|Health monitoring|Monitorización de salud|Monitoramento de saúde|Monitoraggio della salute|Suivi de la santé
 배터리·충전 알림|Battery and charging alerts|Avisos de batería y carga|Alertas de bateria e carregamento|Avvisi di batteria e ricarica|Alertes de batterie et de charge
+Apple 건강|Apple Health|Salud de Apple|Saúde da Apple|Salute di Apple|Santé d’Apple
 펌웨어 업데이트|Firmware update|Actualización del firmware|Atualização de firmware|Aggiornamento firmware|Mise à jour du micrologiciel
 측정 범위|Observed range|Rango medido|Faixa medida|Intervallo misurato|Plage observée
 일별 측정 범위|Daily ranges|Rangos diarios|Faixas diárias|Intervalli giornalieri|Plages par jour
