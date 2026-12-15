@@ -252,7 +252,7 @@
         }
         [DHBleCommand setCountControl:[args[@"armed"] boolValue] block:^(int code, id data) {
 #if DEBUG
-            NSLog(@"[ROSARY R3] SET %@", code == 0 ? @"OK" : @"ERROR");
+            NSLog(@"[ROSARY R4] SET %@", code == 0 ? @"OK" : @"ERROR");
 #endif
             [self simple:code result:result action:@"setCountControl"];
         }];
@@ -261,10 +261,18 @@
             [self fail:result code:SendState_NotSupport msg:@"Count control unavailable"];
             return;
         }
+        // A cached Dart menu alone is not an active native connection.
+        if (self.bindingCleared || !self.deviceFuncModel || ![DHBleCentralManager isConnected]) {
+            [self fail:result code:SendState_BLEDisconnect msg:@"Count control link unavailable"];
+            return;
+        }
+#if DEBUG
+        NSLog(@"[ROSARY R4] GET BEGIN");
+#endif
         [DHBleCommand getCountControl:^(int code, id data) {
             NSNumber *state = PicniqueCountState(data);
 #if DEBUG
-            NSLog(@"[ROSARY R3] GET %@", code || !state ? @"ERROR" : (state.boolValue ? @"ON" : @"OFF"));
+            NSLog(@"[ROSARY R4] GET %@", code || !state ? @"ERROR" : (state.boolValue ? @"ON" : @"OFF"));
 #endif
             if (code != 0 || !state) {
                 [self fail:result code:code ?: -1 msg:@"getCountControl failed"];
@@ -1070,7 +1078,7 @@
     if (!deviceFuncModel) return;
     self.deviceFuncModel = deviceFuncModel;
 #if DEBUG
-    NSLog(@"[ROSARY R3] MENU %@", ![deviceFuncModel respondsToSelector:@selector(isSupportCountControl)] ? @"MISSING" : (deviceFuncModel.isSupportCountControl ? @"ON" : @"OFF"));
+    NSLog(@"[ROSARY R4] MENU %@", ![deviceFuncModel respondsToSelector:@selector(isSupportCountControl)] ? @"MISSING" : (deviceFuncModel.isSupportCountControl ? @"ON" : @"OFF"));
 #endif
     [self fire:@"rwfit:functionMenu" data:@{
         @"state": @"ready",
@@ -1254,7 +1262,7 @@
     NSUInteger dataType = [userInfo[@"dataType"] unsignedIntegerValue];
     if (dataType == DHDevicePushTypeCountControl) {
 #if DEBUG
-        NSLog(@"[ROSARY R3] NATIVE COUNT_CONTROL");
+        NSLog(@"[ROSARY R4] NATIVE COUNT_CONTROL");
 #endif
         NSNumber *armed = PicniqueCountState(userInfo[@"dataValue"]);
         if (armed) {
@@ -1266,7 +1274,7 @@
         // Capture delivery time before dispatching the notification to Flutter.
         NSDictionary *payload = PicniqueRingCountPayload(userInfo[@"dataValue"], NSDate.date);
 #if DEBUG
-        NSLog(@"[ROSARY R3] NATIVE MUSLIM_COUNT");
+        NSLog(@"[ROSARY R4] NATIVE MUSLIM_COUNT");
 #endif
         if (payload) {
             [self fire:@"rwfit:ringCount" data:payload];

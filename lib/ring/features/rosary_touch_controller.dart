@@ -35,7 +35,7 @@ class RosaryTouchController with ChangeNotifier {
   void _report(String stage) {
     if (!_listening || _diagnostic == stage) return;
     _diagnostic = stage;
-    debugPrint('[ROSARY R3] $stage');
+    debugPrint('[ROSARY R4] $stage');
     _notify();
   }
 

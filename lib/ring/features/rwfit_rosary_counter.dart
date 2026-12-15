@@ -36,6 +36,7 @@ class RwfitRosaryCounter {
   bool get _requested => _request != null;
   bool _fallback = false;
   bool _probing = false;
+  bool _readSent = false;
   Timer? _deadline;
   bool _retryOnNewFlag = false;
   int _earlyTouches = 0;
@@ -79,12 +80,22 @@ class RwfitRosaryCounter {
     _subscriptions.add(_sdk.onRingCount.listen(_receive, onError: _failed));
     _subscriptions.add(
       _sdk.onCountControl.listen((armed) {
-        if (!supported || !sameRing || _startMs == 0) return;
+        if (!_requested || !sameRing || !_readSent || _legacySelected) return;
         _pushArmed = armed;
         if (!armed) {
           _pendingTaps = 0;
           _earlyNativeCounts = 0;
           if (_acknowledged) _request?.owns = false;
+        }
+        // A status push is independent of the query callback. It can
+        // authorize observation, never a write or release of the SDK queue.
+        if (_ios && armed && (_probing || _fallback)) {
+          _deadline?.cancel();
+          _probing = false;
+          _checking = false;
+          _earlyTouches = 0;
+          _fallback = false;
+          _acknowledged = true;
         }
         if (_acknowledged) _confirm(armed, 'STATUS');
       }, onError: _failed),
@@ -133,7 +144,14 @@ class RwfitRosaryCounter {
     for (var i = 0; i < touches && active; i++) {
       onTap();
     }
-    _stage('READ $reason · LEGACY');
+    if (reason == 'TIMEOUT') {
+      // Use only an existing battery result from this link. Do not send
+      // another BLE request while a Count Control callback is outstanding.
+      final power = session.battery == null ? 'BAT ?' : 'BAT OK';
+      _stage(_readSent ? 'READ TIMEOUT · $power' : 'QUEUE WAIT · LEGACY');
+    } else {
+      _stage('READ $reason · LEGACY');
+    }
   }
 
   void _observeOnly() {
@@ -172,6 +190,7 @@ class RwfitRosaryCounter {
     final revision = ++_revision;
     _deadline?.cancel();
     _request = null;
+    _readSent = false;
     _probing = false;
     _fallback = false;
     _retryOnNewFlag = false;
@@ -205,15 +224,24 @@ class RwfitRosaryCounter {
         _foreground;
     _lastSecond = 0;
     _probing = true;
-    _stage('READ');
-    // A UI timeout never frees the SDK queue. The next operation must
-    // still wait for the native callback, even after the screen closes.
-    _deadline = Timer(const Duration(seconds: 5), () {
-      if (current() && _probing) _useLegacy('TIMEOUT');
-    });
+    // Use native arrival time for live events in this recording even
+    // when an older session is still holding the command queue.
+    _startMs = DateTime.now().millisecondsSinceEpoch;
+    _stage('QUEUE');
+    void watch() {
+      _deadline?.cancel();
+      _deadline = Timer(const Duration(seconds: 5), () {
+        if (current() && _probing) _useLegacy('TIMEOUT');
+      });
+    }
+
+    // Neither the queue deadline nor the read deadline releases the SDK.
+    watch();
     _enqueue(() async {
       if (!current() || !_probing) return;
-      _startMs = DateTime.now().millisecondsSinceEpoch;
+      _readSent = true;
+      _stage('READ');
+      watch();
       _checking = true;
       final hadFlag = _advertised;
       final bool alreadyOn;
@@ -226,7 +254,13 @@ class RwfitRosaryCounter {
         _useLegacy(error is RwfitException ? 'ERR ${error.code}' : 'INVALID');
         return;
       }
-      if (!current() || !_probing) return;
+      if (!current()) return;
+      if (!_probing) {
+        if (_fallback && !_legacySelected && _pushArmed == null) {
+          _stage(alreadyOn ? 'LATE ON' : 'LATE OFF · LEGACY');
+        }
+        return;
+      }
       _deadline?.cancel();
       _probing = false;
       _earlyTouches = 0;
@@ -267,7 +301,10 @@ class RwfitRosaryCounter {
         _startMs > 0 &&
         event.timestampSec > 0 &&
         event.count > 0;
-    final observe = _fallback && !_legacySelected && nativeLive;
+    final observe =
+        (_fallback || (_probing && !_readSent)) &&
+        !_legacySelected &&
+        nativeLive;
     if (!_requested ||
         !_foreground ||
         !sameRing ||
@@ -307,7 +344,11 @@ class RwfitRosaryCounter {
       report('PUSH RESET');
       return;
     }
-    if (observe) _observeOnly();
+    if (observe) {
+      _deadline?.cancel();
+      _probing = false;
+      _observeOnly();
+    }
     if (!_verified) {
       if (_probing && nativeLive) _earlyNativeCounts++;
       report('PUSH WAIT');

@@ -41,6 +41,8 @@ class _Page {
   Completer<void>? probe;
   int? probeError;
   bool malformedProbe = false;
+  bool powerError = false;
+  final reads = <String>[];
   Completer<void>? delayed;
   Completer<void>? reading;
   Future<void> open({
@@ -64,6 +66,10 @@ class _Page {
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(_events, (_) async => null);
     messenger.setMockMethodCallHandler(_methods, (c) async {
+      if (c.method == 'getPower' || c.method == 'getCountControl') {
+        reads.add(c.method);
+        if (powerError && c.method == 'getPower') return {'code': -1};
+      }
       if (c.method == 'setCountControl') {
         final next = (c.arguments as Map)['armed'] as bool;
         calls.add(next ? 'arm' : 'disarm');
@@ -160,6 +166,89 @@ class _Page {
 }
 
 void main() {
+  testWidgets(
+    'R4 iOS status ON during an unanswered read admits fresh live taps immediately',
+    (t) async {
+      final page = _Page(t, TargetPlatform.iOS)..probe = Completer<void>();
+      await page.open(support: false);
+      await page.emit('countControl', {'armed': true});
+      await page.iosPush(70);
+      await page.iosPush(70);
+      await page.iosPush(71);
+      final counted = find.text('2 단').evaluate().length;
+      await t.pump(const Duration(seconds: 6));
+      page.probe!.complete();
+      await t.pumpAndSettle();
+      await page.finish(2);
+      expect(page.calls, ['get']);
+      expect(counted, 1);
+    },
+  );
+
+  testWidgets(
+    'R4 iOS OFF then ON after read timeout unblocks real input without toggling',
+    (t) async {
+      final page = _Page(t, TargetPlatform.iOS)..probe = Completer<void>();
+      await page.open(support: false);
+      await page.emit('countControl', {'armed': false});
+      await t.pump(const Duration(seconds: 6));
+      await page.emit('countControl', {'armed': true});
+      await page.iosPush(93);
+      page.probe!.complete();
+      await t.pumpAndSettle();
+      await page.finish(1);
+      expect(page.calls, ['get']);
+    },
+  );
+
+  testWidgets(
+    'R4 iOS pending prior callback does not masquerade as another read timeout',
+    (t) async {
+      final page = _Page(t, TargetPlatform.iOS)..probe = Completer<void>();
+      await page.open(support: false);
+      await t.pump(const Duration(seconds: 6));
+      await page.tap(_record);
+      await page.tap(_record);
+      await t.pump(const Duration(seconds: 6));
+      final queued = find
+          .text('R4 · M0 · QUEUE WAIT · LEGACY')
+          .evaluate()
+          .length;
+      await page.iosPush(93);
+      page.probe!.complete();
+      await t.pumpAndSettle();
+      final live = find.text('1 단').evaluate().length;
+      await page.tap(_record);
+      await t.pumpWidget(const SizedBox());
+      expect(page.calls, ['get']);
+      expect(queued, 1);
+      expect(live, 1);
+    },
+  );
+
+  for (final failed in [true, false]) {
+    testWidgets(
+      'R4 iOS compares count timeout with existing power read (failed=$failed)',
+      (t) async {
+        final page = _Page(t, TargetPlatform.iOS)
+          ..probe = Completer<void>()
+          ..powerError = failed;
+        await page.open(support: false);
+        await t.pump(const Duration(seconds: 6));
+        final marker = failed ? 'BAT ?' : 'BAT OK';
+        final timedOut = find
+            .text('R4 · M0 · READ TIMEOUT · $marker')
+            .evaluate()
+            .length;
+        page.probe!.complete();
+        await t.pumpAndSettle();
+        await page.finish(0);
+        expect(page.reads, ['getPower', 'getCountControl']);
+        expect(timedOut, 1);
+      },
+    );
+  }
+
   testWidgets(
     'R3 iOS query fails after two live pushes with a paired legacy touch',
     (t) async {
@@ -259,7 +348,7 @@ void main() {
     (t) async {
       final page = _Page(t, TargetPlatform.iOS);
       await page.open(support: false);
-      expect(find.text('R3 · M0 · GET ON'), findsOneWidget);
+      expect(find.text('R4 · M0 · GET ON'), findsOneWidget);
       await page.iosPush(484);
       await page.touch();
       await page.iosPush(484);
@@ -277,7 +366,7 @@ void main() {
       final page = _Page(t, TargetPlatform.iOS)..armed = true;
       await page.open(support: flag);
       final marker = flag == null ? 'M?' : (flag ? 'M1' : 'M0');
-      expect(find.text('R3 · $marker · READ ON'), findsOneWidget);
+      expect(find.text('R4 · $marker · READ ON'), findsOneWidget);
       await page.iosPush(60);
       await page.touch();
       await page.finish(1);
@@ -290,7 +379,7 @@ void main() {
     (t) async {
       final page = _Page(t, TargetPlatform.iOS)..probeError = 6;
       await page.open(support: false);
-      expect(find.text('R3 · M0 · READ ERR 6 · LEGACY'), findsOneWidget);
+      expect(find.text('R4 · M0 · READ ERR 6 · LEGACY'), findsOneWidget);
       await page.touch();
       await page.touch();
       await page.tap(_manual);
@@ -401,7 +490,7 @@ void main() {
     page.armed = false;
     page.reading!.complete();
     await t.pumpAndSettle();
-    expect(find.text('R3 · M1 · GET OFF'), findsOneWidget);
+    expect(find.text('R4 · M1 · GET OFF'), findsOneWidget);
     await page.iosPush(83);
     await page.finish(0);
   });
@@ -430,7 +519,7 @@ void main() {
     await t.pumpAndSettle();
     expect(page.calls, ['get', 'get', 'arm', 'get']);
     await page.emit('ringCountInvalid', {});
-    expect(find.text('R3 · PUSH FORMAT'), findsOneWidget);
+    expect(find.text('R4 · PUSH FORMAT'), findsOneWidget);
     await page.touch();
     page.expectCount(0);
     await page.iosPush(50);
@@ -442,15 +531,15 @@ void main() {
   ) async {
     final page = _Page(t, TargetPlatform.iOS);
     await page.open(menuPending: true);
-    expect(find.text('R3 · MENU WAIT'), findsOneWidget);
+    expect(find.text('R4 · MENU WAIT'), findsOneWidget);
     expect(page.calls, isEmpty);
     await page.tap(_manual);
     await page.menu(true);
     await t.pumpAndSettle();
     expect(page.calls, ['get', 'arm', 'get']);
-    expect(find.text('R3 · M1 · GET ON'), findsOneWidget);
+    expect(find.text('R4 · M1 · GET ON'), findsOneWidget);
     await page.iosPush(31);
-    expect(find.text('R3 · PUSH OK'), findsOneWidget);
+    expect(find.text('R4 · PUSH OK'), findsOneWidget);
     await page.finish(2);
   });
 
@@ -517,7 +606,7 @@ void main() {
     page.delayed!.complete();
     await t.pumpAndSettle();
     expect(page.calls, ['get', 'arm']);
-    expect(find.text('R3 · M1 · ARM ERROR'), findsOneWidget);
+    expect(find.text('R4 · M1 · ARM ERROR'), findsOneWidget);
     await page.finish(0);
   });
 
