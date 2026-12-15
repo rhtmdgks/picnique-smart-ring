@@ -54,6 +54,10 @@ class RwfitSession extends ChangeNotifier {
   bool _measurementWaitingForHistory = false;
   bool _userDisconnected = false;
   bool get userDisconnected => _userDisconnected;
+  int get rosaryLinkEpoch => _connectionEpoch;
+  bool get canUseRosaryControl => ready && !_disposed && !_otaLocked &&
+      !_userDisconnected && !busy && _batteryReading == null &&
+      !_connecting && !_recovering && !scanInProgress && _pickerDepth == 0;
   bool get canRefreshHistory => ready && !_otaLocked && !_userDisconnected && !busy &&
       !_measurementWaitingForHistory && _batteryReading == null &&
       !_connecting && !_recovering && !scanInProgress && _pickerDepth == 0 &&

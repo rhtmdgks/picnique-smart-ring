@@ -238,6 +238,25 @@ class RwfitBle {
   Stream<CallControlEvent> get onCallControl =>
       onEvent(RwfitEvents.callControl).map(CallControlEvent.fromMap);
 
+  Future<void> setCountControl(bool armed) =>
+      callAsync('setCountControl', {'armed': armed});
+
+  Future<bool> getCountControl() async =>
+      (await callAsync('getCountControl'))['armed'] as bool;
+
+  Stream<bool> get onCountControl => onEvent('rwfit:countControl')
+      .where((event) => event['armed'] is bool)
+      .map((event) => event['armed'] as bool);
+
+  // One item per live push. History and legacy health events are separate.
+  Stream<({int count, int timestampSec})> get onRingCount =>
+      onEvent('rwfit:ringCount')
+          .where((event) => event['count'] is int && event['timestampSec'] is int)
+          .map((event) => (
+                count: event['count'] as int,
+                timestampSec: event['timestampSec'] as int,
+              ));
+
   Future<bool> getMuslimCountEnabled() async {
     final enabled = (await callAsync('getMuslimCountEnabled'))['enabled'];
     return enabled == true || (enabled is num && enabled != 0);

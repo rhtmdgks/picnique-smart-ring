@@ -3,11 +3,9 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
-import '../../integrations/rwfit/ring_backend.dart';
 import '../../widgets/picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
-import 'package:picnique_rosary_healthcare_smartring/services/ring_connection_coordinator.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/TouchCounter.dart';
 import 'package:provider/provider.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
@@ -20,7 +18,7 @@ class CatholicRosaryScreen extends StatefulWidget {
   State<CatholicRosaryScreen> createState() => _CatholicRosaryScreenState();
 }
 
-class _CatholicRosaryScreenState extends State<CatholicRosaryScreen> {
+class _CatholicRosaryScreenState extends State<CatholicRosaryScreen> with WidgetsBindingObserver {
   final touchCounter = RingTouchController();
   DateTime? _sessionStart;
   RosarySession? _pendingDedication;
@@ -31,6 +29,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refreshPendingDedication();
   }
 
@@ -128,14 +127,6 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen> {
       await _finishSession();
       return;
     }
-    final ready =
-        RingBackend.rwfit?.ready ??
-        await RingConnectionCoordinator.instance.ensureConnected();
-    if (!mounted) return;
-    if (!ready) {
-      picMessage(context, '스마트링 연결 후 기록을 시작해 주세요.');
-      return;
-    }
     await touchCounter.start(
       ring: context.read<Ring>(),
       acceptRingTap: () =>
@@ -172,7 +163,13 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    touchCounter.setForeground(state == AppLifecycleState.resumed);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_releaseController());
     super.dispose();
   }

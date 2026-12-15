@@ -244,6 +244,18 @@
         [DHBleCommand setRingBtName:[self stringValue:args[@"name"]] block:^(int code, id data) {
             [self simple:code result:result action:@"setRingBtName"];
         }];
+    } else if ([m isEqualToString:@"setCountControl"]) {
+        [DHBleCommand setCountControl:[args[@"armed"] boolValue] block:^(int code, id data) {
+            [self simple:code result:result action:@"setCountControl"];
+        }];
+    } else if ([m isEqualToString:@"getCountControl"]) {
+        [DHBleCommand getCountControl:^(int code, id data) {
+            if (code != 0 || ![data isKindOfClass:NSNumber.class]) {
+                [self fail:result code:code ?: -1 msg:@"getCountControl failed"];
+                return;
+            }
+            [self ok:result extra:@{@"armed": @([data boolValue])}];
+        }];
     } else if ([m isEqualToString:@"getMuslimCountEnabled"]) {
         [DHBleCommand getMuslimCountSwitch:^(int code, id data) {
             [self handleCode:code result:result successBlock:^{
@@ -1220,6 +1232,23 @@
 - (void)handleProtocolPush:(NSNotification *)notification {
     NSDictionary *userInfo = notification.userInfo ?: @{};
     NSUInteger dataType = [userInfo[@"dataType"] unsignedIntegerValue];
+    if (dataType == DHDevicePushTypeCountControl) {
+        NSNumber *armed = userInfo[@"dataValue"];
+        if ([armed isKindOfClass:NSNumber.class]) {
+            [self fire:@"rwfit:countControl" data:@{@"armed": @([armed boolValue])}];
+        }
+        return;
+    }
+    if (dataType == DHDevicePushTypeMuslimCount) {
+        NSDictionary *item = userInfo[@"dataValue"];
+        if (![item isKindOfClass:NSDictionary.class] ||
+            ![item[@"timestamp"] isKindOfClass:NSNumber.class] ||
+            ![item[@"value"] isKindOfClass:NSNumber.class]) return;
+        [self fire:@"rwfit:ringCount" data:@{
+            @"timestampSec": item[@"timestamp"], @"count": item[@"value"]
+        }];
+        return;
+    }
     if (dataType == DHDevicePushTypeTouchEvent) {
         NSDictionary *event = [userInfo[@"dataValue"] isKindOfClass:NSDictionary.class]
             ? userInfo[@"dataValue"] : nil;
@@ -1818,6 +1847,7 @@
         @"isBloodSugar": @([model isDataTypeBloodSugar]),
         @"isHrv": @([model isDataTypeHRV]),
         @"isPressure": @([model isDataTypeStress]),
+        @"isSupportCountControl": @(model.isSupportCountControl),
         @"isMuslimCountData": @([model isDataTypeMuslimCount]),
         @"isBodyTemp": @([model isDataTypeTemperature]),
         @"isSupportMuslimTimeDisplayMode": @([model isSupportMuslimTimeDisplayMode]),

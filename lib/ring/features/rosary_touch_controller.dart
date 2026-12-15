@@ -9,10 +9,10 @@ import 'package:flutter/foundation.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_auto_measurement_service.dart';
 import 'package:picnique_rosary_healthcare_smartring/services/ring_session_arbiter.dart';
 
-import '../commands/raw_sensor_command.dart';
 import '../repository/ring_repository.dart';
+import 'rwfit_rosary_counter.dart';
 
-/// Rosary bead tap counter using raw accelerometer stream (0xA1/0x03).
+/// Routes a recording to one ring input source and the manual button.
 class RosaryTouchController with ChangeNotifier {
   static const Duration _tapDebounce = Duration(milliseconds: 400);
   static const double _impactThresholdG = 0.2;
@@ -25,50 +25,75 @@ class RosaryTouchController with ChangeNotifier {
   DateTime? _lastTapAt;
 
   int tapCount = 0;
+  RwfitRosaryCounter? _counter;
+  bool _foreground = true;
+  bool _ownsSession = false;
   int _lastRwfitCount = 0;
+
+  void setForeground(bool value) {
+    _foreground = value;
+    _counter?.setForeground(value);
+  }
+
+  bool get _accepting =>
+      _listening && _foreground && (_acceptRingTap?.call() ?? true);
+
   bool Function()? _acceptRingTap;
   DateTime? _lastRwfitTapAt;
   void _onRwfitTouch() {
-    final session = RingBackend.rwfit;
-    if (!_listening || session == null) return;
-    _ringTouchActive = session.ready;
+    final counter = _counter;
+    if (!_listening || counter == null) return;
+    counter.refresh();
+    final session = counter.session;
+    _ringTouchActive = counter.active;
     final count = session.singleTaps;
     final tapped = count > _lastRwfitCount;
     _lastRwfitCount = count;
-    if (tapped && _ringTouchActive && (_acceptRingTap?.call() ?? true)) {
+    if (tapped && !counter.supported && _ringTouchActive && _accepting) {
       final now = DateTime.now();
       if (_lastRwfitTapAt == null ||
-          now.difference(_lastRwfitTapAt!) >= const Duration(milliseconds: 250)) {
+          now.difference(_lastRwfitTapAt!) >=
+              const Duration(milliseconds: 250)) {
         _lastRwfitTapAt = now;
         increment();
         return;
       }
     }
-    notifyListeners();
+    _notify();
+  }
+
+  bool _disposed = false;
+  void _notify() {
+    if (!_disposed) notifyListeners();
   }
 
   bool get isListening => _listening;
-  bool get ringTouchActive => _ringTouchActive;
+  bool get ringTouchActive => _counter?.active ?? _ringTouchActive;
 
   Future<void> start({Object? ring, bool Function()? acceptRingTap}) async {
     if (_listening) return;
-    if (RingBackend.rwfit?.busy == true) return;
-    if (!RingSessionArbiter.instance.enter(RingSessionMode.rosaryTouch)) {
-      debugPrint('[ROSARY] start rejected — another ring session active');
-      return;
-    }
+    final session = RingBackend.rwfit;
+    final arbiter = RingSessionArbiter.instance;
+    _ownsSession =
+        (session == null || session.ready) &&
+        arbiter.backgroundOpsAllowed &&
+        arbiter.enter(RingSessionMode.rosaryTouch);
     tapCount = 0;
     _acceptRingTap = acceptRingTap;
     _lastRwfitTapAt = null;
     _listening = true;
-    notifyListeners();
+    _notify();
 
-    if (RingBackend.isRwfit) {
-      final session = RingBackend.rwfit!;
+    if (!_ownsSession) return; // Manual recording remains available.
+    if (session != null) {
       _lastRwfitCount = session.singleTaps;
-      _ringTouchActive = session.ready;
+      final counter = _counter = RwfitRosaryCounter(session, () {
+        if (_accepting) increment();
+      });
+      counter.setForeground(_foreground);
+      counter.start();
       session.addListener(_onRwfitTouch);
-      notifyListeners();
+      _onRwfitTouch();
       return;
     }
     await RingAutoMeasurementService.instance.pauseForTouch();
@@ -83,7 +108,7 @@ class RosaryTouchController with ChangeNotifier {
       _accelSub = _repo.rawSensor.accelerometerStream().listen(_onAccel);
       _ringTouchActive = true;
       debugPrint('[ROSARY] accel touch enabled');
-      notifyListeners();
+      _notify();
     } catch (e) {
       debugPrint('[ROSARY] accel enable failed: $e');
     }
@@ -92,18 +117,23 @@ class RosaryTouchController with ChangeNotifier {
   void increment() {
     if (!_listening) return;
     tapCount++;
-    notifyListeners();
+    _notify();
   }
 
   Future<void> stop() async {
     if (!_listening) return;
     _listening = false;
     _acceptRingTap = null;
-    if (RingBackend.isRwfit) {
-      RingBackend.rwfit!.removeListener(_onRwfitTouch);
+    if (!_ownsSession) return;
+    _ownsSession = false;
+    final counter = _counter;
+    if (counter != null) {
+      _counter = null;
+      counter.session.removeListener(_onRwfitTouch);
+      await counter.close();
       _ringTouchActive = false;
       RingSessionArbiter.instance.exitToBackground();
-      notifyListeners();
+      _notify();
       return;
     }
     await _accelSub?.cancel();
@@ -120,18 +150,19 @@ class RosaryTouchController with ChangeNotifier {
     }
     RingSessionArbiter.instance.exitToBackground();
     RingAutoMeasurementService.instance.resumeAfterTouch();
-    notifyListeners();
+    _notify();
   }
 
   @override
   void dispose() {
-    RingBackend.rwfit?.removeListener(_onRwfitTouch);
+    _disposed = true;
+    if (_listening) unawaited(stop());
     _accelSub?.cancel();
     super.dispose();
   }
 
   void _onAccel(AccelerometerSample sample) {
-    if (!_listening) return;
+    if (!_accepting) return;
 
     final gX = sample.rawX / 512.0;
     final gY = sample.rawY / 512.0;
@@ -142,13 +173,10 @@ class RosaryTouchController with ChangeNotifier {
     if (impact < _impactThresholdG) return;
 
     final now = DateTime.now();
-    if (_lastTapAt != null &&
-        now.difference(_lastTapAt!) < _tapDebounce) {
+    if (_lastTapAt != null && now.difference(_lastTapAt!) < _tapDebounce) {
       return;
     }
     _lastTapAt = now;
-    tapCount++;
-    debugPrint('[ROSARY] ring tap count=$tapCount impact=${impact.toStringAsFixed(2)}');
-    notifyListeners();
+    increment();
   }
 }

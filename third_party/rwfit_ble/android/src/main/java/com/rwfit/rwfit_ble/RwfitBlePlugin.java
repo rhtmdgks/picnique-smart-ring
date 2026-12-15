@@ -280,6 +280,28 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
                 case "setTimeFormat": setTimeFormat(call, result); break;
                 case "getFunctionList": getFunctionList(result); break;
                 case "setRingBtName": setRingBtName(call, result); break;
+                case "setCountControl":
+                    DHBleSdk.INSTANCE.setCountControl(Boolean.TRUE.equals(call.argument("armed")),
+                        new CustomStatusCallback() {
+                            @Override public void onSuccess() { result.success(success()); }
+                            @Override public void onFail(int code) {
+                                result.error(code, "setCountControl failed");
+                            }
+                        });
+                    break;
+                case "getCountControl":
+                    DHBleSdk.INSTANCE.getCountControl(new CountControlCallback() {
+                        @Override public void onSuccess() {}
+                        @Override public void onFail(int code) {
+                            result.error(code, "getCountControl failed");
+                        }
+                        @Override public void onResult(Boolean armed) {
+                            Map<String, Object> response = success();
+                            response.put("armed", armed);
+                            result.success(response);
+                        }
+                    });
+                    break;
                 case "getMuslimCountEnabled": getMuslimCountEnabled(result); break;
                 case "setMuslimCountEnabled": setMuslimCountEnabled(call, result); break;
                 case "getHeartRateAlert": getHeartRateAlert(result); break;
@@ -1353,6 +1375,7 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
         menu.put("isBloodSugar", bean.isBloodSugar());
         menu.put("isHrv", bean.isHrv());
         menu.put("isPressure", bean.isPressure());
+        menu.put("isSupportCountControl", bean.isSupportCountControl());
         menu.put("isMuslimCountData", bean.isMuslimCountData());
         menu.put("isBodyTemp", bean.isDataTypeTemperature());
         menu.put("isSupportMuslimTimeDisplayMode", bean.isSupportMuslimTimeDisplayMode());
@@ -2127,10 +2150,23 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
                         fireEvent("rwfit:touchEvent", event);
                         return;
                     }
+                    if (data.getType() == DevicePushType.COUNT_CONTROL) {
+                        if (data.getValue() instanceof Boolean) {
+                            JSONObject control = new JSONObject();
+                            control.put("armed", data.getValue());
+                            cb().fireEvent("rwfit:countControl", control);
+                        }
+                        return;
+                    }
                     if (data.getType() == DevicePushType.MUSLIM_COUNT) {
                         // 赞念计数实时推送（原 HealthDataSyncBean 路径已移除，统一走 0x21 推送）
                         if (!(data.getValue() instanceof MuslimCountItemBean)) return;
                         MuslimCountItemBean item = (MuslimCountItemBean) data.getValue();
+                        JSONObject count = new JSONObject();
+                        count.put("count", item.getCount());
+                        // Nordic 2.261022 stores Unix seconds despite the getter name.
+                        count.put("timestampSec", item.getTimeMills());
+                        cb().fireEvent("rwfit:ringCount", count);
                         JSONObject event = new JSONObject();
                         event.put("dataType", 10);
                         event.put("dataValue", item.getCount());
