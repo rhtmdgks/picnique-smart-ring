@@ -17,3 +17,11 @@ static inline NSDictionary *PicniqueRingCountPayload(id item, NSDate *received) 
         @"receivedAtMs": @((long long)(received.timeIntervalSince1970 * 1000))
     };
 }
+
+// Only documented binary responses qualify as evidence for changing state.
+static inline NSNumber *PicniqueCountState(id data) {
+    if (![data isKindOfClass:NSNumber.class]) return nil;
+    if ([data isEqualToNumber:@0]) return @NO;
+    if ([data isEqualToNumber:@1]) return @YES;
+    return nil;
+}

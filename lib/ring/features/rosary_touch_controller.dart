@@ -35,7 +35,7 @@ class RosaryTouchController with ChangeNotifier {
   void _report(String stage) {
     if (!_listening || _diagnostic == stage) return;
     _diagnostic = stage;
-    debugPrint('[ROSARY R2] $stage');
+    debugPrint('[ROSARY R3] $stage');
     _notify();
   }
 
@@ -69,7 +69,8 @@ class RosaryTouchController with ChangeNotifier {
       }
     } else if (!_ownsSession || !session.canUseRosaryControl) {
       _report('SDK WAIT');
-    } else if (!counter.supported) {
+    } else if (!counter.supported &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
       _report(
         session.capabilities?.raw['isSupportCountControl'] == false
             ? 'LEGACY'
@@ -80,18 +81,24 @@ class RosaryTouchController with ChangeNotifier {
     final count = session.singleTaps;
     final tapped = count > _lastRwfitCount;
     _lastRwfitCount = count;
-    if (tapped && counter.supported) _report('TOUCH SKIP');
+    if (tapped && counter.supported && !counter.waitingForRead) {
+      _report('TOUCH SKIP');
+    }
     if (tapped &&
         _ownsSession &&
-        !counter.supported &&
-        _ringTouchActive &&
+        (counter.waitingForRead || (!counter.supported && _ringTouchActive)) &&
         _accepting) {
       final now = DateTime.now();
       if (_lastRwfitTapAt == null ||
           now.difference(_lastRwfitTapAt!) >=
               const Duration(milliseconds: 250)) {
         _lastRwfitTapAt = now;
-        increment();
+        if (counter.waitingForRead) {
+          counter.bufferTouch();
+        } else {
+          counter.selectLegacy();
+          increment();
+        }
         return;
       }
     }

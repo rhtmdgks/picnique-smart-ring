@@ -5,6 +5,15 @@ import 'package:rwfit_ble/rwfit_ble.dart';
 
 import '../../integrations/rwfit/rwfit_session.dart';
 
+// Each attempt keeps its own release obligation until the SDK callback.
+// Closing the screen or starting a later attempt must not transfer ownership.
+class _CountRequest {
+  _CountRequest(this.epoch);
+  final int epoch;
+  bool owns = false;
+  bool sent = false;
+}
+
 /// Converts live notifications from the ring selected at recording start.
 /// A firmware total can survive several recording sessions and power cycles.
 class RwfitRosaryCounter {
@@ -23,7 +32,34 @@ class RwfitRosaryCounter {
   int _revision = 0;
   bool _foreground = true;
   bool _closed = false;
-  bool _requested = false;
+  _CountRequest? _request;
+  bool get _requested => _request != null;
+  bool _fallback = false;
+  bool _probing = false;
+  Timer? _deadline;
+  bool _retryOnNewFlag = false;
+  int _earlyTouches = 0;
+  int _earlyNativeCounts = 0;
+  bool _legacySelected = false;
+  void selectLegacy() {
+    if (_fallback) _legacySelected = true;
+  }
+
+  bool get _advertised =>
+      session.capabilities?.raw['isSupportCountControl'] == true;
+  bool get _ios => defaultTargetPlatform == TargetPlatform.iOS;
+  String get _menu =>
+      switch (session.capabilities?.raw['isSupportCountControl']) {
+        true => 'M1',
+        false => 'M0',
+        _ => 'M?',
+      };
+  void _stage(String value) => report('$_menu · $value');
+  bool get waitingForRead => _probing;
+  void bufferTouch() {
+    if (_probing) _earlyTouches++;
+  }
+
   bool _verified = false;
   bool _checking = false;
   int _pendingTaps = 0;
@@ -35,8 +71,7 @@ class RwfitRosaryCounter {
 
   bool get sameRing =>
       _peer != null && session.isReadyFor(_peer) && !session.userDisconnected;
-  bool get supported =>
-      session.capabilities?.raw['isSupportCountControl'] == true;
+  bool get supported => _requested && !_fallback;
   bool get active =>
       sameRing && _foreground && !_closed && (!supported || _verified);
 
@@ -44,9 +79,13 @@ class RwfitRosaryCounter {
     _subscriptions.add(_sdk.onRingCount.listen(_receive, onError: _failed));
     _subscriptions.add(
       _sdk.onCountControl.listen((armed) {
-        if (!_requested || !sameRing || _startMs == 0) return;
+        if (!supported || !sameRing || _startMs == 0) return;
         _pushArmed = armed;
-        if (!armed) _pendingTaps = 0;
+        if (!armed) {
+          _pendingTaps = 0;
+          _earlyNativeCounts = 0;
+          if (_acknowledged) _request?.owns = false;
+        }
         if (_acknowledged) _confirm(armed, 'STATUS');
       }, onError: _failed),
     );
@@ -59,7 +98,8 @@ class RwfitRosaryCounter {
 
   void _confirm(bool armed, String source) {
     _verified = armed;
-    report(armed ? '$source ON' : '$source OFF');
+    if (!armed && source == 'GET') _request?.owns = false;
+    _stage(armed ? '$source ON' : '$source OFF');
     final pending = _pendingTaps;
     _pendingTaps = 0;
     for (var i = 0; i < pending && active; i++) {
@@ -69,58 +109,43 @@ class RwfitRosaryCounter {
 
   void _failed(Object error) {
     if (!_requested) return;
-    report(_acknowledged ? 'GET ERROR' : 'ARM ERROR');
+    _stage(_acknowledged ? 'GET ERROR' : 'ARM ERROR');
     if (!_acknowledged) _verified = false;
     _checking = false;
     _pendingTaps = 0;
   }
 
-  void refresh({required bool foreground, required bool ownsSession}) {
-    _foreground = foreground;
-    final wanted =
-        !_closed &&
-        _foreground &&
-        sameRing &&
-        supported &&
-        ownsSession &&
-        session.canUseRosaryControl;
-    if (wanted == _requested) return;
-    _requested = wanted;
-    _verified = false;
+  void _useLegacy(String reason) {
+    _probing = false;
+    _fallback = true;
     _checking = false;
-    _pendingTaps = 0;
-    _acknowledged = false;
-    _pushArmed = null;
-    _startMs = 0;
-    final revision = ++_revision;
-    if (wanted) {
-      _lastSecond = 0;
-      report('ARM WAIT');
+    // A valid iOS live item can be observed without control support. Pick
+    // exactly one source; a paired touch must not increment a second time.
+    if (_earlyNativeCounts > 0 && _pushArmed != false) {
+      _pendingTaps = _earlyNativeCounts;
+      _observeOnly();
+      return;
     }
-    final epoch = session.rosaryLinkEpoch;
-    if (!sameRing || !supported) return;
-    bool sameLink() => sameRing && session.rosaryLinkEpoch == epoch;
+    _pendingTaps = 0;
+    final touches = _earlyTouches;
+    _legacySelected = touches > 0;
+    _earlyTouches = 0;
+    for (var i = 0; i < touches && active; i++) {
+      onTap();
+    }
+    _stage('READ $reason · LEGACY');
+  }
+
+  void _observeOnly() {
+    _fallback = false;
+    _retryOnNewFlag = false;
+    _earlyTouches = 0;
+    _confirm(true, 'LIVE');
+  }
+
+  void _enqueue(Future<void> Function() run, int revision) {
     final command = (_commands ?? Future<void>.value())
-        .then((_) async {
-          if (!sameLink() || (wanted && revision != _revision)) return;
-          if (wanted) {
-            _startMs = DateTime.now().millisecondsSinceEpoch;
-            _checking = true;
-            report('ARM SENT');
-          }
-          await _sdk.setCountControl(wanted);
-          if (!wanted || revision != _revision || !sameLink()) return;
-          _acknowledged = true;
-          report('ARM OK · GET');
-          if (_pushArmed != null) _confirm(_pushArmed!, 'STATUS');
-          // The query supersedes earlier status. A new push while the
-          // query is in flight supersedes its potentially stale response.
-          _pushArmed = null;
-          final armed = await _sdk.getCountControl();
-          if (revision != _revision || !sameLink()) return;
-          _checking = false;
-          if (_pushArmed == null) _confirm(armed, 'GET');
-        })
+        .then((_) => run())
         .catchError((Object error) {
           if (revision == _revision) _failed(error);
         });
@@ -132,15 +157,124 @@ class RwfitRosaryCounter {
     );
   }
 
+  void refresh({required bool foreground, required bool ownsSession}) {
+    _foreground = foreground;
+    final wanted =
+        !_closed &&
+        _foreground &&
+        sameRing &&
+        ownsSession &&
+        session.canUseRosaryControl &&
+        (_ios || _advertised);
+    final retry = wanted && _fallback && _retryOnNewFlag && _advertised;
+    if (wanted == _requested && !retry) return;
+    final previous = _request;
+    final revision = ++_revision;
+    _deadline?.cancel();
+    _request = null;
+    _probing = false;
+    _fallback = false;
+    _retryOnNewFlag = false;
+    _earlyTouches = 0;
+    _earlyNativeCounts = 0;
+    _legacySelected = false;
+    _verified = false;
+    _checking = false;
+    _pendingTaps = 0;
+    _acknowledged = false;
+    _pushArmed = null;
+    _startMs = 0;
+    if (previous != null && previous.sent) {
+      _enqueue(() async {
+        if (previous.owns &&
+            sameRing &&
+            previous.epoch == session.rosaryLinkEpoch) {
+          await _sdk.setCountControl(false);
+          previous.owns = false;
+        }
+      }, revision);
+    }
+    if (!wanted) return;
+
+    final request = _request = _CountRequest(session.rosaryLinkEpoch);
+    bool current() =>
+        identical(_request, request) &&
+        sameRing &&
+        request.epoch == session.rosaryLinkEpoch &&
+        !_closed &&
+        _foreground;
+    _lastSecond = 0;
+    _probing = true;
+    _stage('READ');
+    // A UI timeout never frees the SDK queue. The next operation must
+    // still wait for the native callback, even after the screen closes.
+    _deadline = Timer(const Duration(seconds: 5), () {
+      if (current() && _probing) _useLegacy('TIMEOUT');
+    });
+    _enqueue(() async {
+      if (!current() || !_probing) return;
+      _startMs = DateTime.now().millisecondsSinceEpoch;
+      _checking = true;
+      final hadFlag = _advertised;
+      final bool alreadyOn;
+      try {
+        alreadyOn = await _sdk.getCountControl();
+      } catch (error) {
+        if (!current() || !_probing) return;
+        _deadline?.cancel();
+        _retryOnNewFlag = !hadFlag && !_advertised;
+        _useLegacy(error is RwfitException ? 'ERR ${error.code}' : 'INVALID');
+        return;
+      }
+      if (!current() || !_probing) return;
+      _deadline?.cancel();
+      _probing = false;
+      _earlyTouches = 0;
+      if (alreadyOn || _pushArmed == true) {
+        _acknowledged = true;
+        _checking = false;
+        _confirm(
+          _pushArmed ?? alreadyOn,
+          _pushArmed == null ? 'READ' : 'STATUS',
+        );
+        return;
+      }
+      // Only a successful OFF read grants permission to attempt a change.
+      // An observation from before OFF cannot become a new recording tap.
+      _pendingTaps = 0;
+      _pushArmed = null;
+      _startMs = DateTime.now().millisecondsSinceEpoch;
+      request.sent = true;
+      _stage('READ OFF · ARM');
+      await _sdk.setCountControl(true);
+      request.owns = true;
+      if (!current()) return;
+      _acknowledged = true;
+      _stage('ARM OK · GET');
+      if (_pushArmed != null) _confirm(_pushArmed!, 'STATUS');
+      _pushArmed = null;
+      final armed = await _sdk.getCountControl();
+      if (!current()) return;
+      _checking = false;
+      if (_pushArmed == null) _confirm(armed, 'GET');
+    }, revision);
+  }
+
   void _receive(({int count, int timestampSec, int? receivedAtMs}) event) {
+    final nativeLive =
+        _ios &&
+        event.receivedAtMs != null &&
+        _startMs > 0 &&
+        event.timestampSec > 0 &&
+        event.count > 0;
+    final observe = _fallback && !_legacySelected && nativeLive;
     if (!_requested ||
         !_foreground ||
         !sameRing ||
-        !supported ||
-        (!_verified && !_checking) ||
+        (!observe && (!_verified && !_checking)) ||
         _pushArmed == false ||
         event.count < 0) {
-      report('PUSH INACTIVE');
+      if (!_fallback) report('PUSH INACTIVE');
       return;
     }
     // iOS timestamps live notifications at native ingress. A ring's RTC may
@@ -173,7 +307,9 @@ class RwfitRosaryCounter {
       report('PUSH RESET');
       return;
     }
+    if (observe) _observeOnly();
     if (!_verified) {
+      if (_probing && nativeLive) _earlyNativeCounts++;
       report('PUSH WAIT');
       _pendingTaps++;
     } else {
@@ -182,6 +318,7 @@ class RwfitRosaryCounter {
   }
 
   Future<void> close() async {
+    final waitForRelease = _request?.sent == true;
     _closed = true;
     refresh(foreground: false, ownsSession: false);
     for (final subscription in _subscriptions) {
@@ -189,6 +326,8 @@ class RwfitRosaryCounter {
     }
     // Do not block manual saving if the ring vanished during an SDK command.
     // The queue still waits for its callback before issuing another command.
-    await _commands?.timeout(const Duration(seconds: 3), onTimeout: () {});
+    if (waitForRelease) {
+      await _commands?.timeout(const Duration(seconds: 3), onTimeout: () {});
+    }
   }
 }

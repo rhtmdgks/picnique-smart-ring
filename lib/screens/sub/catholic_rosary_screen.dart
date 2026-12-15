@@ -462,7 +462,7 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
                               child: ListenableBuilder(
                                 listenable: touchCounter,
                                 builder: (_, _) => Text(
-                                  'R2 · ${touchCounter.diagnostic}',
+                                  'R3 · ${touchCounter.diagnostic}',
                                   key: const ValueKey('rosary-ring-status'),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,

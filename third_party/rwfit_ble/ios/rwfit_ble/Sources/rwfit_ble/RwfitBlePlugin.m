@@ -246,22 +246,31 @@
             [self simple:code result:result action:@"setRingBtName"];
         }];
     } else if ([m isEqualToString:@"setCountControl"]) {
+        if (![DHBleCommand respondsToSelector:@selector(setCountControl:block:)]) {
+            [self fail:result code:SendState_NotSupport msg:@"Count control unavailable"];
+            return;
+        }
         [DHBleCommand setCountControl:[args[@"armed"] boolValue] block:^(int code, id data) {
 #if DEBUG
-            NSLog(@"[ROSARY R2] SET %@", code == 0 ? @"OK" : @"ERROR");
+            NSLog(@"[ROSARY R3] SET %@", code == 0 ? @"OK" : @"ERROR");
 #endif
             [self simple:code result:result action:@"setCountControl"];
         }];
     } else if ([m isEqualToString:@"getCountControl"]) {
+        if (![DHBleCommand respondsToSelector:@selector(getCountControl:)]) {
+            [self fail:result code:SendState_NotSupport msg:@"Count control unavailable"];
+            return;
+        }
         [DHBleCommand getCountControl:^(int code, id data) {
+            NSNumber *state = PicniqueCountState(data);
 #if DEBUG
-            NSLog(@"[ROSARY R2] GET %@", code || ![data isKindOfClass:NSNumber.class] ? @"ERROR" : ([data boolValue] ? @"ON" : @"OFF"));
+            NSLog(@"[ROSARY R3] GET %@", code || !state ? @"ERROR" : (state.boolValue ? @"ON" : @"OFF"));
 #endif
-            if (code != 0 || ![data isKindOfClass:NSNumber.class]) {
+            if (code != 0 || !state) {
                 [self fail:result code:code ?: -1 msg:@"getCountControl failed"];
                 return;
             }
-            [self ok:result extra:@{@"armed": @([data boolValue])}];
+            [self ok:result extra:@{@"armed": state}];
         }];
     } else if ([m isEqualToString:@"getMuslimCountEnabled"]) {
         [DHBleCommand getMuslimCountSwitch:^(int code, id data) {
@@ -1058,9 +1067,10 @@
 
 - (void)centralManagerDidFunctionMenu:(DeviceFuncV2Model *)deviceFuncModel peripheral:(DHPeripheralModel *)peripheral {
     if (self.bindingCleared) return;
+    if (!deviceFuncModel) return;
     self.deviceFuncModel = deviceFuncModel;
 #if DEBUG
-    NSLog(@"[ROSARY R2] MENU %@", deviceFuncModel.isSupportCountControl ? @"SUPPORTED" : @"UNSUPPORTED");
+    NSLog(@"[ROSARY R3] MENU %@", ![deviceFuncModel respondsToSelector:@selector(isSupportCountControl)] ? @"MISSING" : (deviceFuncModel.isSupportCountControl ? @"ON" : @"OFF"));
 #endif
     [self fire:@"rwfit:functionMenu" data:@{
         @"state": @"ready",
@@ -1244,10 +1254,10 @@
     NSUInteger dataType = [userInfo[@"dataType"] unsignedIntegerValue];
     if (dataType == DHDevicePushTypeCountControl) {
 #if DEBUG
-        NSLog(@"[ROSARY R2] NATIVE COUNT_CONTROL");
+        NSLog(@"[ROSARY R3] NATIVE COUNT_CONTROL");
 #endif
-        NSNumber *armed = userInfo[@"dataValue"];
-        if ([armed isKindOfClass:NSNumber.class]) {
+        NSNumber *armed = PicniqueCountState(userInfo[@"dataValue"]);
+        if (armed) {
             [self fire:@"rwfit:countControl" data:@{@"armed": @([armed boolValue])}];
         }
         return;
@@ -1256,7 +1266,7 @@
         // Capture delivery time before dispatching the notification to Flutter.
         NSDictionary *payload = PicniqueRingCountPayload(userInfo[@"dataValue"], NSDate.date);
 #if DEBUG
-        NSLog(@"[ROSARY R2] NATIVE MUSLIM_COUNT");
+        NSLog(@"[ROSARY R3] NATIVE MUSLIM_COUNT");
 #endif
         if (payload) {
             [self fire:@"rwfit:ringCount" data:payload];
@@ -1840,7 +1850,7 @@
     BOOL supportsHrSpO2Alert = model.isSupportHrSp02Alert != 0;
     BOOL supportsHrReminder = supportsHrSpO2Alert;
     BOOL supportsBoReminder = supportsHrSpO2Alert;
-    return @{
+    NSMutableDictionary *menu = [@{
         @"isPushMsgEnableSwitch": @([model isPushMsgEnableSwitch]),
         @"pushMsgSwitchValue": @(model.pushMsgSwitchValue),
         @"pushMsgSwitchValue2": @(model.pushMsgSwitchValue2),
@@ -1863,7 +1873,6 @@
         @"isBloodSugar": @([model isDataTypeBloodSugar]),
         @"isHrv": @([model isDataTypeHRV]),
         @"isPressure": @([model isDataTypeStress]),
-        @"isSupportCountControl": @(model.isSupportCountControl),
         @"isMuslimCountData": @([model isDataTypeMuslimCount]),
         @"isBodyTemp": @([model isDataTypeTemperature]),
         @"isSupportMuslimTimeDisplayMode": @([model isSupportMuslimTimeDisplayMode]),
@@ -1891,7 +1900,13 @@
         @"isPowerOff": @([model isPowerOff]),
         @"isFactoryReset": @([model isResetFactory]),
         @"isPushMessage": @([model isPushMsg])
-    };
+    } mutableCopy];
+    // Earlier framework models do not expose this selector. A missing field
+    // must not turn into an explicit NO by messaging a nil receiver.
+    if ([model respondsToSelector:@selector(isSupportCountControl)]) {
+        menu[@"isSupportCountControl"] = @(model.isSupportCountControl);
+    }
+    return menu;
 }
 
 #pragma mark - 扫描超时

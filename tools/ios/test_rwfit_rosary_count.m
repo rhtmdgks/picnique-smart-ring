@@ -3,6 +3,14 @@
 
 int main(void) {
     @autoreleasepool {
+        assert(PicniqueCountState(nil) == nil);
+        assert(PicniqueCountState(@"0") == nil);
+        assert(PicniqueCountState(@2) == nil);
+        assert(PicniqueCountState(@0.1) == nil);
+        assert([PicniqueCountState(@0) isEqual:@NO]);
+        assert([PicniqueCountState(@1) isEqual:@YES]);
+        assert([PicniqueCountState(@NO) isEqual:@NO]);
+        assert([PicniqueCountState(@YES) isEqual:@YES]);
         NSDate *received = [NSDate dateWithTimeIntervalSince1970:1800000000.5];
         NSDictionary *push = @{@"timestamp": @1799999820.0, @"value": @73.0};
         NSDictionary *payload = PicniqueRingCountPayload(push, received);
