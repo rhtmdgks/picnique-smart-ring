@@ -164,6 +164,11 @@ class RwfitSession extends ChangeNotifier {
     throw e;
   });
   Future<void> _initialize() async {
+    if (RwfitBle.rosaryDiagnostics) {
+      _subscriptions.add(_sdk.onRosaryTrace.listen((label) {
+        debugPrint('[ROSARY R6] $label');
+      }, onError: (Object _) => debugPrint('[ROSARY R6] TRACE UNAVAILABLE')));
+    }
     _subscriptions.add(_sdk.onScanResult.listen((d) {
       if (!scanning) return;
       _scanCallbacks++;

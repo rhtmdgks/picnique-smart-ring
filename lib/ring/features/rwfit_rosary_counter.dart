@@ -113,6 +113,8 @@ class RwfitRosaryCounter {
   bool get active => modelVerified && (_fallback || _verified);
 
   void start() {
+    // R6 observes at SDK ingress, without routing pushes into the prayer.
+    if (RwfitBle.rosaryDiagnostics) return;
     _subscriptions.add(_sdk.onRingCount.listen(_receive, onError: _failed));
     _subscriptions.add(
       _sdk.onCountControl.listen((armed) {
@@ -273,7 +275,10 @@ class RwfitRosaryCounter {
         !_closed &&
         _foreground;
     final menu = session.capabilities!;
-    _isB = _commands != null && _verifiedMenus[menu] == true;
+    _isB =
+        !RwfitBle.rosaryDiagnostics &&
+        _commands != null &&
+        _verifiedMenus[menu] == true;
     _lastSecond = 0;
     _probing = true;
     // Use native arrival time for live events in this recording even
@@ -313,6 +318,12 @@ class RwfitRosaryCounter {
         // deviceClazz is the SDK hardware model, never the advertised
         // name, firmware version, customer alias, or a capability flag.
         final model = info.deviceClazz.trim().toUpperCase();
+        if (RwfitBle.rosaryDiagnostics) {
+          final known = RegExp(r'^SY-?17-?([AB])$').firstMatch(model);
+          final label = known == null ? 'MODEL ?' : 'SY17${known[1]}';
+          _manualOnly('$label · $_menu · OBSERVE');
+          return;
+        }
         if (!RegExp(r'^SY-?17-?B$').hasMatch(model)) {
           _manualOnly(
             RegExp(r'^SY-?17-?A$').hasMatch(model) ? 'SY17A' : 'MODEL ?',

@@ -29,6 +29,8 @@ class _Page {
   final WidgetTester t;
   final TargetPlatform platform;
   final calls = <String>[];
+  final methods = <String>[];
+  bool traceEnabled = false;
   final db = AppDatabase.forTesting(NativeDatabase.memory());
   late final ring = RwfitSession(store: RwfitHistoryStore(db));
   late final peer = BleDevice(
@@ -72,6 +74,10 @@ class _Page {
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(_events, (_) async => null);
     messenger.setMockMethodCallHandler(_methods, (c) async {
+      methods.add(c.method);
+      if (c.method == 'initSDK') {
+        traceEnabled = (c.arguments as Map)['rosaryDiagnostics'] == true;
+      }
       if (c.method == 'getFirmwareVersion') {
         modelRequests++;
         final result = model;
@@ -179,6 +185,117 @@ class _Page {
 }
 
 void main() {
+  if (const bool.fromEnvironment('PICNIQUE_ROSARY_DIAGNOSTICS')) {
+    for (final model in ['SY17B', 'SY17A', 'OTHER']) {
+      for (final flag in [true, false, null]) {
+        testWidgets('R6 debug observer $model menu $flag stays read-only', (
+          t,
+        ) async {
+          final page = _Page(t, TargetPlatform.iOS)..model = model;
+          await page.open(support: flag);
+          expect(page.calls, isEmpty);
+          expect(page.traceEnabled, isTrue);
+          expect(page.modelRequests, 1);
+          expect(find.textContaining('R6 · '), findsOneWidget);
+          await page.emit('countControl', {'armed': true});
+          await page.iosPush(41);
+          await page.touch();
+          await page.menu(true);
+          await page.iosPush(42);
+          page.expectCount(0);
+          await page.tap(_manual);
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+          await t.pump();
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+          await t.pumpAndSettle();
+          await page.finish(1);
+          expect(page.calls, isEmpty);
+          expect(
+            page.methods.where(
+              {
+                'controlSensorRaw',
+                'ringOta',
+                'getCountControl',
+                'setCountControl',
+              }.contains,
+            ),
+            isEmpty,
+          );
+        });
+      }
+    }
+    testWidgets('R6 debug no menu never reads firmware or changes count', (
+      t,
+    ) async {
+      final page = _Page(t, TargetPlatform.iOS);
+      await page.open(menuPending: true);
+      expect(find.text('R6 · MENU WAIT'), findsOneWidget);
+      await page.touch();
+      await page.iosPush(19);
+      expect(page.modelRequests, 0);
+      await page.menu(false);
+      await t.pumpAndSettle();
+      expect(page.modelRequests, 1);
+      await page.finish(0);
+      expect(page.calls, isEmpty);
+    });
+    testWidgets('R6 debug native traces reach console before UI filtering', (
+      t,
+    ) async {
+      final page = _Page(t, TargetPlatform.iOS)..model = 'SY17A';
+      await page.open(support: false);
+      final previous = debugPrint;
+      final lines = <String>[];
+      const labels = [
+        'L2 CAPS_RX SDK_MENU_OBJECT',
+        'L2 COUNT_FLAG decoded=false RAW_PRESENCE UNKNOWN',
+        'L2 TOUCH_EVENT keyType=1 touchType=1 SINGLE_TAP',
+        'L2 TOUCH_EVENT keyType=1 touchType=5 SHAKE',
+        'L2 TOUCH_EVENT OTHER_KEY',
+        'L2 PUSH COUNT_CONTROL',
+        'L2 PUSH MUSLIM_COUNT',
+      ];
+      try {
+        debugPrint = (String? line, {int? wrapWidth}) {
+          if (line != null && line.startsWith('[ROSARY R6]')) lines.add(line);
+        };
+        for (final label in labels) {
+          await page.emit('rosaryTrace', {
+            'label': label,
+            'ignored': 'private',
+          });
+        }
+        await page.emit('rosaryTrace', {'label': 12});
+        await page.touch();
+        await page.iosPush(12);
+      } finally {
+        debugPrint = previous;
+      }
+      expect(lines, [for (final label in labels) '[ROSARY R6] $label']);
+      await page.finish(0);
+      expect(page.calls, isEmpty);
+    });
+    testWidgets('R6 debug iOS setting leaves Android R5 unchanged', (t) async {
+      final page = _Page(t, TargetPlatform.android);
+      await page.open();
+      expect(page.traceEnabled, isFalse);
+      await page.count(19);
+      await page.finish(1);
+      expect(page.calls, ['get', 'arm', 'get', 'disarm']);
+    });
+    return;
+  }
+
+  testWidgets('R5 standard iOS never enables the debug observer', (t) async {
+    final page = _Page(t, TargetPlatform.iOS);
+    await page.open();
+    expect(page.traceEnabled, isFalse);
+    expect(find.textContaining('R5 · '), findsOneWidget);
+    await page.iosPush(1);
+    await page.finish(1);
+    expect(page.calls, ['get', 'arm', 'get', 'disarm']);
+  });
+
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     for (final flag in [false, null]) {
       testWidgets('Passive SY17B $platform flag $flag never queries or arms', (

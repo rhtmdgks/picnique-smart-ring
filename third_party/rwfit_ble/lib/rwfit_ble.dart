@@ -4,6 +4,8 @@
 /// 设备主动上报通过 typed [Stream] 暴露。
 library;
 
+import 'package:flutter/foundation.dart';
+
 import 'src/rwfit_channels.dart';
 import 'src/rwfit_constants.dart';
 import 'src/rwfit_models.dart';
@@ -19,10 +21,25 @@ class RwfitBle {
 
   // ==================== 初始化 ====================
 
+  // Process-wide opt-in. Release, profile and Android retain normal behavior.
+  static bool get rosaryDiagnostics =>
+      kDebugMode &&
+      const bool.fromEnvironment('PICNIQUE_ROSARY_DIAGNOSTICS') &&
+      defaultTargetPlatform == TargetPlatform.iOS;
+
   /// 初始化 SDK（应用启动时调用一次）。
   Future<void> init({bool suppressAutoReconnect = false}) => callAsync(
-    'initSDK', {if (suppressAutoReconnect) 'suppressAutoReconnect': true},
+    'initSDK', {
+      if (suppressAutoReconnect) 'suppressAutoReconnect': true,
+      if (rosaryDiagnostics) 'rosaryDiagnostics': true,
+    },
   );
+
+  // Native supplies only redacted diagnostic labels, never SDK payloads.
+  Stream<String> get onRosaryTrace => onEvent('rwfit:rosaryTrace')
+      .map((event) => event['label'])
+      .where((label) => label is String)
+      .cast<String>();
 
   Future<String> getSdkVersion() async =>
       (await callAsync('getSDKVersion'))['version'] as String;

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:rwfit_ble/rwfit_ble.dart' show RwfitBle;
 import 'package:picnique_rosary_healthcare_smartring/services/ring_session_arbiter.dart';
 
 import '../../integrations/rwfit/ring_backend.dart';
@@ -18,11 +19,12 @@ class RosaryTouchController with ChangeNotifier {
   int _lastRwfitCount = 0;
   String _diagnostic = 'LINK WAIT';
   String get diagnostic => _diagnostic;
+  String get revision => RwfitBle.rosaryDiagnostics ? 'R6' : 'R5';
 
   void _report(String stage) {
     if (!_listening || _diagnostic == stage) return;
     _diagnostic = stage;
-    debugPrint('[ROSARY R5] $stage');
+    debugPrint('[ROSARY $revision] $stage');
     _notify();
   }
 

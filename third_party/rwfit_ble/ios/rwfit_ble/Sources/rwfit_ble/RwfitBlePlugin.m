@@ -1,6 +1,7 @@
 #import "RwfitBlePlugin.h"
 #import "PicniqueOtaTerminal.h"
 #import "PicniqueRingCount.h"
+#import "PicniqueRosaryTrace.h"
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <DHBleSDK/DHBleSDK.h>
 
@@ -12,6 +13,11 @@
  */
 @interface RwfitBlePlugin () <DHBleConnectDelegate>
 @property (nonatomic, copy) FlutterEventSink eventSink;
+#if DEBUG
+@property (atomic, assign) BOOL rosaryDiagnostics;
+@property (atomic, assign) NSUInteger traceLink;
+@property (atomic, assign) BOOL traceConnected;
+#endif
 @property (nonatomic, strong) DeviceFuncV2Model *deviceFuncModel;
 @property (nonatomic, assign) BOOL scanning;
 @property (nonatomic, assign) BOOL observersRegistered;
@@ -68,17 +74,50 @@
     return nil;
 }
 
+#if DEBUG
+// Observe SDK callbacks before normal event routing. No peer identifier,
+// raw frame, cumulative count or health payload is sent to either console.
+- (void)traceRosary:(NSString *)label {
+    if (!self.rosaryDiagnostics) return;
+    NSString *line = [NSString stringWithFormat:@"L%lu %@", (unsigned long)self.traceLink, label];
+    NSLog(@"[ROSARY R6 NATIVE] %@", line);
+    [self fire:@"rwfit:rosaryTrace" data:@{@"label": line}];
+}
+
+- (void)traceLinkStart {
+    if (!self.rosaryDiagnostics) return;
+    self.traceLink++;
+    self.traceConnected = YES;
+    [self traceRosary:@"CAPS_RX NOT_SEEN"];
+}
+#endif
+
 #pragma mark - 方法分发
 
 - (void)handleMethodCall:(FlutterMethodCall *)call result:(FlutterResult)result {
     NSDictionary *args = [call.arguments isKindOfClass:[NSDictionary class]] ? call.arguments : @{};
     NSString *m = call.method;
+#if DEBUG
+    if (self.rosaryDiagnostics && PicniqueTraceBlocks(m)) {
+        [self fail:result code:-1 msg:@"Read-only rosary diagnostics"];
+        return;
+    }
+#endif
 
     if ([m isEqualToString:@"initSDK"]) {
         if ([args[@"suppressAutoReconnect"] boolValue]) {
             [DHBleCentralManager setBindedStatus:NO];
         }
+#if DEBUG
+        self.rosaryDiagnostics = [args[@"rosaryDiagnostics"] boolValue];
+        [DHBleCentralManager setLogStatus:!self.rosaryDiagnostics];
+        if (self.rosaryDiagnostics) {
+            self.traceConnected = NO;
+            [self traceRosary:@"OBSERVE ONLY · CAPS_RX NOT_SEEN"];
+        }
+#else
         [DHBleCentralManager setLogStatus:YES];
+#endif
         [DHBleCentralManager initWithServiceUuids:@[]];
         [DHBleCentralManager shareInstance].connectDelegate = self;
         self.scanning = NO;
@@ -166,7 +205,17 @@
             }];
         }];
     } else if ([m isEqualToString:@"getFirmwareVersion"]) {
+#if DEBUG
+        NSUInteger link = self.traceLink;
+#endif
         [DHBleCommand getFirmwareVersion:^(int code, id data) {
+#if DEBUG
+            if (self.rosaryDiagnostics && self.traceConnected && link == self.traceLink) {
+                DHFirmwareVersionModel *model = [data isKindOfClass:DHFirmwareVersionModel.class] ? data : nil;
+                [self traceRosary:code || !model ? @"MODEL UNKNOWN FW UNKNOWN"
+                    : PicniqueFirmwareTrace(model.deviceModel, model.firmwareVersion)];
+            }
+#endif
             [self handleCode:code result:result successBlock:^{
                 DHFirmwareVersionModel *model = data;
                 [self ok:result extra:@{
@@ -1070,15 +1119,27 @@
     if (self.bindingCleared) return;
     self.scanning = NO;
     [self cancelScanTimeout];
+#if DEBUG
+    [self traceLinkStart];
+#endif
     [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"connected" peripheral:peripheral extra:nil]];
 }
 
 - (void)centralManagerDidFunctionMenu:(DeviceFuncV2Model *)deviceFuncModel peripheral:(DHPeripheralModel *)peripheral {
     if (self.bindingCleared) return;
+#if DEBUG
+    if (self.rosaryDiagnostics) {
+        if (!self.traceConnected) [self traceLinkStart];
+        [self traceRosary:deviceFuncModel ? @"CAPS_RX SDK_MENU_OBJECT" : @"CAPS_RX NIL_OBJECT"];
+        NSNumber *flag = [deviceFuncModel respondsToSelector:@selector(isSupportCountControl)]
+            ? @(deviceFuncModel.isSupportCountControl) : nil;
+        [self traceRosary:PicniqueFlagTrace(flag)];
+    }
+#endif
     if (!deviceFuncModel) return;
     self.deviceFuncModel = deviceFuncModel;
 #if DEBUG
-    NSLog(@"[ROSARY R5] MENU %@", ![deviceFuncModel respondsToSelector:@selector(isSupportCountControl)] ? @"MISSING" : (deviceFuncModel.isSupportCountControl ? @"ON" : @"OFF"));
+    if (!self.rosaryDiagnostics) NSLog(@"[ROSARY R5] MENU %@", ![deviceFuncModel respondsToSelector:@selector(isSupportCountControl)] ? @"MISSING" : (deviceFuncModel.isSupportCountControl ? @"ON" : @"OFF"));
 #endif
     [self fire:@"rwfit:functionMenu" data:@{
         @"state": @"ready",
@@ -1090,6 +1151,10 @@
 }
 
 - (void)centralManagerDidDisconnectPeripheral:(CBPeripheral *)peripheral {
+#if DEBUG
+    [self traceRosary:@"LINK END"];
+    self.traceConnected = NO;
+#endif
     self.deviceFuncModel = nil;
     self.scanning = NO;
     [self cancelScanTimeout];
@@ -1097,6 +1162,10 @@
 }
 
 - (void)centralManagerDidFailedPeripheral:(CBPeripheral *)peripheral {
+#if DEBUG
+    [self traceRosary:@"LINK END"];
+    self.traceConnected = NO;
+#endif
     if (self.bindingCleared) return;
     self.scanning = NO;
     [self cancelScanTimeout];
@@ -1260,9 +1329,20 @@
 - (void)handleProtocolPush:(NSNotification *)notification {
     NSDictionary *userInfo = notification.userInfo ?: @{};
     NSUInteger dataType = [userInfo[@"dataType"] unsignedIntegerValue];
+#if DEBUG
+    if (self.rosaryDiagnostics) {
+        if (dataType == DHDevicePushTypeTouchEvent) {
+            [self traceRosary:PicniqueTouchTrace(userInfo[@"dataValue"])];
+        } else if (dataType == DHDevicePushTypeCountControl) {
+            [self traceRosary:@"PUSH COUNT_CONTROL"];
+        } else if (dataType == DHDevicePushTypeMuslimCount) {
+            [self traceRosary:@"PUSH MUSLIM_COUNT"];
+        }
+    }
+#endif
     if (dataType == DHDevicePushTypeCountControl) {
 #if DEBUG
-        NSLog(@"[ROSARY R5] NATIVE COUNT_CONTROL");
+        if (!self.rosaryDiagnostics) NSLog(@"[ROSARY R5] NATIVE COUNT_CONTROL");
 #endif
         NSNumber *armed = PicniqueCountState(userInfo[@"dataValue"]);
         if (armed) {
@@ -1274,7 +1354,7 @@
         // Capture delivery time before dispatching the notification to Flutter.
         NSDictionary *payload = PicniqueRingCountPayload(userInfo[@"dataValue"], NSDate.date);
 #if DEBUG
-        NSLog(@"[ROSARY R5] NATIVE MUSLIM_COUNT");
+        if (!self.rosaryDiagnostics) NSLog(@"[ROSARY R5] NATIVE MUSLIM_COUNT");
 #endif
         if (payload) {
             [self fire:@"rwfit:ringCount" data:payload];
