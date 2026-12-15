@@ -32,9 +32,9 @@ class _PendingHistoryStore extends RwfitHistoryStore {
   }
 }
 
-void main() {
+void _sessionTest(String model) {
   testWidgets(
-    'iOS completion, serialized metric switch, touch and link state',
+    'iOS $model completion, serialized metric switch, touch and link state',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       SharedPreferences.setMockInitialValues({});
@@ -60,6 +60,9 @@ void main() {
       messenger.setMockMethodCallHandler(events, (_) async => null);
       messenger.setMockMethodCallHandler(rpc, (call) async {
         commands.add(call);
+        if (call.method == 'getFirmwareVersion') {
+          return {'code': 0, 'deviceClazz': model, 'deviceNo': '1.0.0'};
+        }
         return {'code': 0, 'connected': false, 'power': 85};
       });
       Future<void> emit(
@@ -75,7 +78,7 @@ void main() {
       }
 
       const ring = BleDevice(
-        name: 'test',
+        name: 'advertisement',
         mac: 'sample',
         uuid: 'sample-uuid',
         rssi: -55,
@@ -124,10 +127,10 @@ void main() {
       expect(controller.tapCount, 0);
       await emit('touchEvent', {'action': 'singleTap'});
       await emit('touchEvent', {'action': 'singleTap'});
-      expect(controller.tapCount, 1);
+      expect(controller.tapCount, model == 'SY17B' ? 1 : 0);
       visible = false;
       await emit('touchEvent', {'action': 'singleTap'});
-      expect(controller.tapCount, 1);
+      expect(controller.tapCount, model == 'SY17B' ? 1 : 0);
       await controller.stop();
 
       session.enterPicker();
@@ -159,6 +162,12 @@ void main() {
       );
     },
   );
+}
+
+void main() {
+  for (final model in ['SY17A', 'SY17B']) {
+    _sessionTest(model);
+  }
   testWidgets(
     'refresh joins an in-flight request and finishes only after storage',
     (tester) async {

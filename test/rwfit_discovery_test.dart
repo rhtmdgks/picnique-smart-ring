@@ -3,6 +3,14 @@ import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_di
 import 'package:rwfit_ble/rwfit_ble.dart';
 
 void main() {
+  test('SY17A and SY17B both remain discoverable and selectable', () {
+    final result = RwfitDiscovery();
+    const a = BleDevice(name: 'SY17A', mac: '', uuid: 'first', rssi: -70);
+    const b = BleDevice(name: 'SY17B', mac: '', uuid: 'second', rssi: -60);
+    expect(result.offer(a), isTrue);
+    expect(result.offer(b), isTrue);
+    expect(result.devices, [b, a]);
+  });
   test('unknown or blank advertised name is not treated as a model filter', () {
     final result = RwfitDiscovery();
     const ring = BleDevice(name: '', mac: '', uuid: 'abc', rssi: -64);

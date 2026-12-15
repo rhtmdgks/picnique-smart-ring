@@ -13,6 +13,7 @@ import 'package:picnique_rosary_healthcare_smartring/providers/db/db_manager.dar
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
 import 'package:picnique_rosary_healthcare_smartring/screens/sub/catholic_rosary_screen.dart';
 import 'package:picnique_rosary_healthcare_smartring/widgets/picnique_ui.dart';
+import 'package:picnique_rosary_healthcare_smartring/services/ring_session_arbiter.dart';
 import 'package:provider/provider.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
@@ -31,11 +32,16 @@ class _Page {
   final db = AppDatabase.forTesting(NativeDatabase.memory());
   late final ring = RwfitSession(store: RwfitHistoryStore(db));
   late final peer = BleDevice(
-    name: 'Test',
+    name: displayName,
     mac: 'sample',
     uuid: platform == TargetPlatform.iOS ? 'test' : null,
     rssi: -50,
   );
+  String displayName = 'Test';
+  String model = 'SY17B';
+  Completer<void>? modelRead;
+  int modelRequests = 0;
+  bool modelError = false;
   bool armed = false;
   bool reject = false;
   Completer<void>? probe;
@@ -66,6 +72,13 @@ class _Page {
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(_events, (_) async => null);
     messenger.setMockMethodCallHandler(_methods, (c) async {
+      if (c.method == 'getFirmwareVersion') {
+        modelRequests++;
+        final result = model;
+        await modelRead?.future;
+        if (modelError) return {'code': -1};
+        return {'code': 0, 'deviceClazz': result, 'deviceNo': '1.0.0'};
+      }
       if (c.method == 'getPower' || c.method == 'getCountControl') {
         reads.add(c.method);
         if (powerError && c.method == 'getPower') return {'code': -1};
@@ -166,11 +179,224 @@ class _Page {
 }
 
 void main() {
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    for (final flag in [false, null]) {
+      testWidgets('Passive SY17B $platform flag $flag never queries or arms', (
+        t,
+      ) async {
+        final page = _Page(t, platform);
+        await page.open(support: flag);
+        expect(page.calls, isEmpty);
+        await t.pump(const Duration(seconds: 7));
+        await page.emit('countControl', {'armed': true});
+        await page.count(12, seconds: -10);
+        await page.count(13);
+        await page.touch();
+        await page.count(13);
+        await page.count(14);
+        await page.tap(_manual);
+        await page.finish(3);
+        expect(page.calls, isEmpty);
+      });
+    }
+    testWidgets('Passive SY17B $platform status alone is never a tap', (
+      t,
+    ) async {
+      final page = _Page(t, platform);
+      await page.open(support: false);
+      await page.emit('countControl', {'armed': false});
+      await page.count(90);
+      await page.emit('countControl', {'armed': true});
+      page.expectCount(0);
+      await page.count(91);
+      await page.emit('countControl', {'armed': false});
+      await page.count(92);
+      await page.emit('countControl', {'armed': true});
+      await page.count(93);
+      await page.finish(2);
+      expect(page.calls, isEmpty);
+    });
+    testWidgets(
+      'Passive SY17B $platform revoking support cancels pending arm',
+      (t) async {
+        final page = _Page(t, platform)..probe = Completer<void>();
+        await page.open();
+        await page.menu(false);
+        page.probe!.complete();
+        await t.pumpAndSettle();
+        await page.count(13);
+        await page.finish(1);
+        expect(page.calls, ['get']);
+      },
+    );
+    testWidgets(
+      'Passive SY17B $platform live taps during model check wait for verification',
+      (t) async {
+        final page = _Page(t, platform)..modelRead = Completer<void>();
+        await page.open(support: false);
+        await page.count(24);
+        await page.count(24);
+        await page.count(25);
+        await page.touch();
+        page.expectCount(0);
+        page.modelRead!.complete();
+        await t.pumpAndSettle();
+        await page.finish(2);
+        expect(page.calls, isEmpty);
+      },
+    );
+  }
+
+  testWidgets(
+    'SY17B reply from before disconnect cannot authorize a new link',
+    (t) async {
+      final page = _Page(t, TargetPlatform.iOS)..modelRead = Completer<void>();
+      await page.open();
+      await page.emit('connectState', {
+        ...page.peer.toMap(),
+        'state': 'disconnected',
+      });
+      page.model = 'SY17A';
+      await page.menu(true);
+      page.modelRead!.complete();
+      await t.pumpAndSettle();
+      await page.iosPush(19);
+      await page.touch();
+      await page.finish(0);
+      expect(page.calls, isEmpty);
+      expect(page.modelRequests, 2);
+    },
+  );
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    for (final flag in [false, true]) {
+      testWidgets(
+        'SY17A $platform manual only despite a B name and flag $flag',
+        (t) async {
+          final page = _Page(t, platform)
+            ..model = 'SY-17-A'
+            ..displayName = 'SY17B';
+          await page.open(support: flag);
+          expect(page.ring.ready, isTrue);
+          expect(RingSessionArbiter.instance.backgroundOpsAllowed, isTrue);
+          expect(find.text('R5 · SY17A · MANUAL'), findsOneWidget);
+          await page.touch();
+          await page.emit('countControl', {'armed': true});
+          await page.iosPush(59);
+          await page.count(60);
+          await page.tap(_manual);
+          await page.finish(1);
+          expect(page.calls, isEmpty);
+          expect(page.modelRequests, 1);
+        },
+      );
+    }
+    testWidgets(
+      'SY17A $platform provisional taps are discarded on model response',
+      (t) async {
+        final page = _Page(t, platform)
+          ..model = 'SY17A'
+          ..modelRead = Completer<void>();
+        await page.open(support: false);
+        await page.count(24);
+        await page.touch();
+        page.modelRead!.complete();
+        await t.pumpAndSettle();
+        await page.finish(0);
+        expect(page.calls, isEmpty);
+      },
+    );
+    testWidgets('SY17B $platform SDK model wins over A display name', (
+      t,
+    ) async {
+      final page = _Page(t, platform)
+        ..model = 'SY-17-B'
+        ..displayName = 'SY17A';
+      await page.open();
+      await page.count(40);
+      await page.touch();
+      await page.count(40);
+      await page.count(41);
+      await page.finish(2);
+      expect(page.modelRequests, 1);
+      expect(page.calls, ['get', 'arm', 'get', 'disarm']);
+    });
+  }
+  for (final model in ['SY17A', '', 'OTHER', 'SY17B-PRO', 'UNKNOWN SY17B']) {
+    testWidgets('SY17 manual fallback for SDK model [$model]', (t) async {
+      final page = _Page(t, TargetPlatform.iOS)
+        ..model = model
+        ..displayName = 'SY17B';
+      await page.open(support: false);
+      await page.touch();
+      await page.iosPush(36);
+      await page.tap(_manual);
+      await page.finish(1);
+      expect(page.calls, isEmpty);
+    });
+  }
+  testWidgets('SY17 failed model read never enables ring input', (t) async {
+    final page = _Page(t, TargetPlatform.iOS)..modelError = true;
+    await page.open();
+    await page.touch();
+    await page.iosPush(77);
+    await page.finish(0);
+    expect(page.calls, isEmpty);
+  });
+  testWidgets('SY17 delayed B read never authorizes an unverified session', (
+    t,
+  ) async {
+    final page = _Page(t, TargetPlatform.iOS)..modelRead = Completer<void>();
+    await page.open();
+    await page.touch();
+    await page.iosPush(34);
+    await t.pump(const Duration(seconds: 6));
+    page.modelRead!.complete();
+    await t.pumpAndSettle();
+    await page.iosPush(35);
+    await page.tap(_manual);
+    await page.finish(1);
+    expect(page.calls, isEmpty);
+  });
+  testWidgets(
+    'SY17 reconnect discards previously verified model and legacy taps',
+    (t) async {
+      final page = _Page(t, TargetPlatform.iOS)..armed = true;
+      await page.open();
+      await page.iosPush(4);
+      await page.emit('connectState', {
+        ...page.peer.toMap(),
+        'state': 'disconnected',
+      });
+      page.model = 'SY17A';
+      await page.menu(true);
+      await t.pumpAndSettle();
+      await page.touch();
+      await page.iosPush(5);
+      await page.finish(1);
+      expect(page.modelRequests, 2);
+      expect(page.calls, ['get']);
+    },
+  );
+  testWidgets('SY17B M1 delayed SDK error cannot cause a write', (t) async {
+    final page = _Page(t, TargetPlatform.iOS)
+      ..probe = Completer<void>()
+      ..probeError = 3;
+    await page.open(support: true);
+    await t.pump(const Duration(seconds: 6));
+    page.probe!.complete();
+    await t.pumpAndSettle();
+    expect(find.text('R5 · SY17B · M1 · LATE ERR 3'), findsOneWidget);
+    await page.tap(_manual);
+    await page.finish(1);
+    expect(page.calls, ['get']);
+  });
+
   testWidgets(
     'R4 iOS status ON during an unanswered read admits fresh live taps immediately',
     (t) async {
       final page = _Page(t, TargetPlatform.iOS)..probe = Completer<void>();
-      await page.open(support: false);
+      await page.open(support: true);
       await page.emit('countControl', {'armed': true});
       await page.iosPush(70);
       await page.iosPush(70);
@@ -189,7 +415,7 @@ void main() {
     'R4 iOS OFF then ON after read timeout unblocks real input without toggling',
     (t) async {
       final page = _Page(t, TargetPlatform.iOS)..probe = Completer<void>();
-      await page.open(support: false);
+      await page.open(support: true);
       await page.emit('countControl', {'armed': false});
       await t.pump(const Duration(seconds: 6));
       await page.emit('countControl', {'armed': true});
@@ -205,13 +431,13 @@ void main() {
     'R4 iOS pending prior callback does not masquerade as another read timeout',
     (t) async {
       final page = _Page(t, TargetPlatform.iOS)..probe = Completer<void>();
-      await page.open(support: false);
+      await page.open(support: true);
       await t.pump(const Duration(seconds: 6));
       await page.tap(_record);
       await page.tap(_record);
       await t.pump(const Duration(seconds: 6));
       final queued = find
-          .text('R4 · M0 · QUEUE WAIT · LEGACY')
+          .text('R5 · SY17B · M1 · QUEUE WAIT · LEGACY')
           .evaluate()
           .length;
       await page.iosPush(93);
@@ -233,11 +459,11 @@ void main() {
         final page = _Page(t, TargetPlatform.iOS)
           ..probe = Completer<void>()
           ..powerError = failed;
-        await page.open(support: false);
+        await page.open(support: true);
         await t.pump(const Duration(seconds: 6));
         final marker = failed ? 'BAT ?' : 'BAT OK';
         final timedOut = find
-            .text('R4 · M0 · READ TIMEOUT · $marker')
+            .text('R5 · SY17B · M1 · READ TIMEOUT · $marker')
             .evaluate()
             .length;
         page.probe!.complete();
@@ -255,7 +481,7 @@ void main() {
       final page = _Page(t, TargetPlatform.iOS)
         ..probeError = 6
         ..probe = Completer<void>();
-      await page.open(support: false);
+      await page.open(support: true);
       await page.iosPush(70);
       await page.touch();
       await page.iosPush(71);
@@ -270,7 +496,7 @@ void main() {
     'R3 iOS rejected read can observe genuine native live counts without any writes',
     (t) async {
       final page = _Page(t, TargetPlatform.iOS)..probeError = 6;
-      await page.open(support: false);
+      await page.open(support: true);
       await page.iosPush(58, arrivalOffset: -100000);
       await page.iosPush(0);
       await page.iosPush(59);
@@ -281,32 +507,31 @@ void main() {
       expect(page.calls, ['get']);
     },
   );
-  testWidgets(
-    'R3 iOS old ring keeps one legacy input source on a rejected read',
-    (t) async {
-      final page = _Page(t, TargetPlatform.iOS)
-        ..probeError = 6
-        ..probe = Completer<void>();
-      await page.open(support: false);
-      await page.touch();
-      page.probe!.complete();
-      await t.pumpAndSettle();
-      await page.iosPush(12);
-      await page.finish(1);
-      expect(page.calls, ['get']);
-    },
-  );
+  testWidgets('Verified B keeps one legacy input source on a rejected read', (
+    t,
+  ) async {
+    final page = _Page(t, TargetPlatform.iOS)
+      ..probeError = 6
+      ..probe = Completer<void>();
+    await page.open(support: true);
+    await page.touch();
+    page.probe!.complete();
+    await t.pumpAndSettle();
+    await page.iosPush(12);
+    await page.finish(1);
+    expect(page.calls, ['get']);
+  });
   testWidgets(
     'R3 iOS reconnect with existing ON never assumes earlier write ownership',
     (t) async {
       final page = _Page(t, TargetPlatform.iOS);
-      await page.open(support: false);
+      await page.open(support: true);
       await page.iosPush(18);
       await page.emit('connectState', {
         ...page.peer.toMap(),
         'state': 'disconnected',
       });
-      await page.menu(false);
+      await page.menu(true);
       await t.pumpAndSettle();
       await page.iosPush(18);
       await page.iosPush(19);
@@ -319,7 +544,7 @@ void main() {
     t,
   ) async {
     final page = _Page(t, TargetPlatform.iOS)..probe = Completer<void>();
-    await page.open(support: false);
+    await page.open(support: true);
     await page.emit('countControl', {'armed': true});
     page.probe!.complete();
     await t.pumpAndSettle();
@@ -329,7 +554,7 @@ void main() {
   });
   testWidgets('R3 iOS no delayed arm when paused during probe', (t) async {
     final page = _Page(t, TargetPlatform.iOS)..probe = Completer<void>();
-    await page.open(support: false);
+    await page.open(support: true);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await t.pump();
     page.probe!.complete();
@@ -344,11 +569,11 @@ void main() {
   });
 
   testWidgets(
-    'R3 iOS LEGACY false with valid OFF reads before enabling and deduplicates',
+    'iOS verified B with valid OFF reads before enabling and deduplicates',
     (t) async {
       final page = _Page(t, TargetPlatform.iOS);
-      await page.open(support: false);
-      expect(find.text('R4 · M0 · GET ON'), findsOneWidget);
+      await page.open(support: true);
+      expect(find.text('R5 · SY17B · M1 · GET ON'), findsOneWidget);
       await page.iosPush(484);
       await page.touch();
       await page.iosPush(484);
@@ -366,11 +591,12 @@ void main() {
       final page = _Page(t, TargetPlatform.iOS)..armed = true;
       await page.open(support: flag);
       final marker = flag == null ? 'M?' : (flag ? 'M1' : 'M0');
-      expect(find.text('R4 · $marker · READ ON'), findsOneWidget);
+      final mode = flag == true ? 'READ ON' : 'PASSIVE';
+      expect(find.text('R5 · SY17B · $marker · $mode'), findsOneWidget);
       await page.iosPush(60);
       await page.touch();
       await page.finish(1);
-      expect(page.calls, ['get']);
+      expect(page.calls, flag == true ? ['get'] : isEmpty);
       expect(page.armed, isTrue);
     });
   }
@@ -378,8 +604,11 @@ void main() {
     'R3 iOS unsupported query retains ordinary touch and manual input',
     (t) async {
       final page = _Page(t, TargetPlatform.iOS)..probeError = 6;
-      await page.open(support: false);
-      expect(find.text('R4 · M0 · READ ERR 6 · LEGACY'), findsOneWidget);
+      await page.open(support: true);
+      expect(
+        find.text('R5 · SY17B · M1 · READ ERR 6 · LEGACY'),
+        findsOneWidget,
+      );
       await page.touch();
       await page.touch();
       await page.tap(_manual);
@@ -389,14 +618,14 @@ void main() {
   );
   testWidgets('R3 iOS malformed result is never treated as OFF', (t) async {
     final page = _Page(t, TargetPlatform.iOS)..malformedProbe = true;
-    await page.open(support: null);
+    await page.open(support: true);
     await page.tap(_manual);
     await page.finish(1);
     expect(page.calls, ['get']);
   });
   testWidgets('R3 iOS timeout allows fallback, late OFF cannot arm', (t) async {
     final page = _Page(t, TargetPlatform.iOS)..probe = Completer<void>();
-    await page.open(support: false);
+    await page.open(support: true);
     await t.pump(const Duration(seconds: 6));
     await page.touch();
     page.probe!.complete();
@@ -410,7 +639,7 @@ void main() {
     final page = _Page(t, TargetPlatform.iOS)
       ..probe = Completer<void>()
       ..armed = true;
-    await page.open(support: false);
+    await page.open(support: true);
     await page.iosPush(81);
     await page.iosPush(81);
     await page.iosPush(82);
@@ -422,7 +651,7 @@ void main() {
   });
   testWidgets('R3 iOS later external ON after OFF is left alone', (t) async {
     final page = _Page(t, TargetPlatform.iOS);
-    await page.open(support: false);
+    await page.open(support: true);
     await page.emit('countControl', {'armed': false});
     await page.emit('countControl', {'armed': true});
     await page.iosPush(9);
@@ -431,7 +660,7 @@ void main() {
   });
   testWidgets('R3 iOS an outstanding read cannot arm after leaving', (t) async {
     final page = _Page(t, TargetPlatform.iOS)..probe = Completer<void>();
-    await page.open(support: false);
+    await page.open(support: true);
     await t.pumpWidget(const SizedBox());
     await t.pump();
     page.probe!.complete();
@@ -490,7 +719,7 @@ void main() {
     page.armed = false;
     page.reading!.complete();
     await t.pumpAndSettle();
-    expect(find.text('R4 · M1 · GET OFF'), findsOneWidget);
+    expect(find.text('R5 · SY17B · M1 · GET OFF'), findsOneWidget);
     await page.iosPush(83);
     await page.finish(0);
   });
@@ -511,15 +740,13 @@ void main() {
     t,
   ) async {
     final page = _Page(t, TargetPlatform.iOS);
-    page.probeError = 6;
     await page.open(support: false);
-    expect(page.calls, ['get']);
-    page.probeError = null;
+    expect(page.calls, isEmpty);
     await page.menu(true);
     await t.pumpAndSettle();
-    expect(page.calls, ['get', 'get', 'arm', 'get']);
+    expect(page.calls, ['get', 'arm', 'get']);
     await page.emit('ringCountInvalid', {});
-    expect(find.text('R4 · PUSH FORMAT'), findsOneWidget);
+    expect(find.text('R5 · PUSH FORMAT'), findsOneWidget);
     await page.touch();
     page.expectCount(0);
     await page.iosPush(50);
@@ -531,15 +758,15 @@ void main() {
   ) async {
     final page = _Page(t, TargetPlatform.iOS);
     await page.open(menuPending: true);
-    expect(find.text('R4 · MENU WAIT'), findsOneWidget);
+    expect(find.text('R5 · MENU WAIT'), findsOneWidget);
     expect(page.calls, isEmpty);
     await page.tap(_manual);
     await page.menu(true);
     await t.pumpAndSettle();
     expect(page.calls, ['get', 'arm', 'get']);
-    expect(find.text('R4 · M1 · GET ON'), findsOneWidget);
+    expect(find.text('R5 · SY17B · M1 · GET ON'), findsOneWidget);
     await page.iosPush(31);
-    expect(find.text('R4 · PUSH OK'), findsOneWidget);
+    expect(find.text('R5 · PUSH OK'), findsOneWidget);
     await page.finish(2);
   });
 
@@ -606,7 +833,7 @@ void main() {
     page.delayed!.complete();
     await t.pumpAndSettle();
     expect(page.calls, ['get', 'arm']);
-    expect(find.text('R4 · M1 · ARM ERROR'), findsOneWidget);
+    expect(find.text('R5 · SY17B · M1 · ARM ERROR'), findsOneWidget);
     await page.finish(0);
   });
 
@@ -700,7 +927,9 @@ void main() {
     await page.emit('healthData', {'dataType': 10, 'dataValue': 20, 'time': 1});
     await page.finish(2);
   });
-  testWidgets('old ring keeps debounced touch input', (t) async {
+  testWidgets('Verified B without count support keeps debounced touch input', (
+    t,
+  ) async {
     final page = _Page(t, TargetPlatform.android);
     await page.open(support: false);
     await page.touch();

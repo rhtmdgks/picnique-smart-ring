@@ -5,11 +5,15 @@ import 'package:rwfit_ble/rwfit_ble.dart';
 
 import '../../integrations/rwfit/rwfit_session.dart';
 
+typedef _LiveCount = ({int count, int timestampSec, int? receivedAtMs});
+
 // Each attempt keeps its own release obligation until the SDK callback.
 // Closing the screen or starting a later attempt must not transfer ownership.
 class _CountRequest {
   _CountRequest(this.epoch);
   final int epoch;
+  // Only retained until this link's firmware model has been verified.
+  final pending = <_LiveCount>[];
   bool owns = false;
   bool sent = false;
 }
@@ -17,11 +21,12 @@ class _CountRequest {
 /// Converts live notifications from the ring selected at recording start.
 /// A firmware total can survive several recording sessions and power cycles.
 class RwfitRosaryCounter {
-  RwfitRosaryCounter(this.session, this.onTap, this.report)
+  RwfitRosaryCounter(this.session, this.onTap, this.report, this.onManual)
     : _peer = session.device ?? session.savedDevice;
 
   final RwfitSession session;
   final VoidCallback onTap;
+  final VoidCallback onManual;
   final ValueChanged<String> report;
   final BleDevice? _peer;
   final _sdk = RwfitBle.instance;
@@ -29,6 +34,37 @@ class RwfitRosaryCounter {
 
   // The SDK requires the preceding callback even if the screen was closed.
   static Future<void>? _commands;
+  // A queued recording may observe live taps only on the exact menu whose
+  // firmware model was already verified. Link changes replace this object.
+  static final _verifiedMenus = Expando<bool>();
+  bool _isB = false;
+  bool _readingModel = false;
+  FunctionMenu? _manualMenu;
+  bool get manualOnly =>
+      sameRing && identical(_manualMenu, session.capabilities);
+  bool get modelVerified =>
+      _isB &&
+      _requested &&
+      sameRing &&
+      _foreground &&
+      !_closed &&
+      _request?.epoch == session.rosaryLinkEpoch;
+
+  void _manualOnly(String reason) {
+    _deadline?.cancel();
+    _readingModel = false;
+    _isB = false;
+    _probing = false;
+    _checking = false;
+    _earlyTouches = 0;
+    _earlyNativeCounts = 0;
+    _pendingTaps = 0;
+    _request = null;
+    _manualMenu = session.capabilities;
+    report('$reason · MANUAL');
+    onManual();
+  }
+
   int _revision = 0;
   bool _foreground = true;
   bool _closed = false;
@@ -38,7 +74,7 @@ class RwfitRosaryCounter {
   bool _probing = false;
   bool _readSent = false;
   Timer? _deadline;
-  bool _retryOnNewFlag = false;
+  bool _passive = false;
   int _earlyTouches = 0;
   int _earlyNativeCounts = 0;
   bool _legacySelected = false;
@@ -55,7 +91,8 @@ class RwfitRosaryCounter {
         false => 'M0',
         _ => 'M?',
       };
-  void _stage(String value) => report('$_menu · $value');
+  void _stage(String value) =>
+      report(_isB ? 'SY17B · $_menu · $value' : '$_menu · $value');
   bool get waitingForRead => _probing;
   void bufferTouch() {
     if (_probing) _earlyTouches++;
@@ -72,15 +109,21 @@ class RwfitRosaryCounter {
 
   bool get sameRing =>
       _peer != null && session.isReadyFor(_peer) && !session.userDisconnected;
-  bool get supported => _requested && !_fallback;
-  bool get active =>
-      sameRing && _foreground && !_closed && (!supported || _verified);
+  bool get supported => modelVerified && !_fallback;
+  bool get active => modelVerified && (_fallback || _verified);
 
   void start() {
     _subscriptions.add(_sdk.onRingCount.listen(_receive, onError: _failed));
     _subscriptions.add(
       _sdk.onCountControl.listen((armed) {
-        if (!_requested || !sameRing || !_readSent || _legacySelected) return;
+        if (!modelVerified || _legacySelected) return;
+        if (!_readSent) {
+          if (_passive) {
+            _pushArmed = armed;
+            _stage(armed ? 'STATUS ON' : 'STATUS OFF');
+          }
+          return;
+        }
         _pushArmed = armed;
         if (!armed) {
           _pendingTaps = 0;
@@ -102,7 +145,7 @@ class RwfitRosaryCounter {
     );
     _subscriptions.add(
       _sdk.onInvalidRingCount.listen((_) {
-        if (_requested) report('PUSH FORMAT');
+        if (modelVerified) report('PUSH FORMAT');
       }, onError: _failed),
     );
   }
@@ -130,7 +173,7 @@ class RwfitRosaryCounter {
     _probing = false;
     _fallback = true;
     _checking = false;
-    // A valid iOS live item can be observed without control support. Pick
+    // A valid live item can be observed without control support. Pick
     // exactly one source; a paired touch must not increment a second time.
     if (_earlyNativeCounts > 0 && _pushArmed != false) {
       _pendingTaps = _earlyNativeCounts;
@@ -144,7 +187,9 @@ class RwfitRosaryCounter {
     for (var i = 0; i < touches && active; i++) {
       onTap();
     }
-    if (reason == 'TIMEOUT') {
+    if (_passive) {
+      if (!_legacySelected) _stage('PASSIVE');
+    } else if (reason == 'TIMEOUT') {
       // Use only an existing battery result from this link. Do not send
       // another BLE request while a Count Control callback is outstanding.
       final power = session.battery == null ? 'BAT ?' : 'BAT OK';
@@ -156,7 +201,6 @@ class RwfitRosaryCounter {
 
   void _observeOnly() {
     _fallback = false;
-    _retryOnNewFlag = false;
     _earlyTouches = 0;
     _confirm(true, 'LIVE');
   }
@@ -182,18 +226,23 @@ class RwfitRosaryCounter {
         _foreground &&
         sameRing &&
         ownsSession &&
-        session.canUseRosaryControl &&
-        (_ios || _advertised);
-    final retry = wanted && _fallback && _retryOnNewFlag && _advertised;
-    if (wanted == _requested && !retry) return;
+        session.canUseRosaryControl;
+    // A new menu can grant or revoke support during a pending SDK call.
+    final changed =
+        wanted &&
+        ((_passive && _fallback && _advertised && !_legacySelected) ||
+            (_readSent && !_advertised));
+    if (wanted == _requested && !changed) return;
     final previous = _request;
     final revision = ++_revision;
     _deadline?.cancel();
     _request = null;
+    _isB = false;
+    _readingModel = false;
     _readSent = false;
     _probing = false;
     _fallback = false;
-    _retryOnNewFlag = false;
+    _passive = false;
     _earlyTouches = 0;
     _earlyNativeCounts = 0;
     _legacySelected = false;
@@ -206,6 +255,7 @@ class RwfitRosaryCounter {
     if (previous != null && previous.sent) {
       _enqueue(() async {
         if (previous.owns &&
+            _advertised &&
             sameRing &&
             previous.epoch == session.rosaryLinkEpoch) {
           await _sdk.setCountControl(false);
@@ -222,6 +272,8 @@ class RwfitRosaryCounter {
         request.epoch == session.rosaryLinkEpoch &&
         !_closed &&
         _foreground;
+    final menu = session.capabilities!;
+    _isB = _commands != null && _verifiedMenus[menu] == true;
     _lastSecond = 0;
     _probing = true;
     // Use native arrival time for live events in this recording even
@@ -231,7 +283,12 @@ class RwfitRosaryCounter {
     void watch() {
       _deadline?.cancel();
       _deadline = Timer(const Duration(seconds: 5), () {
-        if (current() && _probing) _useLegacy('TIMEOUT');
+        if (!current() || !_probing) return;
+        if (!_isB) {
+          _manualOnly(_readingModel ? 'MODEL TIMEOUT' : 'MODEL QUEUE');
+        } else {
+          _useLegacy('TIMEOUT');
+        }
       });
     }
 
@@ -239,18 +296,70 @@ class RwfitRosaryCounter {
     watch();
     _enqueue(() async {
       if (!current() || !_probing) return;
+      if (!_isB) {
+        _verifiedMenus[menu] = null;
+        _readingModel = true;
+        _stage('MODEL');
+        watch();
+        final FirmwareInfo info;
+        try {
+          info = await _sdk.getFirmwareVersion();
+        } catch (_) {
+          if (current() && _probing) _manualOnly('MODEL ERROR');
+          return;
+        }
+        if (!current() || !_probing) return;
+        _readingModel = false;
+        // deviceClazz is the SDK hardware model, never the advertised
+        // name, firmware version, customer alias, or a capability flag.
+        final model = info.deviceClazz.trim().toUpperCase();
+        if (!RegExp(r'^SY-?17-?B$').hasMatch(model)) {
+          _manualOnly(
+            RegExp(r'^SY-?17-?A$').hasMatch(model) ? 'SY17A' : 'MODEL ?',
+          );
+          return;
+        }
+        _isB = true;
+        _verifiedMenus[menu] = true;
+        if (kDebugMode &&
+            RegExp(r'^\d{1,3}\.\d{1,3}\.\d{1,3}$').hasMatch(info.deviceNo)) {
+          debugPrint('[ROSARY R5] SY17B · $_menu · FW ${info.deviceNo}');
+        }
+      }
+      // Both SDKs require the function-menu bit for Count Control. An
+      // unsolicited live item is independent of permission to send commands.
+      if (!_advertised) {
+        _deadline?.cancel();
+        _passive = true;
+        for (final event in request.pending) {
+          _receive(event);
+        }
+        request.pending.clear();
+        if (_probing) _useLegacy('UNAVAILABLE');
+        return;
+      }
       _readSent = true;
       _stage('READ');
       watch();
       _checking = true;
-      final hadFlag = _advertised;
+      for (final event in request.pending) {
+        _receive(event);
+      }
+      request.pending.clear();
       final bool alreadyOn;
       try {
         alreadyOn = await _sdk.getCountControl();
       } catch (error) {
-        if (!current() || !_probing) return;
+        if (!current()) return;
+        if (!_probing) {
+          if (_fallback && !_legacySelected && _pushArmed == null) {
+            _stage(
+              error is RwfitException ? 'LATE ERR ${error.code}' : 'LATE ERROR',
+            );
+          }
+          return;
+        }
         _deadline?.cancel();
-        _retryOnNewFlag = !hadFlag && !_advertised;
         _useLegacy(error is RwfitException ? 'ERR ${error.code}' : 'INVALID');
         return;
       }
@@ -294,10 +403,21 @@ class RwfitRosaryCounter {
     }, revision);
   }
 
-  void _receive(({int count, int timestampSec, int? receivedAtMs}) event) {
+  void _receive(_LiveCount event) {
+    if (!modelVerified) {
+      final request = _request;
+      if (_probing &&
+          _foreground &&
+          sameRing &&
+          request != null &&
+          request.epoch == session.rosaryLinkEpoch &&
+          request.pending.length < 64) {
+        request.pending.add(event);
+      }
+      return;
+    }
     final nativeLive =
-        _ios &&
-        event.receivedAtMs != null &&
+        (!_ios || event.receivedAtMs != null || _passive) &&
         _startMs > 0 &&
         event.timestampSec > 0 &&
         event.count > 0;

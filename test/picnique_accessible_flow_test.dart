@@ -254,6 +254,9 @@ void main() {
           failScanOnce = false;
           return {'code': 7};
         }
+        if (call.method == 'getFirmwareVersion') {
+          return {'code': 0, 'deviceClazz': 'SY17A', 'deviceNo': '1.0.0'};
+        }
         if (call.method == 'getPower' && pendingBattery != null) {
           return pendingBattery.future;
         }
@@ -730,6 +733,9 @@ void main() {
       expect(find.bySemanticsLabel('0 단'), findsOneWidget);
       await emit('touchEvent', {'action': 'singleTap'});
       await emit('touchEvent', {'action': 'singleTap'});
+      expect(find.bySemanticsLabel('0 단'), findsOneWidget);
+      expect(calls, isNot(contains('setCountControl')));
+      await tap(find.byKey(const ValueKey('rosary-increment')));
       expect(find.bySemanticsLabel('1 단'), findsOneWidget);
       expect(t.getCenter(beads), idleCenter);
       await capture(t, '04-rosary');
