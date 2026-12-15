@@ -1,3 +1,6 @@
+import '../../integrations/rwfit/ring_backend.dart';
+import '../../l10n/diagnostic_copy.dart';
+import '../../screens/diagnostic_screen.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../screens/apple_health_screen.dart';
@@ -26,6 +29,15 @@ class SettingCard extends StatelessWidget {
             onPressed: () =>
                 Navigator.pushNamed(context, '/monitoring-setting'),
           ),
+          if (RingBackend.isRwfit)
+            PicRow(
+              DiagnosticCopy.of(context).title,
+              inset: 12,
+              icon: sh.LucideIcons.activity,
+              onPressed: () => Navigator.of(context).push(
+                PicRoute<void>(builder: (_) => const DiagnosticScreen()),
+              ),
+            ),
           const RingBatteryAlertRow(),
           if (defaultTargetPlatform == TargetPlatform.iOS)
             PicRow(
