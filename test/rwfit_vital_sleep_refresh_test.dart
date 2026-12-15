@@ -1,3 +1,5 @@
+import 'package:file/memory.dart';
+import 'package:picnique_rosary_healthcare_smartring/services/ring_diagnostics.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
@@ -68,6 +70,9 @@ class _AppFixture {
           (call.arguments as Map)['state'] == 1) {
         measurementStarts++;
         return {'code': startCode};
+      }
+      if (call.method.startsWith('getTimed')) {
+        return {'code': 0, 'duration': 60, 'isOpen': true};
       }
       return {'code': 0, 'connected': false, 'power': 80};
     });
@@ -152,6 +157,215 @@ class _AppFixture {
 }
 
 void main() {
+  testWidgets(
+    'diagnostics from settings: delayed packets, duplicate layers, offline and consent before sharing',
+    (t) async {
+      final app = _AppFixture(t);
+      await app.start();
+      final previous = RingDiagnostics.instance;
+      final fs = MemoryFileSystem();
+      final at = DateTime(2026, 12, 15, 13, 3);
+      final log = RingDiagnostics.instance = RingDiagnostics(
+        fs: fs,
+        clock: () => at,
+      );
+      final sends = <List<String>>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        RingDiagnostics.channel,
+        (call) async {
+          if (call.method == 'diagnosticDirectories') {
+            return {'logs': '/logs', 'export': '/export'};
+          }
+          if (call.method == 'shareDiagnosticFiles') {
+            sends.add((call.arguments as List).cast<String>());
+            return true;
+          }
+          return null;
+        },
+      );
+      addTearDown(() {
+        RingDiagnostics.instance = previous;
+      });
+      await app.tap(find.byKey(const ValueKey('main-tab-2')));
+      await app.tap(find.text('정기 측정 진단'));
+      expect(log.enabled, isFalse);
+      await app.tap(find.text('진단 기록'));
+      expect(log.enabled, isTrue);
+      await capture(t, 'diagnostics-enabled');
+      expect(
+        app.calls.where(
+          (m) => m.startsWith('setTimed') || m.startsWith('getTimed'),
+        ),
+        isEmpty,
+      );
+      app.session.setForeground(false);
+      app.session.setForeground(true);
+      final sync = app.session.syncHistory();
+      await t.pump();
+      final stamp = _AppFixture.seconds(at) - 180;
+      final records = {
+        'items': [
+          {'time': stamp - 5400, 'hr': 71},
+          {'time': stamp, 'hr': 77},
+          {'time': stamp + 30, 'hr': 0},
+        ],
+        'private': 'secret@example.invalid',
+      };
+      for (final data in [
+        records,
+        records,
+        {...records, 'sequence': 2},
+      ]) {
+        await app.emit('syncResult', {
+          'type': 'hr',
+          'data': [data],
+        });
+      }
+      await app.emit('syncResult', {'type': 'bo', 'data': []});
+      await app.emit('syncFinish');
+      await sync;
+      await app.emit('connectState', {
+        'state': 'disconnected',
+        'mac': 'D2:23:45:67:89:AB',
+      });
+      await app.emit('syncResult', {
+        'type': 'hr',
+        'data': [records],
+      });
+      final rows = await log.read('2026-12-15');
+      final events = rows.map((r) => r['event']);
+      expect(
+        events,
+        containsAll([
+          'background',
+          'unobserved',
+          'foreground',
+          'historyRequest',
+          'historyFinish',
+          'syncComplete',
+          'disconnected',
+          'ignoredResponse',
+        ]),
+      );
+      final packets = rows.where(
+        (r) => r['event'] == 'historyResponse' && r['metric'] == 'hr',
+      );
+      expect(packets, hasLength(3));
+      expect(packets.first['sampleUtcSec'], [stamp - 5400, stamp]);
+      expect(packets.first['rejected'], 1);
+      expect(rows.where((r) => r['event'] == 'duplicateRecord'), hasLength(1));
+      expect(
+        rows.where((r) => r['event'] == 'stored').map((r) => r['inserted']),
+        [2, 0],
+      );
+      expect(rows.where((r) => r['event'] == 'stored').last['duplicates'], 2);
+      expect(
+        rows
+            .where((r) => r['event'] == 'noSamplesObserved')
+            .map((r) => r['metric']),
+        ['bo', 'pressure'],
+      );
+      expect((await app.db.select(app.db.heartDetails).get()), hasLength(2));
+      expect(app.measurementStarts, 0);
+      await app.tap(find.text('2026-12-15'));
+      expect(find.text('미관측'), findsWidgets);
+      await capture(t, 'diagnostics-timeline');
+      await app.tap(find.text('로그 보내기'));
+      expect(sends, isEmpty);
+      await app.tap(find.text('취소'));
+      expect(sends, isEmpty);
+      await app.tap(find.text('로그 보내기'));
+      await capture(t, 'diagnostics-confirm');
+      await app.tap(find.text('공유 창 열기'));
+      expect(sends.single, ['Picnique-2026-12-15.txt']);
+      final copy = fs
+          .file('/export/Picnique-2026-12-15.txt')
+          .readAsStringSync();
+      for (final raw in [
+        'secret@',
+        'private',
+        'D2:23',
+        'Test ring',
+        '"hr":71',
+        '"hr":77',
+        '"value"',
+        '"payload"',
+      ]) {
+        expect(copy, isNot(contains(raw)));
+      }
+      t.view.physicalSize = const Size(320, 820);
+      t.binding.platformDispatcher.textScaleFactorTestValue = 2;
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'diagnostics isolate manual observations, settings and failed history without leaking raw errors',
+    (t) async {
+      final app = _AppFixture(t);
+      await app.start();
+      final old = RingDiagnostics.instance;
+      final fs = MemoryFileSystem();
+      final stamp = DateTime(2026, 12, 16, 12);
+      final log = RingDiagnostics.instance = RingDiagnostics(
+        fs: fs,
+        clock: () => stamp,
+      );
+      addTearDown(() {
+        RingDiagnostics.instance = old;
+      });
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        RingDiagnostics.channel,
+        (call) async => {'logs': '/logs', 'export': '/export'},
+      );
+      await log.initialize();
+      await log.toggle(true);
+      await app.session.readMonitoring();
+      expect(app.calls.where((m) => m.startsWith('setTimed')), isEmpty);
+      final measuring = app.session.measure(RealtimeMetric.hr);
+      await t.pump();
+      await app.emit('healthData', {
+        'dataType': 1,
+        'dataValue': 83,
+        'time': _AppFixture.seconds(stamp),
+      });
+      await app.emit('realtimeMeasureComplete');
+      await t.pump(const Duration(seconds: 3));
+      await measuring;
+      final failed = expectLater(app.session.syncHistory(), throwsStateError);
+      await t.pump();
+      await app.emit('syncError', {
+        'message': 'denied; secret@example.invalid',
+      });
+      await failed;
+      final rows = await log.read('2026-12-16');
+      expect(
+        rows
+            .where((r) => r['event'] == 'settingsReply')
+            .map((r) => r['intervalMin']),
+        [60, 60, 60],
+      );
+      expect(
+        rows.map((r) => r['event']),
+        containsAll([
+          'manualStart',
+          'manualAck',
+          'manualSample',
+          'manualTerminal',
+          'manualComplete',
+          'stopAck',
+          'historyError',
+          'syncFailed',
+        ]),
+      );
+      expect(rows.singleWhere((r) => r['event'] == 'stored')['manual'], true);
+      expect(rows.where((r) => r['event'] == 'noSamplesObserved'), isEmpty);
+      expect(rows.toString(), isNot(contains('secret@')));
+      expect(rows.any((r) => r.containsKey('sampleUtcSec')), false);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('wake sentence wraps at 200% and uses the local time grammar', (
     t,
   ) async {
