@@ -249,12 +249,16 @@ class RwfitBle {
       .map((event) => event['armed'] as bool);
 
   // One item per live push. History and legacy health events are separate.
-  Stream<({int count, int timestampSec})> get onRingCount =>
+  Stream<void> get onInvalidRingCount =>
+      onEvent('rwfit:ringCountInvalid').map((_) {});
+
+  Stream<({int count, int timestampSec, int? receivedAtMs})> get onRingCount =>
       onEvent('rwfit:ringCount')
           .where((event) => event['count'] is int && event['timestampSec'] is int)
           .map((event) => (
                 count: event['count'] as int,
                 timestampSec: event['timestampSec'] as int,
+                receivedAtMs: event['receivedAtMs'] as int?,
               ));
 
   Future<bool> getMuslimCountEnabled() async {

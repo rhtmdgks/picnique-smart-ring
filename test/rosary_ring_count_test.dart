@@ -40,7 +40,11 @@ class _Page {
   bool reject = false;
   Completer<void>? delayed;
   Completer<void>? reading;
-  Future<void> open({bool linked = true, bool support = true}) async {
+  Future<void> open({
+    bool linked = true,
+    bool support = true,
+    bool menuPending = false,
+  }) async {
     debugDefaultTargetPlatformOverride = platform;
     SharedPreferences.setMockInitialValues({});
     DbManager.I.setForTesting(db);
@@ -73,8 +77,12 @@ class _Page {
     if (linked) {
       final connecting = ring.connect(peer);
       await t.pump();
-      await menu(support);
-      await connecting;
+      if (!menuPending) {
+        await menu(support);
+        await connecting;
+      } else {
+        await emit('connectState', {...peer.toMap(), 'state': 'connected'});
+      }
     }
     await t.pumpWidget(
       ChangeNotifierProvider(
@@ -116,6 +124,19 @@ class _Page {
     'count': value,
     'timestampSec': DateTime.now().millisecondsSinceEpoch ~/ 1000 + seconds,
   });
+  Future<void> iosPush(
+    int value, {
+    int clockOffset = 0,
+    int arrivalOffset = 0,
+  }) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return emit('ringCount', {
+      'count': value,
+      'timestampSec': now ~/ 1000 + clockOffset,
+      'receivedAtMs': now + arrivalOffset,
+    });
+  }
+
   Future<void> touch() => emit('touchEvent', {'action': 'singleTap'});
   void expectCount(int count) => expect(find.text('$count 단'), findsOneWidget);
   Future<void> finish(int count) async {
@@ -129,6 +150,190 @@ class _Page {
 }
 
 void main() {
+  testWidgets('iOS waits for the saved ring and ignores another menu', (
+    t,
+  ) async {
+    final page = _Page(t, TargetPlatform.iOS);
+    page.ring.savedDevice = page.peer;
+    await page.open(linked: false);
+    final connecting = page.ring.connect(page.peer);
+    await t.pump();
+    await page.emit('functionMenu', {
+      ...page.peer.toMap(),
+      'uuid': 'another',
+      'mac': 'another',
+      'supportMenu': {'isSupportCountControl': true},
+    });
+    await page.iosPush(7);
+    page.expectCount(0);
+    expect(page.calls, isEmpty);
+    await page.menu(true);
+    await connecting;
+    await t.pumpAndSettle();
+    expect(page.calls, ['arm', 'get']);
+    await page.iosPush(8);
+    await page.finish(1);
+  });
+
+  testWidgets(
+    'iOS a newer positive read resolves an OFF before arm completion',
+    (t) async {
+      final page = _Page(t, TargetPlatform.iOS)..delayed = Completer<void>();
+      await page.open();
+      await page.emit('countControl', {'armed': false});
+      page.delayed!.complete();
+      await t.pumpAndSettle();
+      await page.iosPush(80);
+      await page.finish(1);
+    },
+  );
+
+  testWidgets('iOS GET OFF supersedes a status before the arm callback', (
+    t,
+  ) async {
+    final page = _Page(t, TargetPlatform.iOS)
+      ..delayed = Completer<void>()
+      ..reading = Completer<void>();
+    await page.open();
+    await page.emit('countControl', {'armed': true});
+    page.delayed!.complete();
+    await t.pumpAndSettle();
+    page.armed = false;
+    page.reading!.complete();
+    await t.pumpAndSettle();
+    expect(find.text('R2 · GET OFF'), findsOneWidget);
+    await page.iosPush(83);
+    await page.finish(0);
+  });
+
+  testWidgets('iOS OFF during GET takes priority over an older query', (
+    t,
+  ) async {
+    final page = _Page(t, TargetPlatform.iOS)..reading = Completer<void>();
+    await page.open();
+    await page.emit('countControl', {'armed': false});
+    page.reading!.complete();
+    await t.pumpAndSettle();
+    await page.iosPush(80);
+    await page.finish(0);
+  });
+
+  testWidgets('iOS handles a late support bit and malformed live event', (
+    t,
+  ) async {
+    final page = _Page(t, TargetPlatform.iOS);
+    await page.open(support: false);
+    expect(page.calls, isEmpty);
+    await page.menu(true);
+    await t.pumpAndSettle();
+    expect(page.calls, ['arm', 'get']);
+    await page.emit('ringCountInvalid', {});
+    expect(find.text('R2 · PUSH FORMAT'), findsOneWidget);
+    await page.touch();
+    page.expectCount(0);
+    await page.iosPush(50);
+    await page.finish(1);
+  });
+
+  testWidgets('iOS recording before the function menu attaches when ready', (
+    t,
+  ) async {
+    final page = _Page(t, TargetPlatform.iOS);
+    await page.open(menuPending: true);
+    expect(find.text('R2 · MENU WAIT'), findsOneWidget);
+    expect(page.calls, isEmpty);
+    await page.tap(_manual);
+    await page.menu(true);
+    await t.pumpAndSettle();
+    expect(page.calls, ['arm', 'get']);
+    expect(find.text('R2 · GET ON'), findsOneWidget);
+    await page.iosPush(31);
+    expect(find.text('R2 · PUSH OK'), findsOneWidget);
+    await page.finish(2);
+  });
+
+  testWidgets('iOS fresh native push survives a slow ring clock', (t) async {
+    final page = _Page(t, TargetPlatform.iOS);
+    await page.open();
+    await page.iosPush(98, clockOffset: -190, arrivalOffset: -100000);
+    page.expectCount(0);
+    await page.iosPush(99, clockOffset: -180);
+    await page.iosPush(100, clockOffset: -180);
+    await page.iosPush(100, clockOffset: -180);
+    await page.finish(2);
+  });
+
+  testWidgets(
+    'iOS suppresses a delayed native notification from before recording',
+    (t) async {
+      final page = _Page(t, TargetPlatform.iOS);
+      await page.open();
+      await page.iosPush(98, arrivalOffset: -100000);
+      await page.finish(0);
+    },
+  );
+
+  testWidgets('iOS reset after reconnect can use a new device clock', (
+    t,
+  ) async {
+    final page = _Page(t, TargetPlatform.iOS);
+    await page.open();
+    await page.iosPush(47);
+    await page.emit('connectState', {
+      ...page.peer.toMap(),
+      'state': 'disconnected',
+    });
+    await page.menu(true);
+    await t.pumpAndSettle();
+    await page.iosPush(1, clockOffset: -3600);
+    await page.iosPush(2, clockOffset: -3600);
+    await page.finish(3);
+  });
+
+  testWidgets('iOS live count before set completion is confirmed once', (
+    t,
+  ) async {
+    final page = _Page(t, TargetPlatform.iOS)..delayed = Completer<void>();
+    await page.open();
+    await page.iosPush(77);
+    page.expectCount(0);
+    page.delayed!.complete();
+    await t.pumpAndSettle();
+    expect(page.calls, ['arm', 'get']);
+    await page.finish(1);
+  });
+
+  testWidgets('iOS rejected arm drops an early push despite positive status', (
+    t,
+  ) async {
+    final page = _Page(t, TargetPlatform.iOS)
+      ..delayed = Completer<void>()
+      ..reject = true;
+    await page.open();
+    await page.iosPush(77);
+    await page.emit('countControl', {'armed': true});
+    page.delayed!.complete();
+    await t.pumpAndSettle();
+    expect(page.calls, ['arm']);
+    expect(find.text('R2 · ARM ERROR'), findsOneWidget);
+    await page.finish(0);
+  });
+
+  testWidgets('iOS armed push confirms live taps while a read is pending', (
+    t,
+  ) async {
+    final page = _Page(t, TargetPlatform.iOS)..reading = Completer<void>();
+    await page.open();
+    await page.emit('countControl', {'armed': true});
+    await page.iosPush(33);
+    await t.pumpAndSettle();
+    final counted = find.text('1 단').evaluate().length;
+    page.reading!.complete();
+    await t.pumpAndSettle();
+    await page.finish(1);
+    expect(counted, 1);
+  });
+
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets(
       '$platform live pushes add one per tap, manual input is independent',

@@ -29,10 +29,19 @@ class RosaryTouchController with ChangeNotifier {
   bool _foreground = true;
   bool _ownsSession = false;
   int _lastRwfitCount = 0;
+  String _diagnostic = 'LINK WAIT';
+  String get diagnostic => _diagnostic;
+
+  void _report(String stage) {
+    if (!_listening || _diagnostic == stage) return;
+    _diagnostic = stage;
+    debugPrint('[ROSARY R2] $stage');
+    _notify();
+  }
 
   void setForeground(bool value) {
     _foreground = value;
-    _counter?.setForeground(value);
+    _onRwfitTouch();
   }
 
   bool get _accepting =>
@@ -43,13 +52,40 @@ class RosaryTouchController with ChangeNotifier {
   void _onRwfitTouch() {
     final counter = _counter;
     if (!_listening || counter == null) return;
-    counter.refresh();
     final session = counter.session;
+    final arbiter = RingSessionArbiter.instance;
+    if (!_ownsSession &&
+        counter.sameRing &&
+        _foreground &&
+        arbiter.backgroundOpsAllowed) {
+      _ownsSession = arbiter.enter(RingSessionMode.rosaryTouch);
+    }
+    counter.refresh(foreground: _foreground, ownsSession: _ownsSession);
+    if (!counter.sameRing) {
+      _report(session.connected ? 'MENU WAIT' : 'LINK WAIT');
+      if (_ownsSession) {
+        _ownsSession = false;
+        arbiter.exitToBackground();
+      }
+    } else if (!_ownsSession || !session.canUseRosaryControl) {
+      _report('SDK WAIT');
+    } else if (!counter.supported) {
+      _report(
+        session.capabilities?.raw['isSupportCountControl'] == false
+            ? 'LEGACY'
+            : 'MENU NO FLAG',
+      );
+    }
     _ringTouchActive = counter.active;
     final count = session.singleTaps;
     final tapped = count > _lastRwfitCount;
     _lastRwfitCount = count;
-    if (tapped && !counter.supported && _ringTouchActive && _accepting) {
+    if (tapped && counter.supported) _report('TOUCH SKIP');
+    if (tapped &&
+        _ownsSession &&
+        !counter.supported &&
+        _ringTouchActive &&
+        _accepting) {
       final now = DateTime.now();
       if (_lastRwfitTapAt == null ||
           now.difference(_lastRwfitTapAt!) >=
@@ -74,28 +110,33 @@ class RosaryTouchController with ChangeNotifier {
     if (_listening) return;
     final session = RingBackend.rwfit;
     final arbiter = RingSessionArbiter.instance;
-    _ownsSession =
-        (session == null || session.ready) &&
-        arbiter.backgroundOpsAllowed &&
-        arbiter.enter(RingSessionMode.rosaryTouch);
+    _diagnostic = 'LINK WAIT';
     tapCount = 0;
     _acceptRingTap = acceptRingTap;
     _lastRwfitTapAt = null;
     _listening = true;
     _notify();
 
-    if (!_ownsSession) return; // Manual recording remains available.
     if (session != null) {
       _lastRwfitCount = session.singleTaps;
       final counter = _counter = RwfitRosaryCounter(session, () {
-        if (_accepting) increment();
-      });
-      counter.setForeground(_foreground);
+        if (_accepting) {
+          increment();
+          _report('PUSH OK');
+        } else {
+          _report('PUSH HIDDEN');
+        }
+      }, _report);
       counter.start();
+      arbiter.addListener(_onArbiterChanged);
       session.addListener(_onRwfitTouch);
       _onRwfitTouch();
       return;
     }
+    _ownsSession =
+        arbiter.backgroundOpsAllowed &&
+        arbiter.enter(RingSessionMode.rosaryTouch);
+    if (!_ownsSession) return;
     await RingAutoMeasurementService.instance.pauseForTouch();
 
     if (!_repo.isConnected) {
@@ -114,6 +155,10 @@ class RosaryTouchController with ChangeNotifier {
     }
   }
 
+  void _onArbiterChanged() {
+    if (RingSessionArbiter.instance.backgroundOpsAllowed) _onRwfitTouch();
+  }
+
   void increment() {
     if (!_listening) return;
     tapCount++;
@@ -124,18 +169,20 @@ class RosaryTouchController with ChangeNotifier {
     if (!_listening) return;
     _listening = false;
     _acceptRingTap = null;
-    if (!_ownsSession) return;
+    final owned = _ownsSession;
     _ownsSession = false;
     final counter = _counter;
     if (counter != null) {
       _counter = null;
+      RingSessionArbiter.instance.removeListener(_onArbiterChanged);
       counter.session.removeListener(_onRwfitTouch);
       await counter.close();
       _ringTouchActive = false;
-      RingSessionArbiter.instance.exitToBackground();
+      if (owned) RingSessionArbiter.instance.exitToBackground();
       _notify();
       return;
     }
+    if (!owned) return;
     await _accelSub?.cancel();
     _accelSub = null;
     _lastTapAt = null;

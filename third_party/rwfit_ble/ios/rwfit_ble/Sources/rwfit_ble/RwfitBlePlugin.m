@@ -1,5 +1,6 @@
 #import "RwfitBlePlugin.h"
 #import "PicniqueOtaTerminal.h"
+#import "PicniqueRingCount.h"
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <DHBleSDK/DHBleSDK.h>
 
@@ -246,10 +247,16 @@
         }];
     } else if ([m isEqualToString:@"setCountControl"]) {
         [DHBleCommand setCountControl:[args[@"armed"] boolValue] block:^(int code, id data) {
+#if DEBUG
+            NSLog(@"[ROSARY R2] SET %@", code == 0 ? @"OK" : @"ERROR");
+#endif
             [self simple:code result:result action:@"setCountControl"];
         }];
     } else if ([m isEqualToString:@"getCountControl"]) {
         [DHBleCommand getCountControl:^(int code, id data) {
+#if DEBUG
+            NSLog(@"[ROSARY R2] GET %@", code || ![data isKindOfClass:NSNumber.class] ? @"ERROR" : ([data boolValue] ? @"ON" : @"OFF"));
+#endif
             if (code != 0 || ![data isKindOfClass:NSNumber.class]) {
                 [self fail:result code:code ?: -1 msg:@"getCountControl failed"];
                 return;
@@ -1052,6 +1059,9 @@
 - (void)centralManagerDidFunctionMenu:(DeviceFuncV2Model *)deviceFuncModel peripheral:(DHPeripheralModel *)peripheral {
     if (self.bindingCleared) return;
     self.deviceFuncModel = deviceFuncModel;
+#if DEBUG
+    NSLog(@"[ROSARY R2] MENU %@", deviceFuncModel.isSupportCountControl ? @"SUPPORTED" : @"UNSUPPORTED");
+#endif
     [self fire:@"rwfit:functionMenu" data:@{
         @"state": @"ready",
         @"name": peripheral.name ?: @"",
@@ -1233,6 +1243,9 @@
     NSDictionary *userInfo = notification.userInfo ?: @{};
     NSUInteger dataType = [userInfo[@"dataType"] unsignedIntegerValue];
     if (dataType == DHDevicePushTypeCountControl) {
+#if DEBUG
+        NSLog(@"[ROSARY R2] NATIVE COUNT_CONTROL");
+#endif
         NSNumber *armed = userInfo[@"dataValue"];
         if ([armed isKindOfClass:NSNumber.class]) {
             [self fire:@"rwfit:countControl" data:@{@"armed": @([armed boolValue])}];
@@ -1240,13 +1253,16 @@
         return;
     }
     if (dataType == DHDevicePushTypeMuslimCount) {
-        NSDictionary *item = userInfo[@"dataValue"];
-        if (![item isKindOfClass:NSDictionary.class] ||
-            ![item[@"timestamp"] isKindOfClass:NSNumber.class] ||
-            ![item[@"value"] isKindOfClass:NSNumber.class]) return;
-        [self fire:@"rwfit:ringCount" data:@{
-            @"timestampSec": item[@"timestamp"], @"count": item[@"value"]
-        }];
+        // Capture delivery time before dispatching the notification to Flutter.
+        NSDictionary *payload = PicniqueRingCountPayload(userInfo[@"dataValue"], NSDate.date);
+#if DEBUG
+        NSLog(@"[ROSARY R2] NATIVE MUSLIM_COUNT");
+#endif
+        if (payload) {
+            [self fire:@"rwfit:ringCount" data:payload];
+        } else {
+            [self fire:@"rwfit:ringCountInvalid" data:@{}];
+        }
         return;
     }
     if (dataType == DHDevicePushTypeTouchEvent) {

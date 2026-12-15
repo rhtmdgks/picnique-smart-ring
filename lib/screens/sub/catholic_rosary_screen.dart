@@ -6,6 +6,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import '../../widgets/picnique_ui.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/providers/ring.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/ring_backend.dart';
 import 'package:picnique_rosary_healthcare_smartring/util/TouchCounter.dart';
 import 'package:provider/provider.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
@@ -18,7 +19,8 @@ class CatholicRosaryScreen extends StatefulWidget {
   State<CatholicRosaryScreen> createState() => _CatholicRosaryScreenState();
 }
 
-class _CatholicRosaryScreenState extends State<CatholicRosaryScreen> with WidgetsBindingObserver {
+class _CatholicRosaryScreenState extends State<CatholicRosaryScreen>
+    with WidgetsBindingObserver {
   final touchCounter = RingTouchController();
   DateTime? _sessionStart;
   RosarySession? _pendingDedication;
@@ -447,33 +449,57 @@ class _CatholicRosaryScreenState extends State<CatholicRosaryScreen> with Widget
                     height: bottom,
                     alignment: Alignment.bottomRight,
                     padding: const EdgeInsets.only(bottom: 16, right: 16),
-                    child: Semantics(
-                      label: picniqueTr(context, '1단 추가'),
-                      button: true,
-                      enabled: _isRecording && !_changing,
-                      child: sh.GhostButton(
-                        key: const ValueKey('rosary-increment'),
-                        density: sh.ButtonDensity.compact,
-                        disableTransition: MediaQuery.disableAnimationsOf(
-                          context,
-                        ),
-                        onPressed: _isRecording && !_changing
-                            ? touchCounter.increment
-                            : null,
-                        child: Container(
-                          width: 56,
-                          height: 56,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: _white,
-                            borderRadius: BorderRadius.circular(16),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.max,
+                      children: [
+                        if (_isRecording && RingBackend.rwfit != null)
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: ListenableBuilder(
+                                listenable: touchCounter,
+                                builder: (_, _) => Text(
+                                  'R2 · ${touchCounter.diagnostic}',
+                                  key: const ValueKey('rosary-ring-status'),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _rosaryText.copyWith(fontSize: 12),
+                                ),
+                              ),
+                            ),
                           ),
-                          child: const CustomPaint(
-                            size: Size.square(24),
-                            painter: _PlayPainter(),
+                        Semantics(
+                          label: picniqueTr(context, '1단 추가'),
+                          button: true,
+                          enabled: _isRecording && !_changing,
+                          child: sh.GhostButton(
+                            key: const ValueKey('rosary-increment'),
+                            density: sh.ButtonDensity.compact,
+                            disableTransition: MediaQuery.disableAnimationsOf(
+                              context,
+                            ),
+                            onPressed: _isRecording && !_changing
+                                ? touchCounter.increment
+                                : null,
+                            child: Container(
+                              width: 56,
+                              height: 56,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: _white,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: const CustomPaint(
+                                size: Size.square(24),
+                                painter: _PlayPainter(),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ],
