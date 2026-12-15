@@ -94,6 +94,10 @@ private final class TransparencyPreference: NSObject, FlutterStreamHandler {
         result(FlutterError(code: "backend_unavailable", message: "Application delegate unavailable", details: nil))
         return
       }
+      if call.method == "diagnosticDirectories" || call.method == "shareDiagnosticFiles" {
+        self.handleDiagnostics(call, result)
+        return
+      }
       if call.method == "rwfitOtaAvailable" {
         // Link capability, not a claim that this ring or firmware is eligible.
         #if canImport(iOSMcuManagerLibrary)
@@ -174,5 +178,47 @@ private final class TransparencyPreference: NSObject, FlutterStreamHandler {
       binaryMessenger: messenger
     )
     healthEvents.setStreamHandler(RingHealthEventStreamHandler())
+  }
+}
+
+private extension AppDelegate {
+  func handleDiagnostics(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    do {
+      let fm = FileManager.default
+      let cache = try fm.url(for: .cachesDirectory, in: .userDomainMask,
+                             appropriateFor: nil, create: true).appendingPathComponent("picnique_diagnostics")
+      if call.method == "diagnosticDirectories" {
+        var logs = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                              appropriateFor: nil, create: true).appendingPathComponent("picnique_diagnostics")
+        try fm.createDirectory(at: logs, withIntermediateDirectories: true,
+                               attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try logs.setResourceValues(flags)
+        result(["logs": logs.path, "export": cache.path])
+        return
+      }
+      guard let names = call.arguments as? [String], (1...30).contains(names.count),
+            let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+              .first(where: { $0.activationState == .foregroundActive }),
+            let host = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController,
+            host.presentedViewController == nil else { throw CocoaError(.fileReadUnknown) }
+      let files = try names.map { name -> URL in
+        let file = cache.appendingPathComponent(name)
+        guard name.range(of: #"^Picnique-[0-9]{4}-[0-9]{2}-[0-9]{2}\.txt$"#, options: .regularExpression) != nil,
+              file.resolvingSymlinksInPath().deletingLastPathComponent().path == cache.resolvingSymlinksInPath().path,
+              fm.isReadableFile(atPath: file.path) else { throw CocoaError(.fileReadUnknown) }
+        return file
+      }
+      let sheet = UIActivityViewController(activityItems: files, applicationActivities: nil)
+      if let pop = sheet.popoverPresentationController {
+        pop.sourceView = host.view
+        pop.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
+        pop.permittedArrowDirections = []
+      }
+      host.present(sheet, animated: true) { result(true) }
+    } catch {
+      result(FlutterError(code: "diagnostics_unavailable", message: nil, details: nil))
+    }
   }
 }

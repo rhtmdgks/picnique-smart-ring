@@ -35,7 +35,38 @@ class MainActivity : FlutterActivity() {
         // Both SDKs are selected by Dart. Never resurrect the retired OEM bridge.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "picnique/backend")
             .setMethodCallHandler { call, result ->
-                if (call.method == "androidSdkInt") {
+                if (call.method == "diagnosticDirectories") {
+                    result.success(mapOf(
+                        "logs" to java.io.File(noBackupFilesDir, "picnique_diagnostics").path,
+                        "export" to java.io.File(cacheDir, "picnique_diagnostics").path
+                    ))
+                } else if (call.method == "shareDiagnosticFiles") {
+                    try {
+                        val names = call.arguments<List<String>>() ?: emptyList()
+                        require(names.size in 1..30)
+                        val dir = java.io.File(cacheDir, "picnique_diagnostics").canonicalFile
+                        val files = ArrayList<Uri>()
+                        for (name in names) {
+                            require(Regex("Picnique-[0-9]{4}-[0-9]{2}-[0-9]{2}[.]txt").matches(name))
+                            val file = java.io.File(dir, name).canonicalFile
+                            require(file.parentFile == dir && file.isFile)
+                            files.add(androidx.core.content.FileProvider.getUriForFile(
+                                this, "$packageName.diagnostics", file))
+                        }
+                        val share = Intent(if (files.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE)
+                        share.type = "text/plain"
+                        if (files.size == 1) share.putExtra(Intent.EXTRA_STREAM, files.first())
+                        else share.putParcelableArrayListExtra(Intent.EXTRA_STREAM, files)
+                        share.clipData = android.content.ClipData.newUri(contentResolver, "Picnique", files.first()).apply {
+                            files.drop(1).forEach { addItem(android.content.ClipData.Item(it)) }
+                        }
+                        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        startActivity(Intent.createChooser(share, null))
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.error("diagnostics_unavailable", null, null)
+                    }
+                } else if (call.method == "androidSdkInt") {
                     result.success(Build.VERSION.SDK_INT)
                 } else if (call.method == "rwfitOtaAvailable") {
                     // This is a build capability, never a claim about the attached ring.

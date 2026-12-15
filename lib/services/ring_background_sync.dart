@@ -1,3 +1,4 @@
+import 'ring_diagnostics.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -33,17 +34,38 @@ class RingSyncController with ChangeNotifier {
   void requestStartupRefresh() {
     if (_startupRequested) return;
     _startupRequested = true;
-    requestHealthcareEntryRefresh();
+    RingDiagnostics.instance.note(Observation.startupRefresh);
+    _requestRefresh();
   }
 
   void requestHealthcareEntryRefresh() {
+    RingDiagnostics.instance.note(Observation.entryRefresh);
+    _requestRefresh();
+  }
+
+  void _requestRefresh() {
     final session = _session;
     if (!_active ||
         session == null ||
         session.userDisconnected ||
         session.syncing ||
         session.refreshInFlight) {
+      if (_active && session != null) {
+        RingDiagnostics.instance.note(
+          session.userDisconnected ? Observation.blocked : Observation.joined,
+          ready: session.ready,
+          linked: session.connected,
+        );
+      }
       return;
+    }
+    if (!_foreground || !session.canRefreshHistory) {
+      RingDiagnostics.instance.note(
+        Observation.deferred,
+        ready: session.ready,
+        linked: session.connected,
+        foreground: _foreground,
+      );
     }
     _pending = true;
     _tryAutomaticRefresh();
@@ -77,6 +99,7 @@ class RingSyncController with ChangeNotifier {
     final session = _session;
     if (session == null) return;
     if (session.canRefreshHistory || session.refreshInFlight) _pending = false;
+    RingDiagnostics.instance.note(Observation.userRefresh);
     await session.refreshHistory(userInitiated: true);
   }
 

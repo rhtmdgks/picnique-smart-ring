@@ -1,8 +1,10 @@
+import 'services/ring_diagnostics.dart';
 import 'integrations/rwfit/ring_backend.dart';
 import 'integrations/rwfit/rwfit_session.dart';
 import 'integrations/rwfit/rwfit_history_store.dart';
 import 'integrations/rwfit/rwfit_screen.dart';
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -66,6 +68,7 @@ Future<void> runPicnique({required bool useRwfit}) async {
       'picnique/backend',
     ).invokeMethod('selectBackend', {'backend': useRwfit ? 'rwfit' : 'qring'});
   }
+  if (useRwfit) unawaited(RingDiagnostics.instance.initialize());
   try {
     await DbManager.I.open(
       filename: useRwfit ? 'rwfit_db.sqlite' : 'db.sqlite',

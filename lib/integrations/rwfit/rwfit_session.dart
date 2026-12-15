@@ -1,3 +1,4 @@
+import '../../services/ring_diagnostics.dart';
 import '../../services/ring_session_arbiter.dart';
 import '../../services/battery_notification_service.dart';
 import 'dart:async';
@@ -98,6 +99,8 @@ class RwfitSession extends ChangeNotifier {
   bool scanning = false;
   bool busy = false;
   bool syncing = false;
+  RingDiagnostics get _log => RingDiagnostics.instance;
+  final _observed = <String>{};
   String? syncError;
   int _connectionEpoch = 0;
   bool _measureFinished = false;
@@ -194,6 +197,15 @@ class RwfitSession extends ChangeNotifier {
       // A physical BLE connection does not mean the relaunched SDK can use it.
       if (_launchRecoveryActive && !ready && event.state == ConnectState.connected) return;
       state = event.state;
+      _log.note(switch(state) {
+        ConnectState.connected => Observation.connected,
+        ConnectState.disconnected => Observation.disconnected,
+        ConnectState.connecting => Observation.connecting,
+        ConnectState.failed => Observation.linkFailed,
+      });
+      if (state == ConnectState.disconnected || state == ConnectState.failed) {
+        _log.note(Observation.unobserved);
+      }
       debugPrint('[RWFIT_LINK] native state=${state.name}; operation=${_measurement?.name ?? (syncing ? "history" : "none")}');
       if (state == ConnectState.connecting && capabilities != null) {
         // Some native reconnects report connecting without first reporting a loss.
@@ -225,6 +237,7 @@ class RwfitSession extends ChangeNotifier {
       }
       capabilities = menu;
       state = ConnectState.connected;
+      _log.note(Observation.menu, ready: ready);
       if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();
       _changed();
       if (!wasReady && !_connecting) _scheduleBatteryRefresh();
@@ -251,6 +264,9 @@ class RwfitSession extends ChangeNotifier {
       }[_measurement];
       if (data.type != expected || !data.value.isFinite || data.value <= 0 ||
           ((data.type == HealthType.bloodOxy || data.type == HealthType.pressure) && data.value > 100)) return;
+      if (latestMeasurement == null) {
+        _log.note(Observation.manualSample, kind: _measurement?.name, manual: true);
+      }
       latestMeasurement = data;
       if (_measureFinished) _operation!.complete();
       _changed();
@@ -262,6 +278,7 @@ class RwfitSession extends ChangeNotifier {
         _changed();
         return;
       }
+      _log.note(Observation.manualTerminal, kind: _measurement?.name, manual: true);
       _measureFinished = true;
       // iOS completion contains neither a metric nor a success value.
       // Never persist without a valid sample of the requested metric.
@@ -271,10 +288,18 @@ class RwfitSession extends ChangeNotifier {
       }
     }, onError: _recordError));
     _subscriptions.add(_sdk.onSyncResult.listen((result) {
-      if (!syncing || _operation?.isCompleted != false) return;
+      if (!syncing || _operation?.isCompleted != false) {
+        _log.note(Observation.ignoredResponse, kind: result.type, records: result.data.length);
+        return;
+      }
+      if (_log.enabled) {
+        final count = store.observeResponse(result);
+        if (count > 0) _observed.add(RingDiagnostics.metric(result.type));
+      }
       final id = device == null ? '' : identity(device!);
       if (id.isEmpty) { _recordError(StateError('Missing device identity')); return; }
       _writes = _writes.then((_) => store.save(id, result)).catchError((Object e) {
+        _log.note(Observation.saveFailed, kind: result.type);
         _writeError = e;
         _recordError(e);
       });
@@ -282,10 +307,14 @@ class RwfitSession extends ChangeNotifier {
       _changed();
     }, onError: _recordError));
     _subscriptions.add(_sdk.onSyncFinish.listen((_) {
-      if (syncing && _operation?.isCompleted == false) _operation!.complete();
+      if (syncing && _operation?.isCompleted == false) {
+        _log.note(Observation.historyFinish);
+        _operation!.complete();
+      }
     }, onError: _recordError));
     _subscriptions.add(_sdk.onSyncError.listen((failure) {
       if (syncing && _operation?.isCompleted == false) {
+        _log.note(Observation.historyError);
         _operation!.completeError(StateError('History synchronization failed: $failure'));
       }
     }, onError: _recordError));
@@ -424,6 +453,10 @@ class RwfitSession extends ChangeNotifier {
 
   void setForeground(bool value) {
     final resumed = value && !_appForeground;
+    if (value != _appForeground) {
+      _log.note(value ? Observation.foreground : Observation.background, ready: ready, linked: connected);
+      if (!value) _log.note(Observation.unobserved);
+    }
     _appForeground = value;
     if (!value) {
       _recoveryTimer?.cancel();
@@ -782,14 +815,19 @@ class RwfitSession extends ChangeNotifier {
   }
   Future<void> refreshHistory({bool userInitiated = false, bool force = false}) {
     final running = _refreshing;
-    if (running != null) return running;
+    if (running != null) {
+      _log.note(Observation.joined);
+      return running;
+    }
     if (!ready || _userDisconnected) {
+      _log.note(Observation.blocked, ready: ready, linked: connected);
       return userInitiated
           ? Future.error(const RingHistoryRefreshUnavailable(
               '스마트링이 연결된 뒤 다시 새로고침해 주세요.'))
           : Future.value();
     }
     if (!canRefreshHistory) {
+      _log.note(Observation.blocked, ready: ready, linked: connected);
       return userInitiated
           ? Future.error(const RingHistoryRefreshUnavailable(
               '다른 스마트링 작업이 끝난 뒤 다시 새로고침해 주세요.'))
@@ -846,6 +884,9 @@ class RwfitSession extends ChangeNotifier {
     _changed();
     try {
       return await action(checkLink, 'rwfit.hr-interval.v1.${identity(current)}');
+    } catch (_) {
+      _log.note(Observation.settingsFailed);
+      rethrow;
     } finally {
       busy = false;
       _changed();
@@ -856,15 +897,21 @@ class RwfitSession extends ChangeNotifier {
     String kind, int minutes, void Function() checkLink, {bool? enabled}
   ) async {
     checkLink();
+    _log.note(Observation.settingsRead, kind: kind);
     final before = await _readTimed(kind);
+    _log.note(Observation.settingsReply, kind: kind, on: before.isOpen, minutes: before.duration);
     checkLink();
     final next = before.copyWith(duration: minutes, isOpen: enabled);
     if (before.duration == minutes && before.isOpen == next.isOpen) return before;
+    _log.note(Observation.settingsWrite, kind: kind, on: next.isOpen, minutes: next.duration);
     await _writeTimed(kind, next);
     checkLink();
+    _log.note(Observation.settingsRead, kind: kind);
     final actual = await _readTimed(kind);
+    _log.note(Observation.settingsReply, kind: kind, on: actual.isOpen, minutes: actual.duration);
     checkLink();
     if (actual.duration != minutes || actual.isOpen != next.isOpen) {
+      _log.note(Observation.settingsMismatch, kind: kind);
       throw StateError('스마트링이 요청한 설정을 적용하지 않았습니다. 장치 설정을 다시 읽어 주세요.');
     }
     return actual;
@@ -922,15 +969,21 @@ class RwfitSession extends ChangeNotifier {
     _begin();
     arbiter.enter(RingSessionMode.manualMeasure);
     final epoch = _connectionEpoch;
+    final operation = _operation;
     _measurement = metric;
     _measureFinished = false;
     _measureArmed = true;
     latestMeasurement = null;
     debugPrint('[RWFIT_MEASURE] start ${metric.name}');
+    _log.note(Observation.manualStart, kind: metric.name, manual: true);
     final terminal = _operation!.future.timeout(const Duration(seconds: 80));
     try {
       await Future.wait<void>([
-        _sdk.startRealtimeMeasure(metric).timeout(const Duration(seconds: 10)),
+        _sdk.startRealtimeMeasure(metric).timeout(const Duration(seconds: 10)).then((_) {
+          if (identical(operation, _operation) && _measureArmed && epoch == _connectionEpoch && _measurement == metric) {
+            _log.note(Observation.manualAck, kind: metric.name, manual: true);
+          }
+        }),
         terminal,
       ], eagerError: true);
       final measured = latestMeasurement!;
@@ -947,8 +1000,10 @@ class RwfitSession extends ChangeNotifier {
       await store.save(identity(current), SyncResult(type: shape.$1, data: [
         {'items': [{'time': measured.timestampSec, shape.$2: measured.value}], 'source': 'realtime'}
       ]));
+      _log.note(Observation.manualComplete, kind: metric.name, manual: true);
       debugPrint('[RWFIT_MEASURE] sample accepted ${metric.name}');
     } catch (e) {
+      _log.note(Observation.manualFailed, kind: metric.name, manual: true);
       debugPrint('[RWFIT_MEASURE] failed ${metric.name}: ${e is RwfitException ? e.code : e.runtimeType}');
       _recordError(e);
       rethrow;
@@ -960,6 +1015,7 @@ class RwfitSession extends ChangeNotifier {
       try {
         if (connected && epoch == _connectionEpoch) {
           await _sdk.stopRealtimeMeasure(metric).timeout(const Duration(seconds: 8));
+          _log.note(Observation.stopAck, kind: metric.name, manual: true);
           debugPrint('[RWFIT_MEASURE] stop acknowledged ${metric.name}');
           // iOS acknowledges the command before firmware is necessarily idle.
           // Keep ownership during a conservative, uncalibrated drain window.
@@ -968,6 +1024,7 @@ class RwfitSession extends ChangeNotifier {
           }
         }
       } catch (e) {
+        _log.note(Observation.stopFailed, kind: metric.name, manual: true);
         if (connected && epoch == _connectionEpoch) _requiresReconnect = true;
         _recordError(e);
       } finally {
@@ -984,10 +1041,14 @@ class RwfitSession extends ChangeNotifier {
     }
     _begin();
     syncing = true;
+    final trace = _log.generation;
+    _observed.clear();
+    _log.note(Observation.syncBegin, ready: ready, linked: connected, foreground: _appForeground);
     syncError = null;
     history.clear();
     _writeError = null;
     final epoch = _connectionEpoch;
+    final operation = _operation;
     final terminal = _operation!.future.timeout(const Duration(minutes: 3));
     _changed();
     try {
@@ -996,7 +1057,9 @@ class RwfitSession extends ChangeNotifier {
           // Confirm storage before asking SDK for potentially destructive sync.
           await store.prepare();
           if (!ready) throw StateError('스마트링 연결이 변경되었습니다.');
+          _log.note(Observation.historyRequest);
           await _sdk.syncAllHealthData();
+          if (identical(operation, _operation)) _log.note(Observation.historyAck);
         }(),
         terminal,
       ], eagerError: true);
@@ -1005,7 +1068,14 @@ class RwfitSession extends ChangeNotifier {
       if (!ready || epoch != _connectionEpoch) {
         throw StateError('스마트링 연결이 변경되었습니다.');
       }
+      if (trace != null && trace == _log.generation) {
+        for (final kind in RingDiagnostics.metrics) {
+          if (!_observed.contains(kind)) _log.note(Observation.noSamplesObserved, kind: kind);
+        }
+      }
+      _log.note(Observation.syncComplete, records: history.length);
     } catch (e) {
+      _log.note(Observation.syncFailed, timedOut: e is TimeoutException);
       if (e is TimeoutException && connected) _requiresReconnect = true;
       syncError = '스마트링 기록을 가져오지 못했습니다.';
       _recordError(e);
@@ -1021,6 +1091,10 @@ class RwfitSession extends ChangeNotifier {
   }
   Future<void> disconnect({bool rememberUserChoice = true}) async {
     if (_otaLocked) throw StateError('Firmware update owns this ring');
+    if(rememberUserChoice) {
+      _log.note(Observation.manualDisconnect);
+      _log.note(Observation.unobserved);
+    }
     final oldLink = device;
     final wasActive = state != ConnectState.disconnected &&
         state != ConnectState.failed;

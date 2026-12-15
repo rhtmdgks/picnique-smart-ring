@@ -1,3 +1,4 @@
+import '../../services/ring_diagnostics.dart';
 import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
@@ -61,17 +62,55 @@ class RwfitHistoryStore {
     return value;
   }
 
+  // Count usable sample timestamps at receipt, before either deduplication
+  // layer. A sync packet can hold zero, one or many measurement times.
+  int observeResponse(SyncResult result) {
+    final log = RingDiagnostics.instance;
+    try {
+      final kind = result.type;
+      final field = const {'hr': 'hr', 'bo': 'bloodOxy','pressure': 'pressure'}[kind];
+      final times = <int>[];
+      var items = 0;
+      for (final record in result.data) {
+        final raw = record['items'];
+        if (raw is! List) continue;
+        items += raw.length;
+        if (field == null || record['source'] == 'realtime') continue;
+        for (final item in raw.whereType<Map>()) {
+          final at = _time(item['time']);
+          final v = _integer(item[field]);
+          if (at != null && v != null && v > 0 && (kind == 'hr' || v <= 100)) {
+            times.add(at.millisecondsSinceEpoch ~/ 1000);
+          }
+        }
+      }
+      times.sort();
+      log.note(Observation.historyResponse, kind: kind, records: result.data.length,
+        items: items, times: times, rejected: field==null?null: items-times.length);
+      return times.length;
+    } catch (_) {
+      log.note(Observation.unobserved);
+      return 0;
+    }
+  }
+
   Future<void> save(String deviceId, SyncResult result) async {
     await prepare();
     for (final record in result.data) {
       final payload = jsonEncode(_canonical(record));
+      final audit = RingDiagnostics.instance.enabled &&
+          RingDiagnostics.metrics.contains(result.type) ? _ProjectionAudit() : null;
+      var repeated = false;
       await db.transaction(() async {
         final existing = await db.customSelect(
           'SELECT 1 FROM rwfit_source_records WHERE device_id = ? AND kind = ? AND payload = ?',
           variables: [Variable.withString(deviceId), Variable.withString(result.type), Variable.withString(payload)],
         ).get();
-        if (existing.isNotEmpty) return;
-        final projected = await _project(deviceId, result.type, record);
+        if (existing.isNotEmpty) {
+          repeated = true;
+          return;
+        }
+        final projected = await _project(deviceId, result.type, record, audit);
         await db.customStatement(
           'INSERT INTO rwfit_source_records(device_id, kind, payload, received_at, projection) VALUES (?, ?, ?, ?, ?)',
           [deviceId, result.type, payload, DateTime.now().millisecondsSinceEpoch ~/ 1000,
@@ -80,6 +119,10 @@ class RwfitHistoryStore {
                : (projected ? 'chart' : 'raw_only')],
         );
       });
+      // Drift has committed. A duplicate envelope never enters the chart filter.
+      RingDiagnostics.instance.note(repeated ? Observation.duplicateRecord : Observation.stored,
+        kind: result.type, manual: record['source'] == 'realtime', records:1,
+        inserted: audit?.inserted, duplicates: audit?.duplicates);
     }
   }
 
@@ -204,7 +247,7 @@ class RwfitHistoryStore {
     return byTime.values.toList()..sort((a, b) => a.at.compareTo(b.at));
   }
 
-  Future<bool> _project(String device, String type, Map<String, dynamic> record) async {
+  Future<bool> _project(String device, String type, Map<String, dynamic> record, [_ProjectionAudit? audit]) async {
     final source = record['source'] == 'realtime' ? 'appManual' : 'firmwareAuto';
     final raw = record['items'];
     if (raw is! List || raw.isEmpty) return false;
@@ -223,12 +266,15 @@ class RwfitHistoryStore {
         validSample = true;
         if (type == 'hr') {
           final found = await (db.select(db.heartDetails)..where((t) => t.date.equals(date) & t.bpm.equals(value))).get();
+          audit?.count(found.isEmpty);
           if (found.isEmpty) await db.insertHeartDetail(HeartDetailsCompanion.insert(date: date, bpm: value, source: Value(source)));
         } else if (type == 'bo') {
           final found = await (db.select(db.bloodOxygenDetails)..where((t) => t.date.equals(date) & t.spo2.equals(value))).get();
+          audit?.count(found.isEmpty);
           if (found.isEmpty) await db.insertSpO2(BloodOxygenDetailsCompanion.insert(date: date, spo2: value, source: Value(source)));
         } else {
           final found = await (db.select(db.stressDetails)..where((t) => t.date.equals(date) & t.stress.equals(value))).get();
+          audit?.count(found.isEmpty);
           if (found.isEmpty) await db.insertStress(StressDetailsCompanion.insert(date: date, stress: value, source: Value(source)));
         }
       }
@@ -308,4 +354,11 @@ class RwfitActivityBin {
   const RwfitActivityBin(this.at, this.steps, this.meters, this.calories);
   final DateTime at;
   final int steps, meters, calories;
+}
+
+class _ProjectionAudit {
+  int inserted = 0, duplicates = 0;
+  void count(bool fresh) {
+    if (fresh) { inserted++; } else { duplicates++; }
+  }
 }
