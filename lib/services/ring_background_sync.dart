@@ -25,22 +25,39 @@ class RingSyncController with ChangeNotifier {
   bool _active = true;
   bool _seenReady = false;
   Timer? _retry;
+  Timer? _stabilizing;
+  Timer? _cooldown;
+  bool _reconnectPending = false;
+  bool _afterLoss = false;
+  bool _retryDue = false;
+  bool _periodicRetry = false;
   int _retryStep = 0;
-  bool _recovering = false;
-  bool _retryExpedited = false;
-  static const _retryDelays = [3, 8, 20, 45, 120];
+  int? _binding;
+  bool _running = false;
+  // The vendor exposes a whole-history transfer, never poll per metric.
+  static const _failureDelays = [3, 8, 20, 45, 120];
+  static const _coverageDelays = [30, 90, 300];
 
-  void _deferRetry() {
-    if (!_active || _session?.userDisconnected != false) return;
-    _recovering = true;
+  void _deferRetry({required bool periodic}) {
+    final session = _session;
+    if (!_active ||
+        session == null ||
+        session.userDisconnected ||
+        _retry != null) {
+      return;
+    }
+    _periodicRetry = periodic;
+    final delays = periodic ? _coverageDelays : _failureDelays;
+    final limit = periodic && !session.hasConfiguredHistoryWindow
+        ? 1
+        : delays.length;
+    if (_retryStep >= limit) return; // Keep evidence for the next real entry.
+    final delay = delays[_retryStep];
     RingDiagnostics.instance.note(Observation.historyRetry);
-    _retry?.cancel();
-    final delay = _retryDelays[_retryStep];
-    if (_retryStep < _retryDelays.length - 1) _retryStep++;
     _retry = Timer(Duration(seconds: delay), () {
       _retry = null;
-      if (!_active || _session?.userDisconnected != false) return;
-      _pending = true;
+      if (!_active || session.userDisconnected) return;
+      _retryDue = true;
       _tryAutomaticRefresh();
     });
   }
@@ -48,9 +65,42 @@ class RingSyncController with ChangeNotifier {
   void _resetRetry() {
     _retry?.cancel();
     _retry = null;
+    _retryDue = false;
     _retryStep = 0;
-    _recovering = false;
-    _retryExpedited = false;
+    _periodicRetry = false;
+  }
+
+  void _cancelBinding() {
+    _stabilizing?.cancel();
+    _stabilizing = null;
+    _cooldown?.cancel();
+    _cooldown = null;
+    _reconnectPending = false;
+    _seenReady = false;
+    _afterLoss = false;
+    _pending = false;
+    _resetRetry();
+  }
+
+  void _afterTransfer(int binding, int link, {required bool failed}) {
+    final session = _session;
+    if (!_active ||
+        session == null ||
+        session.userDisconnected ||
+        binding != session.historyBinding ||
+        link != session.historyLinkEpoch) {
+      return;
+    }
+    if (session.pendingPeriodicHistory.isNotEmpty) {
+      _deferRetry(periodic: true);
+    } else if (failed ||
+        (!_periodicRetry &&
+            _retryStep > 0 &&
+            !session.lastSyncHadVitalSamples)) {
+      _deferRetry(periodic: false);
+    } else {
+      _resetRetry();
+    }
   }
 
   RingSyncStatus _status = RingSyncStatus.idle;
@@ -69,10 +119,10 @@ class RingSyncController with ChangeNotifier {
 
   void requestHealthcareEntryRefresh() {
     RingDiagnostics.instance.note(Observation.entryRefresh);
-    _requestRefresh(expedite: true);
+    _requestRefresh();
   }
 
-  void _requestRefresh({bool expedite = false}) {
+  void _requestRefresh() {
     final session = _session;
     if (!_active ||
         session == null ||
@@ -96,11 +146,8 @@ class RingSyncController with ChangeNotifier {
         foreground: _foreground,
       );
     }
-    if (expedite && !_retryExpedited && _retry != null) {
-      _retryExpedited = true;
-      _retry?.cancel();
-      _retry = null;
-    }
+    // Repeated tab entries must not defeat a scheduled backoff.
+    if (_retry != null || _retryDue || _running) return;
     _pending = true;
     _tryAutomaticRefresh();
   }
@@ -112,41 +159,67 @@ class RingSyncController with ChangeNotifier {
 
   void _tryAutomaticRefresh() {
     final session = _session;
-    if (!_active || !_pending || session == null || _retry != null) return;
-    if (session.userDisconnected) {
-      _pending = false;
-      _resetRetry();
+    if (!_active ||
+        _running ||
+        (!_pending && !_retryDue) ||
+        session == null ||
+        _retry != null ||
+        _stabilizing != null ||
+        (_reconnectPending && _cooldown != null) ||
+        session.userDisconnected ||
+        session.syncing ||
+        session.refreshInFlight ||
+        !_foreground ||
+        !session.historyForeground ||
+        !session.canRefreshHistory) {
       return;
     }
-    if (session.syncing || session.refreshInFlight) return;
-    if (!_foreground || !session.canRefreshHistory) return;
-    // Consume before starting. Session notifications can be synchronous.
+    if (_reconnectPending) {
+      _reconnectPending = false;
+      _cooldown = Timer(const Duration(seconds: 30), () {
+        _cooldown = null;
+        _tryAutomaticRefresh();
+      });
+    }
+    if (_retryDue) _retryStep++;
+    _retryDue = false;
     _pending = false;
+    _running = true;
+    final binding = session.historyBinding, link = session.historyLinkEpoch;
     unawaited(
-      session.refreshHistory(force: true).then<void>((_) {
-        if (!_active) return;
-        if (session.hasUnfilledKnownPeriodicGap || (_recovering && !session.lastSyncHadVitalSamples)) {
-          // An empty reply after a transport failure is not recovered health data.
-          _deferRetry();
-        } else {
-          _resetRetry();
-        }
-      }, onError: (Object _, StackTrace _) {
-        _deferRetry();
-      }),
+      session
+          .refreshHistory(force: true)
+          .then<void>(
+            (_) {
+              _afterTransfer(binding, link, failed: false);
+            },
+            onError: (Object _, StackTrace _) {
+              _afterTransfer(binding, link, failed: true);
+            },
+          )
+          .whenComplete(() {
+            _running = false;
+            _tryAutomaticRefresh();
+          }),
     );
   }
 
   Future<void> refreshFromUser() async {
     final session = _session;
     if (session == null) return;
-    if (session.canRefreshHistory || session.refreshInFlight) _pending = false;
-    _resetRetry();
     RingDiagnostics.instance.note(Observation.userRefresh);
+    if (session.refreshInFlight || !session.canRefreshHistory) {
+      return session.refreshHistory(userInitiated: true);
+    }
+    _pending = false;
+    _reconnectPending = false;
+    _resetRetry();
+    final binding = session.historyBinding, link = session.historyLinkEpoch;
     try {
       await session.refreshHistory(userInitiated: true);
+      _afterTransfer(binding, link, failed: false);
     } catch (_) {
-      _deferRetry();
+      _afterTransfer(binding, link, failed: true);
       rethrow;
     }
   }
@@ -154,15 +227,33 @@ class RingSyncController with ChangeNotifier {
   void _onRwfit() {
     final session = _session;
     if (session == null) return;
-    if (session.userDisconnected) {
-      _pending = false;
-      _resetRetry();
+    if (session.userDisconnected ||
+        (_binding != null &&
+            _binding != 0 &&
+            _binding != session.historyBinding)) {
+      _cancelBinding();
     }
+    _binding = session.historyBinding;
+    if (_periodicRetry && session.pendingPeriodicHistory.isEmpty) _resetRetry();
     if (!session.ready) {
-      if (_seenReady && !session.userDisconnected) _pending = true;
+      if (_seenReady && !session.userDisconnected) {
+        _afterLoss = true;
+        _stabilizing?.cancel();
+        _stabilizing = null;
+      }
       _seenReady = false;
-    } else if (!_seenReady) {
+    } else if (!_seenReady && !session.userDisconnected) {
       _seenReady = true;
+      if (_afterLoss) {
+        _afterLoss = false;
+        // One stable window for a burst of menus or consecutive link drops.
+        _pending = true;
+        _reconnectPending = true;
+        _stabilizing = Timer(const Duration(seconds: 3), () {
+          _stabilizing = null;
+          _tryAutomaticRefresh();
+        });
+      }
     }
     final next = session.syncing
         ? RingSyncStatus.syncing
@@ -182,7 +273,7 @@ class RingSyncController with ChangeNotifier {
   @override
   void dispose() {
     _active = false;
-    _resetRetry();
+    _cancelBinding();
     _session?.removeListener(_onRwfit);
     _arbiter.removeListener(_tryAutomaticRefresh);
     super.dispose();
