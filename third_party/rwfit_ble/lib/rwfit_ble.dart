@@ -448,11 +448,22 @@ class RwfitBle {
         if (ring != null) ...ring.toMap(),
       });
 
-  Future<List<SyncResult>> pendingHistoryBatches() async =>
-      ((await callAsync('pendingHistoryBatches'))['batches'] as List? ?? [])
-          .whereType<Map>()
-          .map(SyncResult.fromMap)
-          .toList();
+  Future<List<SyncResult>> pendingHistoryBatches() async {
+    final rows = (await callAsync('pendingHistoryBatches'))['batches'];
+    final valid = <SyncResult>[];
+    if (rows == null) return valid;
+    for (final row in (rows as List).whereType<Map>()) {
+      // An undecodable batch must not starve later batches. Leave it
+      // unacknowledged, since no durable projection can be established.
+      if (row['data'] is! List) continue;
+      try {
+        valid.add(SyncResult.fromMap(row));
+      } on TypeError {
+        continue;
+      }
+    }
+    return valid;
+  }
 
   Future<void> acknowledgeHistoryBatch(String id) =>
       callAsync('acknowledgeHistoryBatch', {'id': id});

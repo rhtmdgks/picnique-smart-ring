@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/rwfit_ota.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:picnique_rosary_healthcare_smartring/db/app_db.dart';
@@ -24,12 +25,16 @@ class _App {
   _App(this.t);
   final WidgetTester t;
   final db = AppDatabase.forTesting(NativeDatabase.memory());
-  late final session = RwfitSession(store: RwfitHistoryStore(db));
+  late final session = RwfitSession(
+    otaJournal: _EmptyJournal(),
+    store: RwfitHistoryStore(db),
+  );
   late final sync = RingSyncController();
   final requests = <String>[];
   final acks = <String>[];
   final inbox = <Map<String, dynamic>>[];
   bool enabled = true;
+  bool failAck = false;
   DateTime now = hour(12, 12);
   Future<void> open({bool settings = true}) async {
     SharedPreferences.setMockInitialValues({});
@@ -46,12 +51,18 @@ class _App {
           'duration': call.method == 'getTimedHeartRate' ? 30 : 60,
         };
       }
-      if (call.method == 'syncAllHealthData')
+      if (call.method == 'syncAllHealthData') {
         requests.add((call.arguments as Map)['requestId'] as String);
-      if (call.method == 'acknowledgeHistoryBatch')
-        acks.add((call.arguments as Map)['id'] as String);
-      if (call.method == 'pendingHistoryBatches')
+      }
+      if (call.method == 'acknowledgeHistoryBatch') {
+        if (failAck) return {'code': -3};
+        final id = (call.arguments as Map)['id'] as String;
+        acks.add(id);
+        inbox.removeWhere((batch) => batch['batchId'] == id);
+      }
+      if (call.method == 'pendingHistoryBatches') {
         return {'code': 0, 'batches': inbox};
+      }
       return {'code': 0, 'connected': false, 'power': 80};
     });
     addTearDown(() async {
@@ -112,7 +123,91 @@ class _App {
       };
 }
 
+class _EmptyJournal implements OtaJournal {
+  @override
+  Future<OtaPending?> read() async => null;
+  @override
+  Future<void> write(OtaPending value) async {}
+  @override
+  Future<void> clear() async {}
+}
+
+class _Fails extends RwfitHistoryStore {
+  _Fails(super.db);
+  @override
+  Future<void> save(String deviceId, SyncResult result) async {
+    throw StateError('synthetic write failure');
+  }
+}
+
 void main() {
+  testWidgets(
+    'restart offline replays valid later batches across midnight and never a foreign peer',
+    (t) async {
+      final a = _App(t);
+      await a.open();
+      a.inbox.addAll([
+        {
+          ...a.batch('hr', [], 'malformed'),
+          'data': ['invalid'],
+        },
+        {
+          ...a.batch('bo', [hour(9)], 'foreign'),
+          'sourceRing': 'other',
+        },
+        a.batch('bo', [hour(23, 59), hour(24, 1)], 'valid'),
+      ]);
+      final restarted = RwfitSession(
+        otaJournal: _EmptyJournal(),
+        store: RwfitHistoryStore(a.db),
+      );
+      addTearDown(restarted.dispose);
+      await restarted.restoreBinding();
+      expect(restarted.ready, isFalse);
+      expect(a.requests, isEmpty);
+      expect(a.acks, ['valid']);
+      final rows = await a.db.select(a.db.bloodOxygenDetails).get();
+      expect(
+        rows.map((r) => r.date.toUtc()),
+        unorderedEquals([hour(23, 59), hour(24, 1)]),
+      );
+    },
+  );
+  testWidgets(
+    'failed storage or acknowledgement retains batch and replay stays idempotent',
+    (t) async {
+      final a = _App(t);
+      await a.open();
+      a.inbox.add(a.batch('pressure', [hour(12)], 'stored'));
+      final failed = RwfitSession(
+        otaJournal: _EmptyJournal(),
+        store: _Fails(a.db),
+      );
+      addTearDown(failed.dispose);
+      await failed.restoreBinding();
+      expect(a.acks, isEmpty);
+      expect(a.inbox, hasLength(1));
+      a.failAck = true;
+      final restarted = RwfitSession(
+        otaJournal: _EmptyJournal(),
+        store: RwfitHistoryStore(a.db),
+      );
+      addTearDown(restarted.dispose);
+      await restarted.restoreBinding();
+      expect(a.acks, isEmpty);
+      expect(await a.db.select(a.db.stressDetails).get(), hasLength(1));
+      a.failAck = false;
+      final replay = RwfitSession(
+        otaJournal: _EmptyJournal(),
+        store: RwfitHistoryStore(a.db),
+      );
+      addTearDown(replay.dispose);
+      await replay.restoreBinding();
+      expect(a.acks, ['stored']);
+      expect(await a.db.select(a.db.stressDetails).get(), hasLength(1));
+    },
+  );
+
   testWidgets('late or empty replies do not restart an unlimited retry loop', (
     t,
   ) async {

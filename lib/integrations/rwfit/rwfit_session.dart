@@ -124,7 +124,10 @@ class RwfitSession extends ChangeNotifier {
   bool _recovering = false;
   int _recoveryAttempts = 0;
   static const _recoveryDelays = [2, 6, 15, 30, 60];
-  final _inboxWrites = <String>{};
+  final _inboxWrites = <(int, String), Future<bool>>{};
+  Future<bool>? _drainingInbox;
+  int _historyRevision = 0;
+  int get historyRevision => _historyRevision;
   final _periodic = PeriodicHistoryRecovery();
   int _historyBinding = 0;
   int get historyBinding => _historyBinding;
@@ -378,7 +381,9 @@ class RwfitSession extends ChangeNotifier {
             source.toLowerCase() == id.toLowerCase() && queued != null) {
           final kind = RingDiagnostics.metric(result.type);
           if (store.observeResponse(result) > 0) _observed.add(kind);
-          _writes = Future.wait<void>([_writes, queued]).then((_) {});
+          _writes = Future.wait<void>([_writes, queued.then<void>((ok) {
+            if (!ok) _writeError = StateError('History batch commit or acknowledgement failed');
+          })]).then((_) {});
           history.add(result);
         }
         return;
@@ -572,7 +577,7 @@ class RwfitSession extends ChangeNotifier {
   static const _inboxMetrics = {'hr', 'bo', 'pressure'};
   static const _inboxTypes = {'step', 'sleep', 'hr', 'bo', 'pressure', 'hrv', 'bp', 'bloodSugar', 'temp', 'muslimCount'};
 
-  Future<void>? _storeInboxBatch(SyncResult batch) {
+  Future<bool>? _storeInboxBatch(SyncResult batch) {
     final source = batch.sourceRing;
     final batchId = batch.batchId;
     final owner = savedDevice ?? device;
@@ -583,43 +588,61 @@ class RwfitSession extends ChangeNotifier {
         source.toLowerCase() != identity(owner).toLowerCase()) {
       return null;
     }
-    if (!_inboxWrites.add(batchId)) return null;
     final id = identity(owner);
     final binding = _historyBinding;
-    return () async {
+    final key = (binding, batchId);
+    // A live result may race a replay of exactly the same native batch.
+    // Both owners must wait for the same commit, even after syncFinish.
+    return _inboxWrites.putIfAbsent(key, () async {
       try {
         // Validation and two existing deduplication layers run in the store.
         final vital = _inboxMetrics.contains(batch.type);
         final count = vital ? store.vitalSampleTimes(batch).length : batch.data.length;
         if (count > 0) {
           await store.save(id, batch);
+          if (binding != _historyBinding || _disposed || _userDisconnected || _otaLocked) return false;
           _recordPersistedVitals(id, batch, binding);
+          _historyRevision++;
           _log.note(Observation.bufferedHistorySaved, kind: batch.type, records: count);
           _changed();
         } else {
           _log.note(Observation.bufferedHistoryRejected, kind: batch.type);
         }
         await _sdk.acknowledgeHistoryBatch(batchId);
+        return true;
       } catch (e) {
-        _writeError = e;
         _log.note(Observation.saveFailed, kind: batch.type);
-        _recordError(e);
-        // No acknowledgement: re-read the native queue when the link returns.
+        if (binding == _historyBinding && !_disposed) _recordError(e);
+        return false;
       } finally {
-        _inboxWrites.remove(batchId);
+        _inboxWrites.remove(key);
       }
-    }();
+    });
   }
 
-  Future<void> _drainHistoryInbox() async {
-    if (_initializing == null || _disposed || _userDisconnected || _otaLocked) return;
+  Future<bool> _drainHistoryInbox() {
+    if (_disposed || _userDisconnected || _otaLocked || (savedDevice ?? device) == null) {
+      return Future.value(true);
+    }
+    final binding = _historyBinding;
+    return _drainingInbox ??= _replayInbox(binding).whenComplete(() => _drainingInbox = null);
+  }
+
+  Future<bool> _replayInbox(int binding) async {
+    var ok = true;
     try {
       for (final batch in await _sdk.pendingHistoryBatches()) {
-        await _storeInboxBatch(batch);
+        if (binding != _historyBinding || _disposed || _userDisconnected || _otaLocked) return false;
+        final queued = _storeInboxBatch(batch);
+        if (queued != null && !await queued) ok = false;
       }
+    } on MissingPluginException {
+      // Older transport without a persistent inbox.
     } catch (_) {
-      // Android/older bridge without this opt-in leaves existing sync untouched.
+      _log.note(Observation.saveFailed);
+      return false;
     }
+    return ok;
   }
 
   void setForeground(bool value) {
@@ -991,6 +1014,11 @@ class RwfitSession extends ChangeNotifier {
       catch (_) { savedDevice = null; }
     }
     _recoverEnabled = savedDevice != null && !_userDisconnected;
+    if (_recoverEnabled) {
+      // Replay durable records even when no Bluetooth connection is available.
+      _resetCoverage(identity(savedDevice!).toLowerCase());
+      await _drainHistoryInbox();
+    }
     _changed();
   }
   Future<void> reconnectSaved() async {
@@ -1274,6 +1302,7 @@ class RwfitSession extends ChangeNotifier {
         () async {
           // Confirm storage before asking SDK for potentially destructive sync.
           await store.prepare();
+          if (!await _drainHistoryInbox()) throw StateError('Local history replay failed');
           if (epoch != _connectionEpoch || !identical(operation, _operation) ||
               operation?.isCompleted != false || _userDisconnected || _otaLocked || !ready) throw StateError('스마트링 연결이 변경되었습니다.');
           _log.note(Observation.historyRequest);
