@@ -237,7 +237,9 @@ class RingSyncController with ChangeNotifier {
       _afterTransfer(binding, link, failed: false);
     } catch (_) {
       _afterTransfer(binding, link, failed: true);
-      _failedPull = _retry != null && binding == session.historyBinding &&
+      _failedPull =
+          _retry != null &&
+          binding == session.historyBinding &&
           link == session.historyLinkEpoch;
       rethrow;
     }
@@ -281,7 +283,8 @@ class RingSyncController with ChangeNotifier {
         : session.hasSyncedHistory
         ? RingSyncStatus.done
         : RingSyncStatus.idle;
-    final pending = !session.userDisconnected && session.hasConfiguredHistoryWindow;
+    final pending =
+        !session.userDisconnected && session.hasConfiguredHistoryWindow;
     if (_status != next ||
         _historyRevision != session.historyRevision ||
         _historyPending != pending) {

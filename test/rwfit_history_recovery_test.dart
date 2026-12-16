@@ -144,6 +144,26 @@ class _Fails extends RwfitHistoryStore {
 
 void main() {
   testWidgets(
+    'long exclusive work defers recovery until release with one fresh delay',
+    (t) async {
+      final a = _App(t);
+      await a.open();
+      final owner = RingSessionArbiter.instance;
+      addTearDown(owner.exitToBackground);
+      expect(owner.enter(RingSessionMode.rosaryTouch), isTrue);
+      await a.drop();
+      await a.advance(301);
+      expect(a.reconnects, 0);
+      owner.exitToBackground();
+      await a.advance(1);
+      expect(a.reconnects, 0);
+      await a.advance(1);
+      expect(a.reconnects, 1);
+      await a.menu();
+    },
+  );
+
+  testWidgets(
     'an interrupted transfer without a link drop retries each unanswered enabled metric',
     (t) async {
       final a = _App(t);

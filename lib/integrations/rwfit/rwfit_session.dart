@@ -83,6 +83,7 @@ class RwfitSession extends ChangeNotifier {
 
   void enterPicker() {
     _pickerDepth++;
+    _stopWaitingForRelease();
     unawaited(_setNativeBackgroundRecovery(false));
     _recoveryTimer?.cancel();
     _recoveryTimer = null;
@@ -209,7 +210,9 @@ class RwfitSession extends ChangeNotifier {
 
   void _recordPersistedVitals(String ring, SyncResult batch, int binding) {
     if (!_inboxMetrics.contains(batch.type) || _coverageRing != ring.toLowerCase() ||
-        binding != _historyBinding || _disposed || _userDisconnected || _otaLocked) return;
+        binding != _historyBinding || _disposed || _userDisconnected || _otaLocked) {
+      return;
+    }
     final known = _periodic.known.contains(batch.type);
     final times = store.vitalSampleTimes(batch);
     _periodic.saved(batch.type, times);
@@ -694,7 +697,9 @@ class RwfitSession extends ChangeNotifier {
           if (binding != _historyBinding || _disposed || _userDisconnected || _otaLocked) return false;
           _recordPersistedVitals(id, batch, binding);
           if (!await _saveCoverage() || binding != _historyBinding ||
-              _disposed || _userDisconnected || _otaLocked) return false;
+              _disposed || _userDisconnected || _otaLocked) {
+            return false;
+          }
           _historyRevision++;
           _log.note(Observation.bufferedHistorySaved, kind: batch.type, records: count);
           _changed();
@@ -746,6 +751,7 @@ class RwfitSession extends ChangeNotifier {
     }
     _appForeground = value;
     if (!value) {
+      _stopWaitingForRelease();
       _recoveryTimer?.cancel();
       _recoveryTimer = null;
       _batteryRefreshTimer?.cancel();
@@ -858,16 +864,44 @@ class RwfitSession extends ChangeNotifier {
       !_otaLocked && !_disposed && !_authenticationBlocked && _appForeground && _recoverEnabled && _hadVerifiedLink &&
       !_userDisconnected && _pickerDepth == 0 && !ready && savedDevice != null;
 
+  bool _recoveryDeferred = false;
+
+  bool get _recoveryBlocked => busy || _connecting || scanInProgress ||
+      !RingSessionArbiter.instance.backgroundOpsAllowed;
+
+  void _stopWaitingForRelease() {
+    if (!_recoveryDeferred) return;
+    _recoveryDeferred = false;
+    removeListener(_resumeAfterRelease);
+    RingSessionArbiter.instance.removeListener(_resumeAfterRelease);
+  }
+
+  void _resumeAfterRelease() {
+    if (!_recoveryDeferred || (_canRetryKnownRing && _recoveryBlocked)) return;
+    _stopWaitingForRelease();
+    _scheduleRecovery();
+  }
+
   void _scheduleRecovery() {
     if (!_canRetryKnownRing || _recovering || _recoveryTimer != null ||
-        _recoveryAttempts >= _recoveryDelays.length) return;
+        _recoveryAttempts >= _recoveryDelays.length) {
+      return;
+    }
+    if (_recoveryBlocked) {
+      // A long prayer or measurement must not keep waking a polling timer.
+      if (!_recoveryDeferred) {
+        _recoveryDeferred = true;
+        addListener(_resumeAfterRelease);
+        RingSessionArbiter.instance.addListener(_resumeAfterRelease);
+      }
+      return;
+    }
+    _stopWaitingForRelease();
     final wait = _recoveryDelays[_recoveryAttempts];
     _recoveryTimer = Timer(Duration(seconds: wait), () {
       _recoveryTimer = null;
       if (!_canRetryKnownRing) return;
-      if (busy || _connecting || scanning || _scanStarting ||
-          !RingSessionArbiter.instance.backgroundOpsAllowed) {
-        // A busy feature does not spend a radio attempt; release can retry.
+      if (_recoveryBlocked) {
         _scheduleRecovery();
         return;
       }
@@ -1404,7 +1438,9 @@ class RwfitSession extends ChangeNotifier {
           await store.prepare();
           if (!await _drainHistoryInbox()) throw StateError('Local history replay failed');
           if (epoch != _connectionEpoch || !identical(operation, _operation) ||
-              operation?.isCompleted != false || _userDisconnected || _otaLocked || !ready) throw StateError('스마트링 연결이 변경되었습니다.');
+              operation?.isCompleted != false || _userDisconnected || _otaLocked || !ready) {
+            throw StateError('스마트링 연결이 변경되었습니다.');
+          }
           _log.note(Observation.historyRequest);
           await _sdk.syncAllHealthData(requestId: requestId);
           if (identical(operation, _operation)) _log.note(Observation.historyAck);
@@ -1466,6 +1502,7 @@ class RwfitSession extends ChangeNotifier {
     unawaited(_setNativeBackgroundRecovery(false));
     _clearBatteryLink();
     _recoverEnabled = false;
+    _stopWaitingForRelease();
     _recoveryTimer?.cancel();
     _recoveryTimer = null;
     _connectionEpoch++;
@@ -1501,6 +1538,7 @@ class RwfitSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _stopWaitingForRelease();
     _recoveryTimer?.cancel();
     _batteryRefreshTimer?.cancel();
     _batteryNotifyTimer?.cancel();
