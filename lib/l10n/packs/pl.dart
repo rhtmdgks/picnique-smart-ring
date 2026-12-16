@@ -205,6 +205,7 @@ MAC 주소|Adres MAC
 실시간 데이터|Dane na żywo
 측정이 끝날 때까지 손가락을 가만히 두세요.|Trzymaj palec nieruchomo do końca pomiaru.
 측정 중 받은 값|Odebrany wynik
+일부 자동 측정 기록을 아직 확인하지 못했어요.|Niektóre pomiary automatyczne nie zostały jeszcze potwierdzone.
 동기화 대기 중|Oczekiwanie na synchronizację
 동기화가 끝나면 자동으로 측정해요.|Pomiar rozpocznie się automatycznie po synchronizacji.
 동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Synchronizacja nadal trwa. Spróbuj ponownie po jej zakończeniu.

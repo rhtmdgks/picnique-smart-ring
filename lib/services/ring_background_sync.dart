@@ -105,6 +105,10 @@ class RingSyncController with ChangeNotifier {
 
   RingSyncStatus _status = RingSyncStatus.idle;
   Object? _error;
+  int _historyRevision = 0;
+  int get historyRevision => _historyRevision;
+  bool _historyPending = false;
+  bool get historyPending => _historyPending;
 
   RingSyncStatus get status => _status;
   Object? get error => _error;
@@ -262,7 +266,12 @@ class RingSyncController with ChangeNotifier {
         : session.hasSyncedHistory
         ? RingSyncStatus.done
         : RingSyncStatus.idle;
-    if (_status != next) {
+    final pending = !session.userDisconnected && session.hasConfiguredHistoryWindow;
+    if (_status != next ||
+        _historyRevision != session.historyRevision ||
+        _historyPending != pending) {
+      _historyRevision = session.historyRevision;
+      _historyPending = pending;
       _status = next;
       _error = session.syncError;
       notifyListeners();

@@ -36,10 +36,13 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
   PageRoute<dynamic>? _route;
   RingSyncController? _sync;
   bool _rwfitWasBusy = false;
+  int _historyRevision = 0;
   void _onRwfitChanged() {
     final session = RingBackend.rwfit;
     if (!mounted || session == null) return;
-    if (_rwfitWasBusy && !session.busy) {
+    final committed = session.historyRevision != _historyRevision;
+    _historyRevision = session.historyRevision;
+    if ((_rwfitWasBusy || committed) && !session.busy) {
       final refresh = context.read<HealthDataRefreshNotifier>();
       for (final type in DataType.values) {
         refresh.notifyChanged(type);
@@ -81,6 +84,7 @@ class _MainScreenLayoutState extends State<MainScreenLayout>
     if (!mounted) return;
     if (RingBackend.isRwfit) {
       final session = RingBackend.rwfit!;
+      _historyRevision = session.historyRevision;
       session.addListener(_onRwfitChanged);
       _sync = context.read<RingSyncController>();
       final state = WidgetsBinding.instance.lifecycleState;

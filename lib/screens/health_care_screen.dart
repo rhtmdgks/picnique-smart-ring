@@ -41,6 +41,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
 
   Ring? _ring;
   RingSyncController? _sync;
+  int _lastHistoryRevision = 0;
   RingSyncStatus _lastSyncStatus = RingSyncStatus.idle;
 
   @override
@@ -52,6 +53,7 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
       _ring = context.read<Ring>()..addListener(_onRingChanged);
       _sync = context.read<RingSyncController>()..addListener(_onSyncChanged);
       _lastSyncStatus = _sync!.status;
+      _lastHistoryRevision = _sync!.historyRevision;
     });
   }
 
@@ -74,7 +76,14 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
   // 백그라운드 동기화 완료 시 최신 데이터로 갱신
   void _onSyncChanged() {
     final status = _sync?.status ?? RingSyncStatus.idle;
-    if (status != _lastSyncStatus) {
+    // A native inbox commit may arrive after syncFinish or without a transfer.
+    final revision = _sync?.historyRevision ?? 0;
+    final committed = revision != _lastHistoryRevision;
+    _lastHistoryRevision = revision;
+    if (committed && status != RingSyncStatus.syncing && mounted && !_refreshing) {
+      _lastSyncStatus = status;
+      unawaited(_loadAll(replaceMetrics: true));
+    } else if (status != _lastSyncStatus) {
       _lastSyncStatus = status;
       if ((status == RingSyncStatus.done || status == RingSyncStatus.error) &&
           mounted &&
@@ -238,7 +247,8 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final digits = NumberFormat.decimalPattern(locale);
     final km = NumberFormat('0.##', locale);
-    final syncing = context.watch<RingSyncController>().isSyncing;
+    final sync = context.watch<RingSyncController>();
+    final syncing = sync.isSyncing;
     final slept = (_sleep?.$1 ?? 0) + (_sleep?.$2 ?? 0) > 0;
 
     return CustomScrollView(
@@ -263,6 +273,15 @@ class _HealthCareScreenState extends State<HealthCareScreen> {
                     ).pushNamed('/connect-ring-setting');
                     if (mounted) await _loadAll();
                   },
+                ),
+              if (sync.historyPending && !syncing && !_refreshing)
+                Padding(
+                  key: const ValueKey('rwfit-history-pending'),
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: LocalText('일부 자동 측정 기록을 아직 확인하지 못했어요.', style: detailStyle),
+                  ),
                 ),
               if (_error != null || (_loading && !syncing && !_refreshing))
                 Padding(
