@@ -30,6 +30,7 @@ class RingSyncController with ChangeNotifier {
   bool _reconnectPending = false;
   bool _afterLoss = false;
   bool _retryDue = false;
+  bool _failedPull = false;
   bool _periodicRetry = false;
   int _retryStep = 0;
   int? _binding;
@@ -67,6 +68,7 @@ class RingSyncController with ChangeNotifier {
     _retry = null;
     _retryDue = false;
     _retryStep = 0;
+    _failedPull = false;
     _periodicRetry = false;
   }
 
@@ -123,6 +125,16 @@ class RingSyncController with ChangeNotifier {
 
   void requestHealthcareEntryRefresh() {
     RingDiagnostics.instance.note(Observation.entryRefresh);
+    // A deliberate return after a failed pull may consume the first retry.
+    // Retain its cost and all link, foreground and arbiter gates.
+    if (_failedPull && _retry != null && !_reconnectPending) {
+      _failedPull = false;
+      _retry?.cancel();
+      _retry = null;
+      _retryDue = true;
+      _tryAutomaticRefresh();
+      return;
+    }
     _requestRefresh();
   }
 
@@ -186,6 +198,7 @@ class RingSyncController with ChangeNotifier {
       });
     }
     if (_retryDue) _retryStep++;
+    _failedPull = false;
     _retryDue = false;
     _pending = false;
     _running = true;
@@ -224,6 +237,8 @@ class RingSyncController with ChangeNotifier {
       _afterTransfer(binding, link, failed: false);
     } catch (_) {
       _afterTransfer(binding, link, failed: true);
+      _failedPull = _retry != null && binding == session.historyBinding &&
+          link == session.historyLinkEpoch;
       rethrow;
     }
   }
