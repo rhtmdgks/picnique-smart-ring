@@ -1,8 +1,12 @@
 package com.rwfit.rwfit_ble;
 
+import android.Manifest;
 import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
@@ -40,6 +44,7 @@ import com.example.blesdk.blering.HealthMonitorType;
 import com.example.blesdk.blering.OnDevicePushListener;
 import com.example.blesdk.blering.PushData;
 import com.example.blesdk.callback.OnFileTransferCallback;
+import com.example.blesdk.callback.HealthDataSyncCallback;
 import com.example.blesdk.callback.data.*;
 import com.example.blesdk.callback.status.*;
 import com.example.blesdk.utils.BlueToothUtils;
@@ -77,6 +82,28 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
     private Context applicationContext;
     private final Handler main = new Handler(Looper.getMainLooper());
 
+    // This scheduler and vendor events are serialized on the main handler.
+    // Android may suspend/kill the process; this adds no service or wake lock.
+    private static final long[] BACKGROUND_RETRY_MS = {2_000L, 6_000L, 15_000L};
+    private String verifiedBackgroundMac = "";
+    private String verifiedBackgroundName = "";
+    private String backgroundRecoveryMac = "";
+    private String backgroundInFlightMac = "";
+    private String explicitInFlightMac = "";
+    private int backgroundRetryIndex;
+    private final Runnable backgroundRetry = this::runBackgroundRetry;
+
+    // Main-looper only, including ownership shared across Flutter engines.
+    private static String processHistoryMac = "";
+    private static RwfitBlePlugin processHistoryPlugin;
+    private AndroidHistoryInbox historyInbox;
+    private HistoryOwner historyOwner;
+    private String historyReadyMac = "";
+    private int historyReadyGeneration = -1;
+    private boolean historyStartPending;
+    private int historyRequestSerial;
+    private int inFlightHistoryCallbacks;
+
     // 录音：下载文件落盘用单线程执行器；fileId → 点击下载时刻(秒)，落盘文件名第三段用
     private ExecutorService recordFileExecutor;
     // 主线程 put、IO 线程 remove，用 ConcurrentHashMap 保证并发安全
@@ -113,6 +140,7 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
     @Override
     public void onAttachedToEngine(@NonNull FlutterPluginBinding binding) {
         applicationContext = binding.getApplicationContext();
+        historyInbox = new AndroidHistoryInbox(applicationContext);
         // 录音文件落盘/Ogg 封装走专用单线程，避免阻塞 BLE 数据线程
         recordFileExecutor = Executors.newSingleThreadExecutor();
         methodChannel = new MethodChannel(binding.getBinaryMessenger(), "rwfit_ble/methods");
@@ -127,6 +155,12 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
             recordFileExecutor.shutdownNow();
             recordFileExecutor = null;
         }
+        disarmBackgroundRecovery(true);
+        retireHistory();
+        historyInbox = null;
+        historyReadyMac = "";
+        historyReadyGeneration = -1;
+        RWFitCallbackManager.getInstance().setPlugin(null);
         applicationContext = null;
         disposePersistentCallbacks();
         methodChannel.setMethodCallHandler(null);
@@ -196,7 +230,11 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
                     result.success(r);
                     break;
                 }
+                case "setBackgroundRecovery":
+                    setBackgroundRecovery(call, result);
+                    break;
                 case "startScan": {
+                    disarmBackgroundRecovery(false);
                     // Flutter 扫描只返回 SDK 支持的设备；false 表示普通界面扫描，
                     // 不能把对外参数误传成原生的 isAutoConnect。
                     ScanBleService.getService().startScan(false, null);
@@ -215,6 +253,8 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
                     break;
                 }
                 case "disconnect":
+                    disarmBackgroundRecovery(true);
+                    invalidateHistoryLink();
                     cb().clearConnectedMac();
                     DHBleSdk.INSTANCE.disconnect();
                     result.success(success());
@@ -255,16 +295,23 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
                     result.success(success());
                     break;
                 }
-                case "syncAllHealthData":
-                    DHBleSdk.INSTANCE.syncAllHealthData(cb());
-                    result.success(success());
-                    break;
+                case "syncAllHealthData": requestHistory(call, result); break;
+                case "pendingHistoryBatches": pendingHistory(result); break;
+                case "acknowledgeHistoryBatch": acknowledgeHistory(call, result); break;
                 case "removeHealthDataCallback":
-                    DHBleSdk.INSTANCE.removeHealthDataCallBack(cb());
+                    retireHistory();
                     result.success(success());
                     break;
-                case "ringOta": ringOta(call, result); break;
-                case "unbind": unbind(result); break;
+                case "ringOta":
+                    invalidateHistoryLink();
+                    disarmBackgroundRecovery(false);
+                    ringOta(call, result);
+                    break;
+                case "unbind":
+                    invalidateHistoryLink();
+                    disarmBackgroundRecovery(true);
+                    unbind(result);
+                    break;
                 // iOS 专用，Android no-op
                 case "setNotificationSwitch":
                     result.success(success());
@@ -403,6 +450,14 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
             result.error(-1, "mac is required on Android");
             return false;
         }
+        if ("reconnectDevice".equals(call.method) && mac.equalsIgnoreCase(backgroundInFlightMac)) {
+            // The foreground already waits for the same saved ring's menu.
+            // Do not start a second vendor connection while it is in flight.
+            disarmBackgroundRecovery(false, false);
+            return true;
+        }
+        invalidateHistoryLink();
+        disarmBackgroundRecovery(!mac.equalsIgnoreCase(verifiedBackgroundMac));
         BleDevice device = new BleDevice();
         device.setBleName(s(call, "name"));
         device.setBleMac(mac);
@@ -411,8 +466,324 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
         cb().beginConnection();
         DHBleSdk.INSTANCE.setConnectBleCallback(cb());
         if (!mac.equalsIgnoreCase(cb().getConnectedMac())) cb().clearConnectedMac();
-        DHBleSdk.INSTANCE.connectDeviceWithModel(device);
+        explicitInFlightMac = mac;
+        try {
+            DHBleSdk.INSTANCE.connectDeviceWithModel(device);
+        } catch (RuntimeException e) {
+            explicitInFlightMac = "";
+            throw e;
+        }
         return true;
+    }
+
+    private void setBackgroundRecovery(MethodCall call, Reply result) {
+        if (!Boolean.TRUE.equals(call.argument("enabled"))) {
+            // Foreground handoff: remove pending retry work, but allow an
+            // already-started same-peer connection to finish or be joined.
+            disarmBackgroundRecovery(false, false);
+            result.success(success());
+            return;
+        }
+        String mac = s(call, "mac").trim();
+        if (BluetoothAdapter.checkBluetoothAddress(mac.toUpperCase(Locale.ROOT))
+                && mac.equalsIgnoreCase(verifiedBackgroundMac)
+                && !mac.equalsIgnoreCase(backgroundRecoveryMac)) {
+            backgroundRecoveryMac = verifiedBackgroundMac;
+            backgroundRetryIndex = 0;
+            queueBackgroundRetry();
+        } else if (!mac.equalsIgnoreCase(verifiedBackgroundMac)) {
+            disarmBackgroundRecovery(false);
+        }
+        result.success(success());
+    }
+
+    private void disarmBackgroundRecovery(boolean forgetPeer) {
+        disarmBackgroundRecovery(forgetPeer, true);
+    }
+
+    private void disarmBackgroundRecovery(boolean forgetPeer, boolean cancelInFlight) {
+        main.removeCallbacks(backgroundRetry);
+        backgroundRecoveryMac = "";
+        backgroundRetryIndex = 0;
+        if (forgetPeer) {
+            verifiedBackgroundMac = "";
+            verifiedBackgroundName = "";
+            explicitInFlightMac = "";
+        }
+        if (cancelInFlight && !backgroundInFlightMac.isEmpty()) {
+            backgroundInFlightMac = "";
+            if (hasBackgroundBluetoothPermission()) DHBleSdk.INSTANCE.disconnect();
+        }
+    }
+
+    private boolean hasBackgroundBluetoothPermission() {
+        Context context = applicationContext;
+        return context != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                || context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                == PackageManager.PERMISSION_GRANTED);
+    }
+
+    private void queueBackgroundRetry() {
+        if (backgroundRecoveryMac.isEmpty() || !backgroundInFlightMac.isEmpty()
+                || !explicitInFlightMac.isEmpty() || backgroundRetryIndex >= BACKGROUND_RETRY_MS.length) return;
+        main.removeCallbacks(backgroundRetry);
+        main.postDelayed(backgroundRetry, BACKGROUND_RETRY_MS[backgroundRetryIndex]);
+    }
+
+    private void runBackgroundRetry() {
+        if (backgroundRecoveryMac.isEmpty() || !backgroundInFlightMac.isEmpty()
+                || !explicitInFlightMac.isEmpty() || backgroundRetryIndex >= BACKGROUND_RETRY_MS.length
+                || !backgroundRecoveryMac.equalsIgnoreCase(verifiedBackgroundMac)
+                || !hasBackgroundBluetoothPermission()) return;
+        if (DHBleSdk.INSTANCE.isBleConnected()) return;
+        BleDevice device = new BleDevice();
+        device.setBleMac(verifiedBackgroundMac);
+        device.setBleName(verifiedBackgroundName);
+        device.setBleRssi(0);
+        backgroundInFlightMac = backgroundRecoveryMac;
+        backgroundRetryIndex++;
+        invalidateHistoryLink();
+        try {
+            cb().beginConnection();
+            DHBleSdk.INSTANCE.setConnectBleCallback(cb());
+            DHBleSdk.INSTANCE.connectDeviceWithModel(device);
+        } catch (RuntimeException e) {
+            backgroundInFlightMac = "";
+            Log.w(TAG, "Background ring recovery could not start");
+            queueBackgroundRetry();
+        }
+    }
+
+    void onRingVerifiedForBackground(String mac, String name, int generation) {
+        main.post(() -> {
+            if (applicationContext == null || mac == null || mac.isEmpty()) return;
+            final boolean ours = mac.equalsIgnoreCase(explicitInFlightMac)
+                    || mac.equalsIgnoreCase(backgroundInFlightMac);
+            if (!ours) return;
+            explicitInFlightMac = "";
+            backgroundInFlightMac = "";
+            verifiedBackgroundMac = mac;
+            verifiedBackgroundName = name == null ? "" : name;
+            RWFitCallbackManager manager = RWFitCallbackManager.getInstance();
+            if (generation == manager.getBindingGeneration()
+                    && normalizedMac(mac).equals(normalizedMac(manager.getConnectedMac()))) {
+                historyReadyMac = normalizedMac(mac);
+                historyReadyGeneration = generation;
+            }
+            // No unsolicited background history request: vendor callbacks are
+            // global, not tied to a packet-source MAC or individual request.
+            backgroundRetryIndex = 0;
+            main.removeCallbacks(backgroundRetry);
+        });
+    }
+
+    void onRingFailureForBackground(String mac, boolean manual) {
+        main.post(() -> {
+            if (applicationContext == null || mac == null || mac.isEmpty()) return;
+            if (mac.equalsIgnoreCase(historyReadyMac)) invalidateHistoryLink();
+            if (mac.equalsIgnoreCase(explicitInFlightMac)) explicitInFlightMac = "";
+            if (mac.equalsIgnoreCase(backgroundInFlightMac)) backgroundInFlightMac = "";
+            if (!manual && mac.equalsIgnoreCase(backgroundRecoveryMac)) queueBackgroundRetry();
+        });
+    }
+
+    private static final class HistoryOwner {
+        final String mac;
+        final int generation;
+        final String requestId;
+        final HealthDataSyncCallback callback;
+        boolean terminal;
+
+        HistoryOwner(RwfitBlePlugin plugin, String mac, int generation, String requestId) {
+            this.mac = mac;
+            this.generation = generation;
+            this.requestId = requestId;
+            callback = RWFitCallbackManager.historyCallback((event, payload) ->
+                    plugin.main.post(() -> plugin.receiveHistory(this, event, payload)));
+        }
+    }
+
+    private boolean historyLinkMatches(String mac, int generation) {
+        RWFitCallbackManager manager = RWFitCallbackManager.getInstance();
+        return applicationContext != null && !mac.isEmpty() && generation == manager.getBindingGeneration()
+                && generation == historyReadyGeneration && mac.equals(historyReadyMac)
+                && mac.equals(normalizedMac(manager.getConnectedMac())) && DHBleSdk.INSTANCE.isBleConnected();
+    }
+
+    private static String normalizedMac(String raw) {
+        if (raw == null) return "";
+        String mac = raw.trim().toUpperCase(Locale.ROOT);
+        return BluetoothAdapter.checkBluetoothAddress(mac) ? mac : "";
+    }
+
+    private void requestHistory(MethodCall call, Reply result) {
+        final Object rawId = call.argument("requestId");
+        if (rawId != null && (!(rawId instanceof String) || ((String) rawId).isEmpty()
+                || ((String) rawId).length() > 128)) {
+            result.error(-1, "Invalid history request ID");
+            return;
+        }
+        final String requestId = (String) rawId;
+        final AndroidHistoryInbox inbox = historyInbox;
+        final String mac = historyReadyMac;
+        final int generation = historyReadyGeneration;
+        if (inbox == null || !historyLinkMatches(mac, generation) || !hasBackgroundBluetoothPermission()) {
+            result.error(-2, "No verified history link");
+            return;
+        }
+        if (historyStartPending || (processHistoryPlugin != null && processHistoryPlugin != this)
+                || (historyOwner != null && !historyOwner.terminal && historyLinkMatches(historyOwner.mac, historyOwner.generation))) {
+            result.error(-3, "Ring history is already syncing");
+            return;
+        }
+        // This SDK dispatches to a global listener list with no packet-source MAC.
+        // Do not assign another ring's callbacks to a new owner in this process.
+        if (!processHistoryMac.isEmpty() && !processHistoryMac.equals(mac)) {
+            result.error(-2, "History requires an app process restart after changing rings");
+            return;
+        }
+        historyStartPending = true;
+        final int serial = ++historyRequestSerial;
+        AndroidHistoryInbox.IO.execute(() -> {
+            boolean readyInStorage;
+            try {
+                inbox.prepare();
+                readyInStorage = true;
+            } catch (Exception failure) {
+                readyInStorage = false;
+            }
+            final boolean canStart = readyInStorage;
+            main.post(() -> {
+                if (serial != historyRequestSerial) {
+                    result.error(-2, "Ring history request cancelled");
+                    return;
+                }
+                historyStartPending = false;
+                if (!canStart) {
+                    result.error(-4, "History inbox unavailable or full");
+                    return;
+                }
+                if (inbox != historyInbox || !historyLinkMatches(mac, generation)
+                        || (processHistoryPlugin != null && processHistoryPlugin != this)
+                        || (!processHistoryMac.isEmpty() && !processHistoryMac.equals(mac))) {
+                    result.error(-2, "Ring history link changed");
+                    return;
+                }
+                retireHistory();
+                final HistoryOwner owner = new HistoryOwner(this, mac, generation, requestId);
+                historyOwner = owner;
+                processHistoryPlugin = this;
+                processHistoryMac = mac;
+                try {
+                    DHBleSdk.INSTANCE.syncAllHealthData(owner.callback);
+                    result.success(success());
+                } catch (RuntimeException failure) {
+                    retireHistory();
+                    result.error(-2, "Ring history request could not start");
+                }
+            });
+        });
+    }
+
+    private void retireHistory() {
+        historyRequestSerial++;
+        historyStartPending = false;
+        HistoryOwner retired = historyOwner;
+        historyOwner = null;
+        if (retired != null) {
+            try {
+                DHBleSdk.INSTANCE.removeHealthDataCallBack(retired.callback);
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "Unable to remove retired health history callback");
+            }
+        }
+        if (processHistoryPlugin == this) processHistoryPlugin = null;
+    }
+
+    private void receiveHistory(HistoryOwner owner, String event, JSONObject payload) {
+        final AndroidHistoryInbox inbox = historyInbox;
+        if (inbox == null || historyOwner != owner || !historyLinkMatches(owner.mac, owner.generation)) return;
+        final boolean isResult = "rwfit:syncResult".equals(event);
+        if ("rwfit:syncFinish".equals(event) || "rwfit:syncError".equals(event)) owner.terminal = true;
+        // Keep the same owner alive after finish so its late typed packets still persist.
+        // Serialize finish and result delivery behind durable writes.
+        if (inFlightHistoryCallbacks >= 48) {
+            reportHistoryPersistenceError(owner);
+            return;
+        }
+        inFlightHistoryCallbacks++;
+        AndroidHistoryInbox.IO.execute(() -> {
+            try {
+                if (owner.requestId != null) payload.put("requestId", owner.requestId);
+                JSONObject outgoing = isResult ? inbox.add(owner.mac, payload) : payload;
+                if (outgoing != null) main.post(() -> {
+                    if (historyOwner == owner && historyLinkMatches(owner.mac, owner.generation)) {
+                        outgoing.put("sourceRing", owner.mac);
+                        RWFitCallbackManager.getInstance().fireEvent(event, outgoing);
+                    }
+                });
+            } catch (Exception failure) {
+                main.post(() -> reportHistoryPersistenceError(owner));
+            } finally {
+                main.post(() -> inFlightHistoryCallbacks--);
+            }
+        });
+    }
+
+    private void reportHistoryPersistenceError(HistoryOwner owner) {
+        Log.w(TAG, "Health history inbox rejected or could not save a packet");
+        if (historyOwner == owner && historyLinkMatches(owner.mac, owner.generation)) {
+            JSONObject error = new JSONObject();
+            error.put("code", -4);
+            error.put("sourceRing", owner.mac);
+            if (owner.requestId != null) error.put("requestId", owner.requestId);
+            RWFitCallbackManager.getInstance().fireEvent("rwfit:syncError", error);
+        }
+    }
+
+    private void pendingHistory(Reply result) {
+        final AndroidHistoryInbox inbox = historyInbox;
+        if (inbox == null) {
+            result.error(-4, "History inbox unavailable");
+            return;
+        }
+        AndroidHistoryInbox.IO.execute(() -> {
+            try {
+                Object batches = toCodecSafe(inbox.read());
+                main.post(() -> {
+                    Map<String, Object> output = success();
+                    output.put("batches", batches);
+                    result.success(output);
+                });
+            } catch (Exception failure) {
+                main.post(() -> result.error(-4, "History inbox unavailable"));
+            }
+        });
+    }
+
+    private void acknowledgeHistory(MethodCall call, Reply result) {
+        final AndroidHistoryInbox inbox = historyInbox;
+        String requestedId = s(call, "id");
+        if (requestedId.isEmpty()) requestedId = s(call, "batchId");
+        final String id = requestedId;
+        if (inbox == null || !AndroidHistoryInbox.validBatchId(id)) {
+            result.error(-4, "Invalid history acknowledgement");
+            return;
+        }
+        AndroidHistoryInbox.IO.execute(() -> {
+            try {
+                inbox.acknowledge(id);
+                main.post(() -> result.success(success()));
+            } catch (Exception failure) {
+                main.post(() -> result.error(-4, "History acknowledgement failed"));
+            }
+        });
+    }
+
+    private void invalidateHistoryLink() {
+        historyReadyMac = "";
+        historyReadyGeneration = -1;
+        retireHistory();
     }
 
     private void getPower(final Reply result) {
@@ -426,6 +797,8 @@ public class RwfitBlePlugin implements FlutterPlugin, MethodCallHandler,
                 if (data != null) {
                     Map<String, Object> r = success();
                     r.put("power", data.getPower());
+                    int chargingStatus = data.getPowerStatus();
+                    if (chargingStatus == 0 || chargingStatus == 1) r.put("charging", chargingStatus == 1);
                     result.success(r);
                     DHBleSdk.INSTANCE.dispose(this);
                 }

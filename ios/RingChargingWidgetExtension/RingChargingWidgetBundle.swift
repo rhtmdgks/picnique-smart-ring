@@ -21,14 +21,14 @@ struct RingChargingLiveActivityWidget: Widget {
             .monospacedDigit()
         }
         DynamicIslandExpandedRegion(.center) {
-          Text("충전 중")
+          Text(context.isStale ? "상태 확인 필요" : "충전 중")
             .font(.headline)
         }
         DynamicIslandExpandedRegion(.bottom) {
           HStack {
             Text(elapsedText(context.state.startedAtEpoch))
             Spacer()
-            Text(context.state.isConnected ? "연결됨" : "연결 끊김")
+            Text(context.isStale ? "마지막 확인 수치" : (context.state.isConnected ? "연결됨" : "연결 끊김"))
               .foregroundColor(context.state.isConnected ? Color.secondary : Color.orange)
           }
           .font(.caption)
@@ -65,12 +65,12 @@ struct RingChargingLiveActivityWidget: Widget {
         Text(context.attributes.ringName)
           .font(.caption)
           .foregroundColor(.secondary)
-        Text("충전 중 · \(context.state.battery)%")
+        Text(context.isStale ? "마지막 확인 · \(context.state.battery)%" : "충전 중 · \(context.state.battery)%")
           .font(.headline)
         HStack(spacing: 8) {
           Label(elapsedText(context.state.startedAtEpoch), systemImage: "clock")
           Label(
-            context.state.isConnected ? "연결됨" : "끊김",
+            context.isStale ? "업데이트 대기" : (context.state.isConnected ? "연결됨" : "끊김"),
             systemImage: context.state.isConnected
               ? "antenna.radiowaves.left.and.right"
               : "antenna.radiowaves.left.and.right.slash"

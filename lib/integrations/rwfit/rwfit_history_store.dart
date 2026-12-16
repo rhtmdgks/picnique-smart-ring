@@ -62,36 +62,34 @@ class RwfitHistoryStore {
     return value;
   }
 
-  // Count usable sample timestamps at receipt, before either deduplication
-  // layer. A sync packet can hold zero, one or many measurement times.
-  int observeResponse(SyncResult result) {
-    final log = RingDiagnostics.instance;
-    try {
-      final kind = result.type;
-      final field = const {'hr': 'hr', 'bo': 'bloodOxy','pressure': 'pressure'}[kind];
-      final times = <int>[];
-      var items = 0;
-      for (final record in result.data) {
-        final raw = record['items'];
-        if (raw is! List) continue;
-        items += raw.length;
-        if (field == null || record['source'] == 'realtime') continue;
-        for (final item in raw.whereType<Map>()) {
-          final at = _time(item['time']);
-          final v = _integer(item[field]);
-          if (at != null && v != null && v > 0 && (kind == 'hr' || v <= 100)) {
-            times.add(at.millisecondsSinceEpoch ~/ 1000);
-          }
-        }
+  /// Real firmware measurement timestamps only; never substitute receipt time.
+  List<DateTime> vitalSampleTimes(SyncResult result) {
+    final field = const {'hr': 'hr', 'bo': 'bloodOxy', 'pressure': 'pressure'}[result.type];
+    if (field == null) return const [];
+    final times = <DateTime>[];
+    for (final record in result.data) {
+      final items = record['items'];
+      if (items is! List || record['source'] == 'realtime') continue;
+      for (final item in items.whereType<Map>()) {
+        final at = _time(item['time']);
+        final value = _integer(item[field]);
+        if (at != null && value != null && value > 0 &&
+            (result.type == 'hr' || value <= 100)) times.add(at.toUtc());
       }
-      times.sort();
-      log.note(Observation.historyResponse, kind: kind, records: result.data.length,
-        items: items, times: times, rejected: field==null?null: items-times.length);
-      return times.length;
-    } catch (_) {
-      log.note(Observation.unobserved);
-      return 0;
     }
+    return times..sort();
+  }
+
+  // Count before deduplication; this does not prove persistence.
+  int observeResponse(SyncResult result) {
+    final times = vitalSampleTimes(result);
+    final items = result.data.fold<int>(0,
+        (sum, record) => sum + (record['items'] is List ? (record['items'] as List).length : 0));
+    RingDiagnostics.instance.note(Observation.historyResponse,
+      kind: result.type, records: result.data.length, items: items,
+      times: times.map((at) => at.millisecondsSinceEpoch ~/ 1000).toList(),
+      rejected: RingDiagnostics.metrics.contains(result.type) ? items - times.length : null);
+    return times.length;
   }
 
   Future<void> save(String deviceId, SyncResult result) async {

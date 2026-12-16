@@ -75,6 +75,14 @@ class RwfitBle {
 
   Future<int> getPower() async => (await callAsync('getPower'))['power'] as int;
 
+  Future<({int? power, bool? charging})> readBatteryStatus() async {
+    final values = await callAsync('getPower');
+    final power = values['power'];
+    final charging = values['charging'];
+    return (power: power is int && power >= 0 && power <= 100 ? power : null,
+        charging: charging is bool ? charging : null);
+  }
+
   /// 设备电量变化主动推送（与 [getPower] 查询同源）。
   /// 两端均支持；充电状态依赖设备固件，旧固件未返回时 `charging` 恒为 false。
   Stream<BatteryInfo> get onBatteryChanged =>
@@ -432,7 +440,23 @@ class RwfitBle {
 
   // ==================== 数据同步 ====================
 
-  Future<void> syncAllHealthData() => callAsync('syncAllHealthData');
+  Future<void> syncAllHealthData({String? requestId}) => callAsync('syncAllHealthData', {if (requestId != null) 'requestId': requestId});
+
+  Future<void> setBackgroundRecovery(bool enabled, BleDevice? ring) =>
+      callAsync('setBackgroundRecovery', {
+        'enabled': enabled,
+        if (ring != null) ...ring.toMap(),
+      });
+
+  Future<List<SyncResult>> pendingHistoryBatches() async =>
+      ((await callAsync('pendingHistoryBatches'))['batches'] as List? ?? [])
+          .whereType<Map>()
+          .map(SyncResult.fromMap)
+          .toList();
+
+  Future<void> acknowledgeHistoryBatch(String id) =>
+      callAsync('acknowledgeHistoryBatch', {'id': id});
+
 
   Future<void> removeHealthDataCallback() =>
       callAsync('removeHealthDataCallback');
@@ -446,7 +470,8 @@ class RwfitBle {
   Stream<SyncResult> get onSyncResult =>
       onEvent(RwfitEvents.syncResult).map(SyncResult.fromMap);
 
-  Stream<void> get onSyncFinish => onEvent(RwfitEvents.syncFinish).map((_) {});
+  Stream<void> get onSyncFinish => onSyncFinishWithRequest.map((_) {});
+  Stream<String?> get onSyncFinishWithRequest => onEvent(RwfitEvents.syncFinish).map((m) => m['requestId'] as String?);
 
   Stream<Map<String, dynamic>> get onSyncError =>
       onEvent(RwfitEvents.syncError);

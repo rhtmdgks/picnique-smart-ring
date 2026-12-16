@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
 /**
@@ -38,6 +39,8 @@ object ChargingStatusNotifier {
     private const val PREF = "charging_status_notifier"
     private const val KEY_STARTED_ELAPSED = "started_elapsed_ms"
     private const val KEY_DANGER_FIRED = "danger_fired"
+
+    private const val CHARGING_STATUS_TTL_MS = 15L * 60L * 1000L
 
     /** API 36 = Android 16 */
     private const val ANDROID_16 = 36
@@ -83,6 +86,26 @@ object ChargingStatusNotifier {
         ensureChannels(context)
         if (!status.isCharging && status.measurementLabel == null) {
             end(context)
+            return
+        }
+
+        // Charging status is just an ongoing surface; Bluetooth work belongs
+        // to the ring integration. Do not start a foreground service for this
+        // notification (especially from an Android background callback).
+        if (status.isCharging && status.measurementLabel == null) {
+            val notifications = NotificationManagerCompat.from(context)
+            if (!status.isConnected || status.battery !in 0..100 ||
+                !notifications.areNotificationsEnabled()) {
+                end(context)
+                return
+            }
+            ensureSessionStart(context)
+            if (Build.VERSION.SDK_INT >= ANDROID_16) {
+                postLiveUpdate(context, status)
+            } else {
+                val manager = context.getSystemService(NotificationManager::class.java)
+                manager.notify(ONGOING_NOTIFICATION_ID, buildLegacyOngoingNotification(context, status))
+            }
             return
         }
 
@@ -153,6 +176,10 @@ object ChargingStatusNotifier {
             .addAction(openAppAction(context))
             .addAction(stopTrackAction(context))
 
+        if (status.isCharging && status.measurementLabel == null) {
+            builder.setTimeoutAfter(CHARGING_STATUS_TTL_MS)
+        }
+
         if (status.showStopMeasurement) {
             builder.addAction(stopMeasurementAction(context))
         }
@@ -193,6 +220,10 @@ object ChargingStatusNotifier {
                 "표시 종료",
                 stopTrackPendingIntent(context),
             )
+
+        if (status.isCharging && status.measurementLabel == null) {
+            builder.setTimeoutAfter(CHARGING_STATUS_TTL_MS)
+        }
 
         if (status.showStopMeasurement) {
             builder.addAction(

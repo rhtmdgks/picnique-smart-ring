@@ -58,6 +58,8 @@ void main() {
       const codec = StandardMethodCodec();
       final commands = <MethodCall>[];
       messenger.setMockMethodCallHandler(events, (_) async => null);
+      messenger.setMockMethodCallHandler(const MethodChannel('picnique/backend'),
+          (call) async => call.method == 'rwfitBluetoothState' ? 'on' : null);
       messenger.setMockMethodCallHandler(rpc, (call) async {
         commands.add(call);
         return {'code': 0, 'connected': false, 'power': 85};
@@ -309,6 +311,60 @@ void main() {
     await session.disconnect();
     await tester.pump(const Duration(seconds: 25));
     expect(attempts, 3);
+  });
+
+  testWidgets('tagged late history waits for save then acknowledges and rejects foreign ring', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    final store = _PendingHistoryStore(db);
+    final session = RwfitSession(store: store);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const rpc = MethodChannel('rwfit_ble/methods');
+    const events = MethodChannel('rwfit_ble/events');
+    const codec = StandardMethodCodec();
+    final acks = <String>[];
+    messenger.setMockMethodCallHandler(events, (_) async => null);
+    messenger.setMockMethodCallHandler(rpc, (call) async {
+      if (call.method == 'acknowledgeHistoryBatch') {
+        acks.add((call.arguments as Map)['id'] as String);
+      }
+      return {'code': 0, 'power': 80, 'connected': false};
+    });
+    addTearDown(() async {
+      session.dispose();
+      await db.close();
+    });
+    Future<void> emit(String name, Map<String, Object?> data) async {
+      await messenger.handlePlatformMessage(
+        events.name, codec.encodeSuccessEnvelope({'event': 'rwfit:$name', ...data}), (_) {});
+      await tester.pump();
+    }
+
+    const ring = BleDevice(name: 'test', mac: 'primary-mac', uuid: 'primary', rssi: -55);
+    final connecting = session.connect(ring);
+    await tester.pump();
+    await emit('functionMenu', ring.toMap());
+    await connecting;
+    expect(session.syncing, isFalse);
+    session.setForeground(false);
+    await tester.pump();
+    final valid = <String, Object?>{
+      'type': 'hr',
+      'sourceRing': 'primary',
+      'batchId': 'batch-1',
+      'data': [{'items': [{'hr': 72, 'time': 1795890000}]}],
+    };
+    await emit('syncResult', {...valid, 'sourceRing': 'other', 'batchId': 'foreign'});
+    expect(store.writes, isEmpty);
+    await emit('syncResult', valid);
+    await emit('syncResult', valid);
+    expect(store.writes, hasLength(1));
+    expect(acks, isEmpty);
+    store.writes.single.complete();
+    await tester.pump();
+    expect(acks, ['batch-1']);
+    await emit('syncResult', {...valid, 'batchId': null});
+    expect(store.writes, hasLength(1));
   });
 
 }

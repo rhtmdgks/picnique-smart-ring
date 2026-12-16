@@ -23,6 +23,7 @@ class RingSyncController with ChangeNotifier {
   bool _pending = false;
   bool _foreground = true;
   bool _active = true;
+  bool _seenReady = false;
   Timer? _retry;
   int _retryStep = 0;
   bool _recovering = false;
@@ -124,7 +125,7 @@ class RingSyncController with ChangeNotifier {
     unawaited(
       session.refreshHistory(force: true).then<void>((_) {
         if (!_active) return;
-        if (_recovering && !session.lastSyncHadVitalSamples) {
+        if (session.hasUnfilledKnownPeriodicGap || (_recovering && !session.lastSyncHadVitalSamples)) {
           // An empty reply after a transport failure is not recovered health data.
           _deferRetry();
         } else {
@@ -156,6 +157,12 @@ class RingSyncController with ChangeNotifier {
     if (session.userDisconnected) {
       _pending = false;
       _resetRetry();
+    }
+    if (!session.ready) {
+      if (_seenReady && !session.userDisconnected) _pending = true;
+      _seenReady = false;
+    } else if (!_seenReady) {
+      _seenReady = true;
     }
     final next = session.syncing
         ? RingSyncStatus.syncing

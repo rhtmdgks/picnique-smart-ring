@@ -25,10 +25,13 @@ class RingChargingLiveActivity {
     bool showStopMeasurement = false,
   }) async {
     if (!Platform.isIOS && !Platform.isAndroid) return;
+    if (isCharging &&
+        (!isConnected || battery == null || battery < 0 || battery > 100))
+      return;
     try {
       await _channel.invokeMethod('syncChargingActivity', {
         'isCharging': isCharging,
-        'battery': battery ?? 0,
+        'battery': battery,
         'isConnected': isConnected,
         'ringName': ringName,
         'measurementLabel': measurementLabel,
@@ -48,7 +51,7 @@ class RingChargingLiveActivity {
       } else {
         await _channel.invokeMethod('syncChargingActivity', {
           'isCharging': false,
-          'battery': 0,
+          'isConnected': false,
         });
       }
     } catch (e) {

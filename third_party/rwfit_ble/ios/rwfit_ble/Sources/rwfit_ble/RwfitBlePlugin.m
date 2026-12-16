@@ -1,6 +1,7 @@
 #import "RwfitBlePlugin.h"
 #import "PicniqueOtaTerminal.h"
 #import <CoreBluetooth/CoreBluetooth.h>
+#import <UIKit/UIKit.h>
 #import <DHBleSDK/DHBleSDK.h>
 
 /**
@@ -16,6 +17,13 @@
 @property (nonatomic, assign) BOOL observersRegistered;
 @property (nonatomic, strong) NSTimer *scanTimeoutTimer;
 @property (nonatomic, assign) BOOL forwardHealthSyncEvents;
+@property (nonatomic, copy) NSString *backgroundRecoveryUUID;
+@property (nonatomic, copy) NSString *readyHistoryUUID;
+@property (nonatomic, assign) NSUInteger historyLinkGeneration;
+@property (nonatomic, copy) NSUUID *historyActiveTransfer;
+@property (nonatomic, assign) BOOL needsBackgroundCatchup;
+@property (nonatomic, assign) NSTimeInterval lastBackgroundCatchup;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *pendingHistory;
 @property (nonatomic, assign) BOOL bindingCleared;
 @property (nonatomic, assign) NSUInteger bindingGeneration;
 // Main queue only; nil after a terminal callback. Never overlap writes to the same ring.
@@ -85,6 +93,41 @@
         self.discoveredDevices = [NSMutableDictionary dictionary];
         [self registerObserversIfNeeded];
         [self ok:result extra:nil];
+    } else if ([m isEqualToString:@"setBackgroundRecovery"]) {
+        NSString *candidate = [self stringValue:args[@"uuid"]];
+        NSString *bound = [DHBleCentralManager currentBindedUUID];
+        if ([args[@"enabled"] boolValue] && !self.bindingCleared && !self.otaAttempt &&
+            [DHBleCentralManager isBinded] && candidate.length && bound.length &&
+            [candidate caseInsensitiveCompare:bound] == NSOrderedSame) {
+            self.backgroundRecoveryUUID = candidate;
+            if (![DHBleCentralManager isConnected]) {
+                self.needsBackgroundCatchup = YES;
+                [self tryBackgroundRecovery];
+            }
+        } else {
+            self.backgroundRecoveryUUID = nil;
+        }
+        [self ok:result extra:nil];
+    } else if ([m isEqualToString:@"pendingHistoryBatches"]) {
+        [self loadHistoryInbox];
+        [self ok:result extra:@{@"batches": [self.pendingHistory copy] ?: @[]}];
+    } else if ([m isEqualToString:@"acknowledgeHistoryBatch"]) {
+        [self loadHistoryInbox];
+        NSString *batchID = [self stringValue:args[@"id"]];
+        NSIndexSet *matches = [self.pendingHistory indexesOfObjectsPassingTest:
+            ^BOOL(NSDictionary *batch, NSUInteger idx, BOOL *stop) {
+                return [batch[@"batchId"] isEqual:batchID];
+            }];
+        if (matches.count) {
+            NSMutableArray *next = [self.pendingHistory mutableCopy];
+            [next removeObjectsAtIndexes:matches];
+            if (![self persistHistoryInbox:next]) {
+                [self fail:result code:-3 msg:@"Unable to acknowledge local history"];
+                return;
+            }
+            self.pendingHistory = next;
+        }
+        [self ok:result extra:nil];
     } else if ([m isEqualToString:@"getSDKVersion"]) {
         [self ok:result extra:@{@"version": [DHBleCommand getSDKVersion] ?: @""}];
     } else if ([m isEqualToString:@"getPluginVersion"]) {
@@ -93,6 +136,7 @@
     } else if ([m isEqualToString:@"isBleConnected"]) {
         [self ok:result extra:@{@"connected": [NSNumber numberWithBool:[DHBleCentralManager isConnected]]}];
     } else if ([m isEqualToString:@"startScan"]) {
+        self.backgroundRecoveryUUID = nil;
         // Discovery must not inherit a pending SDK auto-reconnect.
         [self stopPendingAutoReconnect];
         [DHBleCentralManager shareInstance].connectDelegate = self;
@@ -112,6 +156,10 @@
     } else if ([m isEqualToString:@"connectDevice"]) {
         [self connectDevice:args result:result];
     } else if ([m isEqualToString:@"disconnect"]) {
+        self.backgroundRecoveryUUID = nil;
+        self.readyHistoryUUID = nil;
+        self.historyLinkGeneration++;
+        self.historyActiveTransfer = nil;
         if ([args[@"suppressAutoReconnect"] boolValue]) {
             [self stopPendingAutoReconnect];
             [DHBleCentralManager setBindedStatus:NO];
@@ -161,7 +209,9 @@
                     return;
                 }
                 DHBatteryInfoModel *model = data;
-                [self ok:result extra:@{@"power": @([model battery])}];
+                NSMutableDictionary *snapshot = [@{@"power": @([model battery])} mutableCopy];
+                if (model.status == 0 || model.status == 1) snapshot[@"charging"] = @(model.status == 1);
+                [self ok:result extra:snapshot];
             }];
         }];
     } else if ([m isEqualToString:@"getFirmwareVersion"]) {
@@ -211,6 +261,7 @@
         [DHBleCommand controlDevice:type block:^(int code, id data) {}];
         [self ok:result extra:nil];
     } else if ([m isEqualToString:@"ringOta"]) {
+        self.backgroundRecoveryUUID = nil;
         NSData *fileData = [self fileDataFromOptions:args];
         if (fileData.length == 0) {
             [self fail:result code:-1 msg:@"ota file not found or empty"];
@@ -338,11 +389,15 @@
     } else if ([m isEqualToString:@"getWorkoutReports"]) {
         [self getWorkoutReports:result];
     } else if ([m isEqualToString:@"syncAllHealthData"]) {
-        [self startHealthSync:result];
+        [self startHealthSync:result requestID:[self stringValue:args[@"requestId"]]];
     } else if ([m isEqualToString:@"removeHealthDataCallback"]) {
         self.forwardHealthSyncEvents = NO;
         [self ok:result extra:nil];
     } else if ([m isEqualToString:@"unbind"]) {
+        self.backgroundRecoveryUUID = nil;
+        self.readyHistoryUUID = nil;
+        self.historyLinkGeneration++;
+        self.historyActiveTransfer = nil;
         self.bindingCleared = YES;
         self.bindingGeneration++;
         self.deviceFuncModel = nil;
@@ -743,6 +798,10 @@
         [self fail:result code:-1 msg:@"device not in scan cache; call startScan() first, or use reconnectDevice()"];
         return;
     }
+    self.backgroundRecoveryUUID = nil;
+    self.readyHistoryUUID = nil;
+    self.historyLinkGeneration++;
+    self.historyActiveTransfer = nil;
     self.bindingGeneration++;
     self.bindingCleared = NO;
     [DHBleCentralManager shareInstance].connectDelegate = self;
@@ -1040,6 +1099,7 @@
 - (void)centralManagerDidFunctionMenu:(DeviceFuncV2Model *)deviceFuncModel peripheral:(DHPeripheralModel *)peripheral {
     if (self.bindingCleared) return;
     self.deviceFuncModel = deviceFuncModel;
+    self.readyHistoryUUID = [self peripheralUUID:peripheral];
     [self fire:@"rwfit:functionMenu" data:@{
         @"state": @"ready",
         @"name": peripheral.name ?: @"",
@@ -1047,13 +1107,43 @@
         @"uuid": [self peripheralUUID:peripheral],
         @"supportMenu": [self supportMenuDictionary:deviceFuncModel]
     }];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSString *armed = self.backgroundRecoveryUUID;
+        NSString *ready = self.readyHistoryUUID;
+        if (self.needsBackgroundCatchup && armed.length && ready.length &&
+            [armed caseInsensitiveCompare:ready] == NSOrderedSame &&
+            UIApplication.sharedApplication.applicationState == UIApplicationStateBackground &&
+            NSProcessInfo.processInfo.systemUptime - self.lastBackgroundCatchup >= 30 &&
+            !self.historyActiveTransfer && !self.otaAttempt && !self.scanning) {
+            [self loadHistoryInbox];
+            if (self.pendingHistory && self.pendingHistory.count < 64 &&
+                [self persistHistoryInbox:self.pendingHistory]) {
+                self.needsBackgroundCatchup = NO;
+                self.lastBackgroundCatchup = NSProcessInfo.processInfo.systemUptime;
+                [self startHealthSync:^(id ignored) {} requestID:nil];
+            }
+        }
+    });
 }
 
 - (void)centralManagerDidDisconnectPeripheral:(CBPeripheral *)peripheral {
+    NSString *lost = peripheral.identifier.UUIDString;
+    NSString *ready = self.readyHistoryUUID;
+    if (ready.length && lost.length && [ready caseInsensitiveCompare:lost] != NSOrderedSame) return;
     self.deviceFuncModel = nil;
+    self.readyHistoryUUID = nil;
+    self.historyLinkGeneration++;
+    self.historyActiveTransfer = nil;
     self.scanning = NO;
     [self cancelScanTimeout];
     [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"disconnected" peripheral:peripheral extra:nil]];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSString *armed = self.backgroundRecoveryUUID;
+        if (armed.length && lost.length && [armed caseInsensitiveCompare:lost] == NSOrderedSame) {
+            self.needsBackgroundCatchup = YES;
+            [self tryBackgroundRecovery];
+        }
+    });
 }
 
 - (void)centralManagerDidFailedPeripheral:(CBPeripheral *)peripheral {
@@ -1562,30 +1652,124 @@
 
 #pragma mark - 健康数据同步
 
-- (void)startHealthSync:(FlutterResult)result {
+// Only the existing SDK central manager may own the ring connection.
+- (void)tryBackgroundRecovery {
+    NSString *armed = self.backgroundRecoveryUUID;
+    NSString *bound = [DHBleCentralManager currentBindedUUID];
+    if (!armed.length || !bound.length || [armed caseInsensitiveCompare:bound] != NSOrderedSame ||
+        self.scanning || self.otaAttempt || self.bindingCleared ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateBackground ||
+        ![DHBleCentralManager isBinded] || [DHBleCentralManager isConnected] ||
+        [DHBleCentralManager isPoweredOff] || [DHBleCentralManager shareInstance].isAutoReconnecting) return;
+    [DHBleCentralManager checkAndAutoReconnectDevice];
+}
+
+- (NSURL *)historyInboxURL {
+    NSURL *base = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                       inDomains:NSUserDomainMask].firstObject;
+    if (!base) return nil;
+    NSURL *dir = [base URLByAppendingPathComponent:@"PicniqueLocalHistoryInbox" isDirectory:YES];
+    if (![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES
+       attributes:@{NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication}
+       error:nil]) return nil;
+    if (![dir setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil]) return nil;
+    return [dir URLByAppendingPathComponent:@"batches.json"];
+}
+
+- (void)loadHistoryInbox {
+    if (self.pendingHistory) return;
+    NSURL *url = [self historyInboxURL];
+    if (!url) return;
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    if (!data && [NSFileManager.defaultManager fileExistsAtPath:url.path]) return;
+    id decoded = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : @[];
+    if (![decoded isKindOfClass:NSArray.class]) return;
+    self.pendingHistory = [NSMutableArray array];
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    for (id row in (NSArray *)decoded) {
+        if (![row isKindOfClass:NSDictionary.class]) continue;
+        if (![row[@"batchId"] isKindOfClass:NSString.class] ||
+            ![row[@"sourceRing"] isKindOfClass:NSString.class] ||
+            ![row[@"type"] isKindOfClass:NSString.class] ||
+            ![row[@"data"] isKindOfClass:NSArray.class] ||
+            ![row[@"createdAt"] isKindOfClass:NSNumber.class]) continue;
+        if (now - [row[@"createdAt"] doubleValue] <= 172800) [self.pendingHistory addObject:row];
+    }
+}
+
+- (BOOL)persistHistoryInbox:(NSArray *)batches {
+    NSURL *url = [self historyInboxURL];
+    if (!url || ![NSJSONSerialization isValidJSONObject:batches]) return NO;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:batches options:0 error:nil];
+    if (!data || data.length > 2 * 1024 * 1024) return NO;
+    return [data writeToURL:url options:NSDataWritingAtomic |
+        NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil];
+}
+
+- (void)forwardHistoryType:(NSString *)type records:(NSArray *)records ring:(NSString *)ring requestID:(NSString *)requestID {
+    if (!ring.length) {
+        [self fire:@"rwfit:syncResult" data:@{@"type": type, @"data": records, @"requestId": requestID}];
+        return;
+    }
+    [self loadHistoryInbox];
+    NSDictionary *packet = @{@"type": type, @"data": records,
+        @"sourceRing": ring, @"batchId": NSUUID.UUID.UUIDString, @"requestId": requestID,
+        @"createdAt": @(NSDate.date.timeIntervalSince1970)};
+    if (self.pendingHistory && self.pendingHistory.count < 96) {
+        NSMutableArray *next = [self.pendingHistory mutableCopy];
+        [next addObject:packet];
+        if ([self persistHistoryInbox:next]) self.pendingHistory = next;
+    }
+    // A live Flutter engine can still accept the attributed event if disk
+    // queue capacity or protection prevented buffering. Do not copy to logs.
+    [self fire:@"rwfit:syncResult" data:packet];
+}
+
+- (void)startHealthSync:(FlutterResult)result requestID:(NSString *)requestedID {
+    if (self.historyActiveTransfer) {
+        [self fail:result code:-2 msg:@"History transfer already active"];
+        return;
+    }
     self.forwardHealthSyncEvents = YES;
+    NSUUID *transfer = NSUUID.UUID;
+    NSString *requestID = requestedID.length ? requestedID : transfer.UUIDString;
+    self.historyActiveTransfer = transfer;
+    NSUInteger link = self.historyLinkGeneration;
+    NSUInteger binding = self.bindingGeneration;
+    NSString *ring = [self.readyHistoryUUID copy];
     [DHBleCommand startDataSyncing:^(int code, id data) {
-        if (!self.forwardHealthSyncEvents) return;
-        if (code == 0) {
-            // Android 原生仅在同步完成时回调 progress=100。iOS dataBlock 的
-            // progress 是数据类型区分码，不能作为百分比透传；完成时统一发 100。
-            [self fire:@"rwfit:syncProgress" data:@{@"progress": @100}];
-            [self fire:@"rwfit:syncFinish" data:@{}];
-        } else {
-            [self fire:@"rwfit:syncError" data:@{@"code": @(code)}];
-        }
-    } datablcok:^(int code, int progress, id data) {
-        if (!self.forwardHealthSyncEvents) return;
-        if (code != 0) {
-            [self fire:@"rwfit:syncError" data:@{@"code": @(code)}];
-            return;
-        }
-        if ([data isKindOfClass:[NSArray class]]) {
-            NSDictionary *grouped = [self groupedSyncPayload:(NSArray *)data];
-            for (NSString *type in grouped) {
-                [self fire:@"rwfit:syncResult" data:@{@"type": type, @"data": grouped[type]}];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.historyActiveTransfer != transfer) return;
+            self.historyActiveTransfer = nil;
+            if (!self.forwardHealthSyncEvents || self.historyLinkGeneration != link ||
+                self.bindingGeneration != binding) return;
+            if (code == 0) {
+                [self fire:@"rwfit:syncProgress" data:@{@"progress": @100}];
+                [self fire:@"rwfit:syncFinish" data:@{@"requestId": requestID}];
+            } else {
+                [self fire:@"rwfit:syncError" data:@{@"code": @(code), @"requestId": requestID}];
             }
-        }
+        });
+    } datablcok:^(int code, int progress, id data) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            // A valid result can arrive after its terminal callback. Do not
+            // attribute data to a new ring or a superseding history transfer.
+            if (!self.forwardHealthSyncEvents || self.historyLinkGeneration != link ||
+                self.bindingGeneration != binding) return;
+            if (code != 0) {
+                if (self.historyActiveTransfer == transfer) {
+                    self.historyActiveTransfer = nil;
+                    [self fire:@"rwfit:syncError" data:@{@"code": @(code), @"requestId": requestID}];
+                }
+                return;
+            }
+            if ([data isKindOfClass:NSArray.class]) {
+                NSDictionary *grouped = [self groupedSyncPayload:data];
+                for (NSString *type in grouped) {
+                    [self forwardHistoryType:type records:grouped[type] ring:ring requestID:requestID];
+                }
+            }
+        });
     }];
     [self ok:result extra:nil];
 }

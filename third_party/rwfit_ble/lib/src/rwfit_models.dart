@@ -209,7 +209,11 @@ class WorkoutRealtimeData {
 
 /// 同步结果。`data` 为动态明细（不逐字段建模），原样给 App。
 class SyncResult {
-  const SyncResult({required this.type, required this.data});
+  const SyncResult({required this.type, required this.data, this.sourceRing, this.batchId, this.requestId});
+
+  final String? requestId;
+  final String? sourceRing;
+  final String? batchId;
 
   final String
   type; // step/sleep/hr/bp/bo/temp/pressure/bloodSugar/hrv/muslimCount
@@ -217,6 +221,9 @@ class SyncResult {
 
   factory SyncResult.fromMap(Map<dynamic, dynamic> m) => SyncResult(
     type: (m['type'] ?? '') as String,
+    requestId: m['requestId'] as String?,
+    sourceRing: m['sourceRing'] as String?,
+    batchId: m['batchId'] as String?,
     data:
         (m['data'] as List?)
             ?.map((e) => (e as Map).cast<String, dynamic>())
