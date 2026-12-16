@@ -17,6 +17,21 @@ class PeriodicHistoryRecovery {
   final _times = <String, Set<DateTime>>{};
   final _windows = <String, List<_Window>>{};
 
+  // A failed transfer is a reason to check unanswered metrics. There is
+  // no timestamp evidence for an outage or an expected slot in that case.
+  final _unanswered = <String>{};
+
+  void interrupted(Set<String> committed) {
+    if (pending.isNotEmpty) return;
+    for (final entry in _settings.entries) {
+      if (entry.value.isOpen && !committed.contains(entry.key)) {
+        _unanswered.add(entry.key);
+      }
+    }
+  }
+
+  void answered(String kind) => _unanswered.remove(kind);
+
   Set<String> get known => {
     for (final e in _windows.entries)
       if (e.value.any((w) => w.firstSlot != null)) e.key,
@@ -25,13 +40,16 @@ class PeriodicHistoryRecovery {
     for (final e in _windows.entries)
       if (e.value.any((w) => w.firstSlot == null)) e.key,
   };
-  Set<String> get pending => _windows.keys.toSet();
-  bool get hasConfiguredWindow => _windows.values.any(
-    (windows) => windows.any((window) => window.schedule != null),
-  );
+  Set<String> get pending => {..._windows.keys, ..._unanswered};
+  bool get hasConfiguredWindow =>
+      _unanswered.isNotEmpty ||
+      _windows.values.any(
+        (windows) => windows.any((window) => window.schedule != null),
+      );
 
   // This checkpoint contains only unresolved windows, never measurement values.
   List<Map<String, Object?>> snapshot() => [
+    for (final kind in _unanswered) {'kind': kind, 'unanswered': true},
     for (final entry in _windows.entries)
       for (final w in entry.value)
         {
@@ -47,6 +65,10 @@ class PeriodicHistoryRecovery {
     for (final row in rows.whereType<Map>()) {
       final kind = row['kind'];
       if (!const {'hr', 'bo', 'pressure'}.contains(kind)) continue;
+      if (row['unanswered'] == true) {
+        _unanswered.add(kind as String);
+        continue;
+      }
       final raw = row['schedule'];
       final schedule = raw is Map ? TimedConfig.fromMap(raw) : null;
       if (schedule != null &&
@@ -67,6 +89,7 @@ class PeriodicHistoryRecovery {
   }
 
   void clear() {
+    _unanswered.clear();
     _settings.clear();
     _times.clear();
     _windows.clear();
@@ -75,6 +98,7 @@ class PeriodicHistoryRecovery {
   void configure(String kind, TimedConfig value) {
     final prior = _settings[kind];
     if (!value.isOpen || value.duration < 5 || value.duration > 1440) {
+      _unanswered.remove(kind);
       _windows.remove(kind);
       _times.remove(kind);
     } else {

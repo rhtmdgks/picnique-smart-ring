@@ -54,6 +54,9 @@ class RwfitSession extends ChangeNotifier {
   Object? _writeError;
   Future<void>? _refreshing;
   String? _activeHistoryRequestId;
+  String? _latestHistoryRequest;
+  int? _latestHistoryLink;
+  final _committedReply = <String>{};
   int _nextHistoryRequest = 0;
   bool get refreshInFlight => _refreshing != null;
   bool _measurementWaitingForHistory = false;
@@ -196,6 +199,9 @@ class RwfitSession extends ChangeNotifier {
   void _resetCoverage(String? ring) {
     _lastSnapshot = '[]';
     _historyBinding++;
+    _latestHistoryRequest = null;
+    _latestHistoryLink = null;
+    _committedReply.clear();
     _coverageRing = ring;
     _periodic.clear();
     _lossBegan = null;
@@ -205,7 +211,14 @@ class RwfitSession extends ChangeNotifier {
     if (!_inboxMetrics.contains(batch.type) || _coverageRing != ring.toLowerCase() ||
         binding != _historyBinding || _disposed || _userDisconnected || _otaLocked) return;
     final known = _periodic.known.contains(batch.type);
-    _periodic.saved(batch.type, store.vitalSampleTimes(batch));
+    final times = store.vitalSampleTimes(batch);
+    _periodic.saved(batch.type, times);
+    final request = batch.requestId ?? (batch.batchId == null ? _activeHistoryRequestId : null);
+    if (times.isNotEmpty && request != null && request == _latestHistoryRequest &&
+        _latestHistoryLink == _connectionEpoch) {
+      _committedReply.add(batch.type);
+      _periodic.answered(batch.type);
+    }
     if (known && !_periodic.pending.contains(batch.type)) {
       _log.note(Observation.historyGapRecovered, kind: batch.type);
     }
@@ -1380,6 +1393,9 @@ class RwfitSession extends ChangeNotifier {
     final terminal = _operation!.future.timeout(const Duration(minutes: 3));
     final requestId = '${DateTime.now().microsecondsSinceEpoch}-${++_nextHistoryRequest}';
     _activeHistoryRequestId = requestId;
+    _latestHistoryRequest = requestId;
+    _latestHistoryLink = epoch;
+    _committedReply.clear();
     _changed();
     try {
       await Future.wait<void>([
@@ -1407,6 +1423,11 @@ class RwfitSession extends ChangeNotifier {
       }
       _log.note(Observation.syncComplete, records: history.length);
     } catch (e) {
+      if (epoch == _connectionEpoch && _latestHistoryRequest == requestId &&
+          !_disposed && !_userDisconnected && !_otaLocked) {
+        _periodic.interrupted(_committedReply);
+        await _saveCoverage();
+      }
       _log.note(Observation.syncFailed, timedOut: e is TimeoutException);
       if (e is TimeoutException && connected) _requiresReconnect = true;
       syncError = '스마트링 기록을 가져오지 못했습니다.';

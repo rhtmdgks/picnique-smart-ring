@@ -143,26 +143,67 @@ class _Fails extends RwfitHistoryStore {
 }
 
 void main() {
-  testWidgets('a process restart during a drop retains only an unconfirmed hint', (t) async {
-    final a = _App(t);
-    await a.open();
-    a.foreground(false);
-    await a.drop();
-    final restarted = RwfitSession(
-      store: RwfitHistoryStore(a.db),
-      otaJournal: _EmptyJournal(),
-    );
-    addTearDown(restarted.dispose);
-    restarted.historyNow = () => hour(15);
-    await restarted.restoreBinding();
-    final connecting = restarted.reconnectSaved();
-    await t.pump();
-    await a.menu();
-    await connecting;
-    expect(restarted.pendingPeriodicHistory, {'hr', 'bo', 'pressure'});
-    expect(restarted.hasUnfilledKnownPeriodicGap, isFalse);
-    expect(restarted.hasConfiguredHistoryWindow, isFalse);
-  });
+  testWidgets(
+    'an interrupted transfer without a link drop retries each unanswered enabled metric',
+    (t) async {
+      final a = _App(t);
+      await a.open();
+      a.sync.requestHealthcareEntryRefresh();
+      await t.pump();
+      await a.emit('syncError', {'requestId': a.requests.single});
+      await a.advance(31);
+      expect(a.requests, hasLength(2));
+      await a.emit('syncResult', {
+        ...a.batch('hr', [hour(12)], 'only-hr'),
+        'requestId': a.requests.last,
+      });
+      await a.finish();
+      expect(a.session.pendingPeriodicHistory, {'bo', 'pressure'});
+      expect(a.session.hasUnfilledKnownPeriodicGap, isFalse);
+      await a.advance(91);
+      expect(a.requests, hasLength(3));
+      await a.emit('syncResult', {
+        ...a.batch('bo', [hour(12)], 'stale'),
+        'requestId': a.requests.first,
+      });
+      await a.finish();
+      expect(a.session.pendingPeriodicHistory, {'bo', 'pressure'});
+      await a.emit('syncResult', {
+        ...a.batch('bo', [hour(12)], 'late'),
+        'requestId': a.requests.last,
+      });
+      expect(a.session.pendingPeriodicHistory, {'pressure'});
+      a.enabled = false;
+      await a.session.readMonitoring();
+      await a.advance(310);
+      expect(a.session.pendingPeriodicHistory, isEmpty);
+      expect(a.requests, hasLength(3));
+    },
+  );
+
+  testWidgets(
+    'a process restart during a drop retains only an unconfirmed hint',
+    (t) async {
+      final a = _App(t);
+      await a.open();
+      a.foreground(false);
+      await a.drop();
+      final restarted = RwfitSession(
+        store: RwfitHistoryStore(a.db),
+        otaJournal: _EmptyJournal(),
+      );
+      addTearDown(restarted.dispose);
+      restarted.historyNow = () => hour(15);
+      await restarted.restoreBinding();
+      final connecting = restarted.reconnectSaved();
+      await t.pump();
+      await a.menu();
+      await connecting;
+      expect(restarted.pendingPeriodicHistory, {'hr', 'bo', 'pressure'});
+      expect(restarted.hasUnfilledKnownPeriodicGap, isFalse);
+      expect(restarted.hasConfiguredHistoryWindow, isFalse);
+    },
+  );
 
   testWidgets(
     'an acknowledged HR-only batch cannot erase pending oxygen or stress on restart',
