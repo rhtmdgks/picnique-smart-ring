@@ -10,7 +10,7 @@ import 'rwfit_history_store.dart';
 import 'rwfit_ota.dart';
 import 'rwfit_ota_catalog.dart';
 import 'rwfit_discovery.dart';
-import 'periodic_sample_coverage.dart';
+import 'periodic_history_recovery.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -125,30 +125,33 @@ class RwfitSession extends ChangeNotifier {
   int _recoveryAttempts = 0;
   static const _recoveryDelays = [2, 6, 15, 30, 60];
   final _inboxWrites = <String>{};
-  final _persistedVitalTimes = <String, Set<DateTime>>{};
-  final _confirmedMonitoring = <String, TimedConfig>{};
-  final _expectedGap = <String, (DateTime, DateTime, Duration)>{};
+  final _periodic = PeriodicHistoryRecovery();
+  int _historyBinding = 0;
+  int get historyBinding => _historyBinding;
+  bool get historyForeground => _appForeground;
+  bool get hasConfiguredHistoryWindow => _periodic.hasConfiguredWindow;
+  @visibleForTesting
+  DateTime Function() historyNow = DateTime.now;
+  int get historyLinkEpoch => _connectionEpoch;
   DateTime? _lossBegan;
   String? _coverageRing;
 
-  bool get hasUnfilledKnownPeriodicGap => _expectedGap.isNotEmpty;
+  bool get hasUnfilledKnownPeriodicGap => _periodic.known.isNotEmpty;
+  Set<String> get pendingPeriodicHistory => _periodic.pending;
 
-  void _recordPersistedVitals(String ring, SyncResult batch) {
-    if (!_inboxMetrics.contains(batch.type) || _coverageRing != ring.toLowerCase()) return;
-    final samples = _persistedVitalTimes.putIfAbsent(batch.type, () => {});
-    samples.addAll(store.vitalSampleTimes(batch));
-    if (samples.length > 256) {
-      final sorted = samples.toList()..sort();
-      samples.removeAll(sorted.take(samples.length - 256));
-    }
-    final expected = _expectedGap[batch.type];
-    if (expected == null) return;
-    final (first, end, interval) = expected;
-    final evaluation = PeriodicSampleCoverage.evaluate(metric: batch.type, startUtc: first,
-      endUtc: end, interval: interval, tolerance: const Duration(minutes: 1),
-      persisted: samples.map((at) => PeriodicSampleIdentity(metric: batch.type, measuredAtUtc: at)));
-    if (evaluation.hasCompleteCoverage) {
-      _expectedGap.remove(batch.type);
+  void _resetCoverage(String? ring) {
+    _historyBinding++;
+    _coverageRing = ring;
+    _periodic.clear();
+    _lossBegan = null;
+  }
+
+  void _recordPersistedVitals(String ring, SyncResult batch, int binding) {
+    if (!_inboxMetrics.contains(batch.type) || _coverageRing != ring.toLowerCase() ||
+        binding != _historyBinding || _disposed || _userDisconnected || _otaLocked) return;
+    final known = _periodic.known.contains(batch.type);
+    _periodic.saved(batch.type, store.vitalSampleTimes(batch));
+    if (known && !_periodic.pending.contains(batch.type)) {
       _log.note(Observation.historyGapRecovered, kind: batch.type);
     }
   }
@@ -156,26 +159,13 @@ class RwfitSession extends ChangeNotifier {
   void _recognizeGapAfterReconnect() {
     final lost = _lossBegan;
     _lossBegan = null;
-    final end = DateTime.now().toUtc();
-    if (lost == null || !lost.isBefore(end)) return;
-    for (final entry in _confirmedMonitoring.entries) {
-      final metric = entry.key, config = entry.value;
-      if (!config.isOpen || config.duration < 5 || config.duration > 1440) continue;
-      final known = (_persistedVitalTimes[metric] ?? {}).where((at) => at.isBefore(lost)).toList()..sort();
-      final cadence = Duration(minutes: config.duration);
-      if (known.length < 2 ||
-          (known.last.difference(known[known.length - 2]) - cadence).inSeconds.abs() > 60) {
-        _log.note(Observation.historyGapUnverified, kind: metric);
-        continue;
-      }
-      final anchor = known.last;
-      final periods = (lost.difference(anchor).inMicroseconds - 1) ~/ cadence.inMicroseconds + 1;
-      final first = anchor.add(cadence * periods);
-      if (!first.isBefore(end)) continue;
-      // Preserve a previously open same-metric range until proven recovered.
-      final earlier = _expectedGap[metric];
-      _expectedGap[metric] = (earlier != null && earlier.$1.isBefore(first) ? earlier.$1 : first, end, cadence);
-      _log.note(Observation.historyGapOpen, kind: metric);
+    if (lost == null) return;
+    _periodic.reconnect(lost, historyNow().toUtc());
+    for (final kind in _periodic.known) {
+      _log.note(Observation.historyGapOpen, kind: kind);
+    }
+    for (final kind in _periodic.unverified) {
+      _log.note(Observation.historyGapUnverified, kind: kind);
     }
   }
   Timer? _recoveryTimer;
@@ -214,6 +204,7 @@ class RwfitSession extends ChangeNotifier {
 
   void _invalidateReadyLink() {
     if (capabilities == null) return;
+    _lossBegan ??= historyNow().toUtc();
     _connectionEpoch++;
     capabilities = null;
     _clearBatteryLink();
@@ -286,7 +277,7 @@ class RwfitSession extends ChangeNotifier {
         if (_operation?.isCompleted == false) _operation!.completeError(failure);
         if (wasConnected) {
           _recoveryAttempts = 0;
-          _lossBegan ??= DateTime.now().toUtc();
+          _lossBegan ??= historyNow().toUtc();
         }
         if (!_connecting) _scheduleRecovery();
       }
@@ -305,13 +296,7 @@ class RwfitSession extends ChangeNotifier {
         return;
       }
       final ring = identity(current).toLowerCase();
-      if (_coverageRing != ring) {
-        _coverageRing = ring;
-        _persistedVitalTimes.clear();
-        _confirmedMonitoring.clear();
-        _expectedGap.clear();
-        _lossBegan = null;
-      }
+      if (_coverageRing != ring) _resetCoverage(ring);
       capabilities = menu;
       _hadVerifiedLink = true;
       state = ConnectState.connected;
@@ -409,9 +394,12 @@ class RwfitSession extends ChangeNotifier {
         if (count > 0) _observed.add(kind);
       }
       if (id.isEmpty) { _recordError(StateError('Missing device identity')); return; }
+      final binding = _historyBinding;
+      final link = _connectionEpoch;
       _writes = _writes.then((_) async {
+        if (binding != _historyBinding || link != _connectionEpoch || _userDisconnected || _otaLocked) return;
         await store.save(id, result);
-        _recordPersistedVitals(id, result);
+        if (link == _connectionEpoch) _recordPersistedVitals(id, result, binding);
       }).catchError((Object e) {
         _log.note(Observation.saveFailed, kind: result.type);
         _writeError = e;
@@ -591,11 +579,13 @@ class RwfitSession extends ChangeNotifier {
     if (_disposed || _userDisconnected || _otaLocked || owner == null ||
         !_inboxTypes.contains(batch.type) || source == null || source.isEmpty ||
         batchId == null || batchId.isEmpty ||
+        (device != null && source.toLowerCase() != identity(device!).toLowerCase()) ||
         source.toLowerCase() != identity(owner).toLowerCase()) {
       return null;
     }
     if (!_inboxWrites.add(batchId)) return null;
     final id = identity(owner);
+    final binding = _historyBinding;
     return () async {
       try {
         // Validation and two existing deduplication layers run in the store.
@@ -603,7 +593,7 @@ class RwfitSession extends ChangeNotifier {
         final count = vital ? store.vitalSampleTimes(batch).length : batch.data.length;
         if (count > 0) {
           await store.save(id, batch);
-          _recordPersistedVitals(id, batch);
+          _recordPersistedVitals(id, batch, binding);
           _log.note(Observation.bufferedHistorySaved, kind: batch.type, records: count);
           _changed();
         } else {
@@ -1114,8 +1104,7 @@ class RwfitSession extends ChangeNotifier {
     checkLink();
     final next = before.copyWith(duration: minutes, isOpen: enabled);
     if (before.duration == minutes && before.isOpen == next.isOpen) {
-      _confirmedMonitoring[kind] = before;
-      if (!before.isOpen) _expectedGap.remove(kind);
+      _periodic.configure(kind, before);
       return before;
     }
     _log.note(Observation.settingsWrite, kind: kind, on: next.isOpen, minutes: next.duration);
@@ -1125,12 +1114,11 @@ class RwfitSession extends ChangeNotifier {
     final actual = await _readTimed(kind);
     _log.note(Observation.settingsReply, kind: kind, on: actual.isOpen, minutes: actual.duration);
     checkLink();
+    _periodic.configure(kind, actual);
     if (actual.duration != minutes || actual.isOpen != next.isOpen) {
       _log.note(Observation.settingsMismatch, kind: kind);
       throw StateError('스마트링이 요청한 설정을 적용하지 않았습니다. 장치 설정을 다시 읽어 주세요.');
     }
-    _confirmedMonitoring[kind] = actual;
-    if (!actual.isOpen || before.duration != actual.duration) _expectedGap.remove(kind);
     return actual;
   }
 
@@ -1168,11 +1156,7 @@ class RwfitSession extends ChangeNotifier {
           try {
             final actual = await _readTimed(kind);
             checkLink();
-            final previous = _confirmedMonitoring[kind];
-            _confirmedMonitoring[kind] = actual;
-            if (!actual.isOpen || (previous != null && previous.duration != actual.duration)) {
-              _expectedGap.remove(kind);
-            }
+            _periodic.configure(kind, actual);
             values[kind] = actual;
             _log.note(Observation.settingsReply,
                 kind: kind, on: actual.isOpen, minutes: actual.duration);
@@ -1290,7 +1274,8 @@ class RwfitSession extends ChangeNotifier {
         () async {
           // Confirm storage before asking SDK for potentially destructive sync.
           await store.prepare();
-          if (!ready) throw StateError('스마트링 연결이 변경되었습니다.');
+          if (epoch != _connectionEpoch || !identical(operation, _operation) ||
+              operation?.isCompleted != false || _userDisconnected || _otaLocked || !ready) throw StateError('스마트링 연결이 변경되었습니다.');
           _log.note(Observation.historyRequest);
           await _sdk.syncAllHealthData(requestId: requestId);
           if (identical(operation, _operation)) _log.note(Observation.historyAck);
@@ -1338,6 +1323,7 @@ class RwfitSession extends ChangeNotifier {
         : null;
     if (teardown != null) _recentDisconnect = teardown;
     _userDisconnected = true;
+    _resetCoverage(null);
     unawaited(_setNativeBackgroundRecovery(false));
     _clearBatteryLink();
     _recoverEnabled = false;
