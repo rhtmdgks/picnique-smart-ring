@@ -1,5 +1,6 @@
 #import "RwfitBlePlugin.h"
 #import "PicniqueOtaTerminal.h"
+#import "PicniqueHistoryInbox.h"
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <UIKit/UIKit.h>
 #import <DHBleSDK/DHBleSDK.h>
@@ -110,9 +111,17 @@
         [self ok:result extra:nil];
     } else if ([m isEqualToString:@"pendingHistoryBatches"]) {
         [self loadHistoryInbox];
+        if (!self.pendingHistory) {
+            [self fail:result code:-3 msg:@"Local history unavailable"];
+            return;
+        }
         [self ok:result extra:@{@"batches": [self.pendingHistory copy] ?: @[]}];
     } else if ([m isEqualToString:@"acknowledgeHistoryBatch"]) {
         [self loadHistoryInbox];
+        if (!self.pendingHistory) {
+            [self fail:result code:-3 msg:@"Local history unavailable"];
+            return;
+        }
         NSString *batchID = [self stringValue:args[@"id"]];
         NSIndexSet *matches = [self.pendingHistory indexesOfObjectsPassingTest:
             ^BOOL(NSDictionary *batch, NSUInteger idx, BOOL *stop) {
@@ -1097,7 +1106,13 @@
 }
 
 - (void)centralManagerDidFunctionMenu:(DeviceFuncV2Model *)deviceFuncModel peripheral:(DHPeripheralModel *)peripheral {
-    if (self.bindingCleared) return;
+    if (self.bindingCleared || !deviceFuncModel) return;
+    NSString *incoming = [self peripheralUUID:peripheral];
+    if (!incoming.length) return;
+    if (self.readyHistoryUUID.length && [self.readyHistoryUUID caseInsensitiveCompare:incoming] != NSOrderedSame) {
+        self.historyLinkGeneration++;
+        self.historyActiveTransfer = nil;
+    }
     self.deviceFuncModel = deviceFuncModel;
     self.readyHistoryUUID = [self peripheralUUID:peripheral];
     [self fire:@"rwfit:functionMenu" data:@{
@@ -1110,13 +1125,14 @@
     dispatch_async(dispatch_get_main_queue(), ^{
         NSString *armed = self.backgroundRecoveryUUID;
         NSString *ready = self.readyHistoryUUID;
+        if (!ready.length || [ready caseInsensitiveCompare:incoming] != NSOrderedSame) return;
         if (self.needsBackgroundCatchup && armed.length && ready.length &&
             [armed caseInsensitiveCompare:ready] == NSOrderedSame &&
             UIApplication.sharedApplication.applicationState == UIApplicationStateBackground &&
             NSProcessInfo.processInfo.systemUptime - self.lastBackgroundCatchup >= 30 &&
             !self.historyActiveTransfer && !self.otaAttempt && !self.scanning) {
             [self loadHistoryInbox];
-            if (self.pendingHistory && self.pendingHistory.count < 64 &&
+            if (PicniqueInboxCanStart(self.pendingHistory) &&
                 [self persistHistoryInbox:self.pendingHistory]) {
                 self.needsBackgroundCatchup = NO;
                 self.lastBackgroundCatchup = NSProcessInfo.processInfo.systemUptime;
@@ -1677,7 +1693,18 @@
 }
 
 - (void)loadHistoryInbox {
-    if (self.pendingHistory) return;
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    if (self.pendingHistory) {
+        NSIndexSet *expired = [self.pendingHistory indexesOfObjectsPassingTest:
+            ^BOOL(NSDictionary *row, NSUInteger idx, BOOL *stop) {
+                return !PicniqueInboxLive(row, now);
+            }];
+        if (expired.count) {
+            [self.pendingHistory removeObjectsAtIndexes:expired];
+            [self persistHistoryInbox:self.pendingHistory];
+        }
+        return;
+    }
     NSURL *url = [self historyInboxURL];
     if (!url) return;
     NSData *data = [NSData dataWithContentsOfURL:url];
@@ -1685,15 +1712,11 @@
     id decoded = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : @[];
     if (![decoded isKindOfClass:NSArray.class]) return;
     self.pendingHistory = [NSMutableArray array];
-    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     for (id row in (NSArray *)decoded) {
-        if (![row isKindOfClass:NSDictionary.class]) continue;
-        if (![row[@"batchId"] isKindOfClass:NSString.class] ||
-            ![row[@"sourceRing"] isKindOfClass:NSString.class] ||
-            ![row[@"type"] isKindOfClass:NSString.class] ||
-            ![row[@"data"] isKindOfClass:NSArray.class] ||
-            ![row[@"createdAt"] isKindOfClass:NSNumber.class]) continue;
-        if (now - [row[@"createdAt"] doubleValue] <= 172800) [self.pendingHistory addObject:row];
+        if (PicniqueInboxLive(row, now)) [self.pendingHistory addObject:row];
+    }
+    if (self.pendingHistory.count < [(NSArray *)decoded count]) {
+        [self persistHistoryInbox:self.pendingHistory];
     }
 }
 
@@ -1707,10 +1730,7 @@
 }
 
 - (void)forwardHistoryType:(NSString *)type records:(NSArray *)records ring:(NSString *)ring requestID:(NSString *)requestID {
-    if (!ring.length) {
-        [self fire:@"rwfit:syncResult" data:@{@"type": type, @"data": records, @"requestId": requestID}];
-        return;
-    }
+    if (!ring.length || !records.count) return;
     [self loadHistoryInbox];
     NSDictionary *packet = @{@"type": type, @"data": records,
         @"sourceRing": ring, @"batchId": NSUUID.UUID.UUIDString, @"requestId": requestID,
@@ -1729,6 +1749,19 @@
     if (self.historyActiveTransfer) {
         [self fail:result code:-2 msg:@"History transfer already active"];
         return;
+    }
+    if (!self.readyHistoryUUID.length || self.bindingCleared || self.otaAttempt || self.scanning) {
+        [self fail:result code:-2 msg:@"History link unavailable"];
+        return;
+    }
+    // Background catch-up already preflighted its durable queue. Apply the
+    // same guard to Flutter requests before handing ownership to the SDK.
+    if (requestedID.length) {
+        [self loadHistoryInbox];
+        if (!PicniqueInboxCanStart(self.pendingHistory) || ![self persistHistoryInbox:self.pendingHistory]) {
+            [self fail:result code:-3 msg:@"Local history unavailable or full"];
+            return;
+        }
     }
     self.forwardHealthSyncEvents = YES;
     NSUUID *transfer = NSUUID.UUID;
