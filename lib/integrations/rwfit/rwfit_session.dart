@@ -101,6 +101,7 @@ class RwfitSession extends ChangeNotifier {
   bool syncing = false;
   RingDiagnostics get _log => RingDiagnostics.instance;
   final _observed = <String>{};
+  bool get lastSyncHadVitalSamples => _observed.isNotEmpty;
   String? syncError;
   int _connectionEpoch = 0;
   bool _measureFinished = false;
@@ -292,9 +293,10 @@ class RwfitSession extends ChangeNotifier {
         _log.note(Observation.ignoredResponse, kind: result.type, records: result.data.length);
         return;
       }
-      if (_log.enabled) {
+      final kind = RingDiagnostics.metric(result.type);
+      if (_log.enabled || RingDiagnostics.metrics.contains(kind)) {
         final count = store.observeResponse(result);
-        if (count > 0) _observed.add(RingDiagnostics.metric(result.type));
+        if (count > 0) _observed.add(kind);
       }
       final id = device == null ? '' : identity(device!);
       if (id.isEmpty) { _recordError(StateError('Missing device identity')); return; }
@@ -943,13 +945,23 @@ class RwfitSession extends ChangeNotifier {
   }
 
   Future<Map<String, TimedConfig>> readMonitoring() =>
-      _monitoringCommand((checkLink, key) async {
-        final prefs = await SharedPreferences.getInstance();
-        return {
-          'hr': await _applyTimed('hr', _desiredHeartRateMinutes(prefs, key), checkLink),
-          'bo': await _applyTimed('bo', defaultMonitoringMinutes, checkLink),
-          'pressure': await _applyTimed('pressure', defaultMonitoringMinutes, checkLink),
-        };
+      _monitoringCommand((checkLink, _) async {
+        final values = <String, TimedConfig>{};
+        for (final kind in const ['hr', 'bo', 'pressure']) {
+          checkLink();
+          _log.note(Observation.settingsRead, kind: kind);
+          try {
+            final actual = await _readTimed(kind);
+            checkLink();
+            values[kind] = actual;
+            _log.note(Observation.settingsReply,
+                kind: kind, on: actual.isOpen, minutes: actual.duration);
+          } catch (_) {
+            checkLink(); // Do not return values belonging to a replaced link.
+            _log.note(Observation.settingsFailed, kind: kind);
+          }
+        }
+        return values;
       });
 
   void _begin() {

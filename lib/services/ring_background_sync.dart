@@ -23,6 +23,34 @@ class RingSyncController with ChangeNotifier {
   bool _pending = false;
   bool _foreground = true;
   bool _active = true;
+  Timer? _retry;
+  int _retryStep = 0;
+  bool _recovering = false;
+  bool _retryExpedited = false;
+  static const _retryDelays = [3, 8, 20, 45, 120];
+
+  void _deferRetry() {
+    if (!_active || _session?.userDisconnected != false) return;
+    _recovering = true;
+    RingDiagnostics.instance.note(Observation.historyRetry);
+    _retry?.cancel();
+    final delay = _retryDelays[_retryStep];
+    if (_retryStep < _retryDelays.length - 1) _retryStep++;
+    _retry = Timer(Duration(seconds: delay), () {
+      _retry = null;
+      if (!_active || _session?.userDisconnected != false) return;
+      _pending = true;
+      _tryAutomaticRefresh();
+    });
+  }
+
+  void _resetRetry() {
+    _retry?.cancel();
+    _retry = null;
+    _retryStep = 0;
+    _recovering = false;
+    _retryExpedited = false;
+  }
 
   RingSyncStatus _status = RingSyncStatus.idle;
   Object? _error;
@@ -40,10 +68,10 @@ class RingSyncController with ChangeNotifier {
 
   void requestHealthcareEntryRefresh() {
     RingDiagnostics.instance.note(Observation.entryRefresh);
-    _requestRefresh();
+    _requestRefresh(expedite: true);
   }
 
-  void _requestRefresh() {
+  void _requestRefresh({bool expedite = false}) {
     final session = _session;
     if (!_active ||
         session == null ||
@@ -67,6 +95,11 @@ class RingSyncController with ChangeNotifier {
         foreground: _foreground,
       );
     }
+    if (expedite && !_retryExpedited && _retry != null) {
+      _retryExpedited = true;
+      _retry?.cancel();
+      _retry = null;
+    }
     _pending = true;
     _tryAutomaticRefresh();
   }
@@ -78,19 +111,27 @@ class RingSyncController with ChangeNotifier {
 
   void _tryAutomaticRefresh() {
     final session = _session;
-    if (!_active || !_pending || session == null) return;
-    if (session.userDisconnected ||
-        session.syncing ||
-        session.refreshInFlight) {
+    if (!_active || !_pending || session == null || _retry != null) return;
+    if (session.userDisconnected) {
       _pending = false;
+      _resetRetry();
       return;
     }
+    if (session.syncing || session.refreshInFlight) return;
     if (!_foreground || !session.canRefreshHistory) return;
     // Consume before starting. Session notifications can be synchronous.
     _pending = false;
     unawaited(
-      session.refreshHistory(force: true).catchError((Object _) {
-        // The session publishes failure and the next explicit entry can retry.
+      session.refreshHistory(force: true).then<void>((_) {
+        if (!_active) return;
+        if (_recovering && !session.lastSyncHadVitalSamples) {
+          // An empty reply after a transport failure is not recovered health data.
+          _deferRetry();
+        } else {
+          _resetRetry();
+        }
+      }, onError: (Object _, StackTrace _) {
+        _deferRetry();
       }),
     );
   }
@@ -99,13 +140,23 @@ class RingSyncController with ChangeNotifier {
     final session = _session;
     if (session == null) return;
     if (session.canRefreshHistory || session.refreshInFlight) _pending = false;
+    _resetRetry();
     RingDiagnostics.instance.note(Observation.userRefresh);
-    await session.refreshHistory(userInitiated: true);
+    try {
+      await session.refreshHistory(userInitiated: true);
+    } catch (_) {
+      _deferRetry();
+      rethrow;
+    }
   }
 
   void _onRwfit() {
     final session = _session;
     if (session == null) return;
+    if (session.userDisconnected) {
+      _pending = false;
+      _resetRetry();
+    }
     final next = session.syncing
         ? RingSyncStatus.syncing
         : session.syncError != null
@@ -124,6 +175,7 @@ class RingSyncController with ChangeNotifier {
   @override
   void dispose() {
     _active = false;
+    _resetRetry();
     _session?.removeListener(_onRwfit);
     _arbiter.removeListener(_tryAutomaticRefresh);
     super.dispose();

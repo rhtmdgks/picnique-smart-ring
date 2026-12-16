@@ -258,4 +258,57 @@ void main() {
       expect(calls.where((name) => name == 'syncAllHealthData'), hasLength(2));
     },
   );
+  testWidgets('failed automatic sync retries after backoff and never while inactive', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    final session = RwfitSession(store: _TestStore(db));
+    RingBackend.rwfit = session;
+    final controller = RingSyncController();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const rpc = MethodChannel('rwfit_ble/methods');
+    const events = MethodChannel('rwfit_ble/events');
+    const codec = StandardMethodCodec();
+    var attempts = 0;
+    messenger.setMockMethodCallHandler(events, (_) async => null);
+    messenger.setMockMethodCallHandler(rpc, (call) async {
+      if (call.method == 'syncAllHealthData') attempts++;
+      return {'code': 0, 'connected': false, 'power': 85};
+    });
+    addTearDown(() async {
+      controller.dispose();
+      session.dispose();
+      RingBackend.rwfit = null;
+      await db.close();
+    });
+    Future<void> emit(String event, [Map<String, Object?> fields = const {}]) async {
+      await messenger.handlePlatformMessage(events.name,
+          codec.encodeSuccessEnvelope({'event': 'rwfit:$event', ...fields}), (_) {});
+      await tester.pump();
+    }
+
+    const ring = BleDevice(name: 'test', mac: 'sample-2', uuid: 'sample-uuid-2', rssi: -55);
+    final pairing = session.connect(ring);
+    await tester.pump();
+    await emit('functionMenu', ring.toMap());
+    await pairing;
+    controller.requestStartupRefresh();
+    await tester.pump();
+    expect(attempts, 1);
+    await emit('syncError', {'message': 'synthetic transport failure'});
+    expect(controller.status, RingSyncStatus.error);
+    controller.setForeground(false);
+    await tester.pump(const Duration(seconds: 4));
+    expect(attempts, 1);
+    controller.setForeground(true);
+    await tester.pump();
+    expect(attempts, 2);
+    await emit('syncFinish'); // A successful but empty retry does not count.
+    await tester.pump(const Duration(seconds: 8));
+    expect(attempts, 3);
+    await emit('syncError', {'message': 'second transient failure'});
+    await session.disconnect();
+    await tester.pump(const Duration(seconds: 25));
+    expect(attempts, 3);
+  });
+
 }

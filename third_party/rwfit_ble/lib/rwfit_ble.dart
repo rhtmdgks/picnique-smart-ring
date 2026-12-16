@@ -110,13 +110,21 @@ class RwfitBle {
 
   // =============== 7 项全天健康检测 + PPG（共用 TimedConfig）===============
 
+  Future<TimedConfig> _getVerifiedTimedMode(String method) async {
+    final response = await callAsync(method);
+    if (response['isOpen'] is! bool) {
+      throw const FormatException('Monitoring status missing from device response');
+    }
+    return TimedConfig.fromMap(response);
+  }
+
   Future<TimedConfig> getTimedHeartRate() async =>
-      TimedConfig.fromMap(await callAsync('getTimedHeartRate'));
+      _getVerifiedTimedMode('getTimedHeartRate');
   Future<void> setTimedHeartRate(TimedConfig c) =>
       callAsync('setTimedHeartRate', c.toMap());
 
   Future<TimedConfig> getTimedBloodOxygen() async =>
-      TimedConfig.fromMap(await callAsync('getTimedBloodOxygen'));
+      _getVerifiedTimedMode('getTimedBloodOxygen');
   Future<void> setTimedBloodOxygen(TimedConfig c) =>
       callAsync('setTimedBloodOxygen', c.toMap());
 
@@ -126,7 +134,7 @@ class RwfitBle {
       callAsync('setTimedHRV', c.toMap());
 
   Future<TimedConfig> getTimedStress() async =>
-      TimedConfig.fromMap(await callAsync('getTimedStress'));
+      _getVerifiedTimedMode('getTimedStress');
   Future<void> setTimedStress(TimedConfig c) =>
       callAsync('setTimedStress', c.toMap());
 

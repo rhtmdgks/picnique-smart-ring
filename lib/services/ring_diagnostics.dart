@@ -40,6 +40,7 @@ enum Observation {
   blocked,
   syncBegin,
   historyRequest,
+  historyRetry,
   historyAck,
   historyResponse,
   ignoredResponse,

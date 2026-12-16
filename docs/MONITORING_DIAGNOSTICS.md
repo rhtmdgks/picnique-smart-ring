@@ -16,7 +16,7 @@
 
 - utc는 관측 시각, local과 offsetMin은 그때 기기의 지역 시각 및 UTC 오프셋이다. elapsedMs는 프로세스 안의 경과 시각이다. clockOrSuspendGap은 시계·오프셋 변화나 일시정지를 조사하는 단서다. 영구 기기 식별자가 없는 임의 session과 동기화 순번 sync를 함께 읽는다.
 - connected와 menu는 각각 BLE 연결과 앱에서 수락한 기능 정보다. foreground, background, disconnected, unobserved는 관찰 범위를 표시한다. 앱 종료 시 마지막 이벤트를 OS가 전달한다는 보장이 없다. 재시작 사이와 미연결 구간의 링 내부 동작은 미관측이다.
-- settingsRead, settingsReply, settingsWrite, settingsMismatch, settingsFailed는 기존 앱에서 실제로 호출한 경로다. on과 intervalMin은 브리지가 반환한 설정이다. 설정 응답은 실제 실행의 증거가 아니다. 이 기준의 기존 모니터링 화면은 열 때 설정을 정규화해 다시 쓸 수 있다. 진단 화면은 이 경로를 호출하지 않는다.
+- settingsRead, settingsReply, settingsWrite, settingsMismatch, settingsFailed는 기존 앱에서 실제로 호출한 경로다. on과 intervalMin은 브리지가 반환한 설정이다. 설정 응답은 실제 실행의 증거가 아니다. 건강 모니터링 화면을 열거나 다시 조회할 때 링 설정을 쓰지 않는다. 응답이 없으면 꺼짐 대신 미확인 상태로 표시하고 포그라운드에서 다시 시도한다. 사용자 스위치·간격 변경만 쓰기 요청을 보낸다. 진단 화면은 이 경로를 호출하지 않는다.
 - manualStart, manualAck, manualSample, manualTerminal, manualComplete, manualFailed, stopAck는 명시적인 수동 측정에만 해당한다. 시작 요청이나 종료 응답만으로 펌웨어 상태를 판정하지 않는다. 링의 내부 정기 측정 시작 이벤트는 관측할 수 없다.
 - startupRefresh, entryRefresh, userRefresh를 syncBegin → historyRequest → historyResponse → historyFinish → syncComplete와 대조한다. SDK 요청 반환인 historyAck와 전송 종료는 시점이 다를 수 있다. 저장은 비동기여서 historyFinish 뒤에도 진행될 수 있다. syncFailed, historyError, saveFailed, ignoredResponse를 확인한다.
 - hr, bo, pressure는 심박, 산소포화도, 링 스트레스다. 수신 records는 묶음 수, items는 항목 수다. rejected는 유효한 정기 관측으로 세지 않은 항목이다. firstUtcSec, lastUtcSec, sampleUtcSec은 수신된 유효 시각을 UTC 초로 표시한다. 응답별 최대 2048개를 남기며 초과 시 timesOmitted를 표시한다. 날짜 경계는 측정 당시 지역을 임의로 추정하지 않는다.
@@ -30,3 +30,5 @@
 - 기록 대기열은 512개로 제한한다. 쓰기 실패나 과부하 때 측정 실패로 전파하지 않는다. 가능한 경우 이후 omitted에 유실을 표시한다. 강제 종료 직전이나 저장 공간 부족 시 일부 기록이 남지 않을 수 있다. 파일이 없다는 사실도 정기 측정 실패를 의미하지 않는다.
 - 공유 캐시에는 선택한 날짜의 사본만 만든다. 다음 공유나 전체 삭제 시 기존 사본을 정리하고, 1시간 이상 지난 사본은 이후 앱 초기화 또는 날짜 변경 시 정리한다. 공유 대상의 보관 정책은 앱에서 제어하지 않는다.
 - 디버그 전용 분기나 콘솔 수집에 의존하지 않는다. 실제 사용자 동의와 별도로 이 검증 과정에서는 수신자 지정, 외부 발송, 장치 연결, 앱 설치, 배포를 실행하지 않는다.
+
+동기화 전송 오류와 그 뒤 측정 샘플 없이 종료된 복구 시도는 앱이 활성 상태이고 링크가 준비된 경우 3·8·20·45·120초 간격으로 재시도한다. 백그라운드와 수동 연결 해제 중에는 시작하지 않는다. 실패 없이 끝난 일반 동기화의 빈 응답은 실패나 데이터 공백으로 단정하지 않는다. 링의 정기 측정 스케줄이나 OS 제약은 앱에서 보장할 수 없다.

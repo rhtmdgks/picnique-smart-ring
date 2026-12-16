@@ -1318,6 +1318,11 @@
 
 - (void)modeReply:(int)code data:(id)data result:(FlutterResult)result {
     [self handleCode:code result:result successBlock:^{
+        if (![data respondsToSelector:@selector(isOpen)] ||
+            ![data respondsToSelector:@selector(interval)]) {
+            [self fail:result code:-1 msg:@"Monitoring settings were not returned"];
+            return;
+        }
         [self ok:result extra:@{
             @"isOpen": @([[data valueForKey:@"isOpen"] boolValue]),
             @"duration": [data valueForKey:@"interval"] ?: @0,

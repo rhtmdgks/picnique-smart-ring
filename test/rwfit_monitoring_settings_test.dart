@@ -16,7 +16,7 @@ import 'picnique_accessible_flow_test.dart' show capture, loadFonts;
 
 void main() {
   testWidgets(
-    'normalizes intervals, preserves schedules and confirms HR selection',
+    'reads without writes, retries unknown settings, and confirms explicit selection',
     (tester) async {
       await tester.runAsync(loadFonts);
       tester.view.devicePixelRatio = 1;
@@ -58,7 +58,11 @@ void main() {
       };
       final writes = <String>[];
       var rejectHeartWrite = false;
+      var incompleteStressReply = true;
       messenger.setMockMethodCallHandler(commands, (call) async {
+        if (call.method == 'getTimedStress' && incompleteStressReply) {
+          return {'code': 0, 'duration': 10}; // A malformed OK is not an OFF.
+        }
         if (call.method.startsWith('getTimed')) {
           return {'code': 0, ...configs[call.method.substring(8)]!.toMap()};
         }
@@ -97,7 +101,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(configs.values.map((c) => c.duration), everyElement(60));
+      expect(writes, isEmpty);
+      expect(configs.values.map((c) => c.duration), [30, 5, 10]);
+      expect(find.byKey(const Key('rwfit-monitoring-unknown-pressure')), findsOneWidget);
+      expect(find.byKey(const Key('rwfit-monitoring-unknown-hr')), findsNothing);
+      incompleteStressReply = false;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('rwfit-monitoring-unknown-pressure')), findsNothing);
+      expect(writes, isEmpty);
       expect(configs['HeartRate']!.startHour, 7);
       expect(configs['BloodOxygen']!.endHour, 21);
       expect(configs['BloodOxygen']!.isOpen, isFalse);
@@ -108,7 +120,7 @@ void main() {
 
       final halfHour = find.byKey(const Key('rwfit-interval-30'));
       final hour = find.byKey(const Key('rwfit-interval-60'));
-      expect(tester.widget<PicAction>(hour).primary, isTrue);
+      expect(tester.widget<PicAction>(halfHour).primary, isTrue);
       final row = find.byKey(const Key('rwfit-interval-controls'));
       void expectCentered() {
         final first = tester.getRect(halfHour);
@@ -140,16 +152,18 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       dispatcher.clearTextScaleFactorTestValue();
       await tester.pumpAndSettle();
-      await tester.ensureVisible(halfHour);
-      await tester.tap(halfHour);
+      await tester.ensureVisible(hour);
+      await tester.tap(hour);
       await tester.pumpAndSettle();
-      expect(tester.widget<PicAction>(halfHour).primary, isTrue);
-      expect(configs['HeartRate']!.duration, 30);
-      expect(configs['BloodOxygen']!.duration, 60);
-      expect(configs['Stress']!.duration, 60);
+      expect(tester.widget<PicAction>(hour).primary, isTrue);
+      expect(configs['HeartRate']!.duration, 60);
+      expect(configs['HeartRate']!.isOpen, isTrue);
+      expect(configs['BloodOxygen']!.duration, 5);
+      expect(configs['Stress']!.duration, 10);
+      expect(writes, ['HeartRate']);
 
       final before = writes.length;
-      expect((await session.readMonitoring())['hr']!.duration, 30);
+      expect((await session.readMonitoring())['hr']!.duration, 60);
       expect(writes.length, before); // reload keeps the confirmed choice
       expect(
         () => session.setHeartRateMonitoringInterval(5),
@@ -157,10 +171,10 @@ void main() {
       );
       rejectHeartWrite = true;
       await expectLater(
-        session.setHeartRateMonitoringInterval(60),
+        session.setHeartRateMonitoringInterval(30),
         throwsStateError,
       );
-      expect((await session.readMonitoring())['hr']!.duration, 30);
+      expect((await session.readMonitoring())['hr']!.duration, 60);
       await tester.pumpWidget(const SizedBox());
     },
   );

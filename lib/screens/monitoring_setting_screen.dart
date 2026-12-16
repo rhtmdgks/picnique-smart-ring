@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../widgets/picnique_ui.dart';
 import '../integrations/rwfit/ring_backend.dart';
 import '../integrations/rwfit/rwfit_session.dart';
@@ -24,6 +26,31 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
   Map<String, TimedConfig> _rwSettings = {};
   bool _rwBusy = false;
   String? _rwError;
+  Timer? _retry;
+  int _retryStep = 0;
+
+  void _scheduleRetry() {
+    if (!mounted || RingBackend.rwfit?.userDisconnected == true) return;
+    const delays = [2, 5, 10, 20, 30];
+    _retry?.cancel();
+    final seconds = delays[_retryStep];
+    if (_retryStep < delays.length - 1) _retryStep++;
+    _retry = Timer(Duration(seconds: seconds), () {
+      if (!mounted || RingBackend.rwfit?.userDisconnected == true) return;
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed ||
+          WidgetsBinding.instance.lifecycleState == null) {
+        unawaited(_loadRwfit());
+      } else {
+        _scheduleRetry();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
+  }
   @override
   void initState() {
     super.initState();
@@ -35,25 +62,33 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
   }
 
   Future<void> _loadRwfit() async {
-    setState(() {
-      _rwBusy = true;
-      _rwError = null;
-    });
+    if (_rwBusy || !mounted) return;
+    _retry?.cancel();
+    setState(() { _rwBusy = true; _rwError = null; });
     try {
       final values = await RingBackend.rwfit!.readMonitoring();
-      if (mounted) setState(() => _rwSettings = values);
-    } catch (e) {
-      if (mounted)
+      if (mounted) {
+        setState(() {
+          _rwSettings = values;
+          _rwError = values.length == 3 ? null : '장치 설정 확인 중 · 자동으로 다시 시도합니다';
+        });
+        if (values.length == 3) { _retryStep = 0; } else { _scheduleRetry(); }
+      }
+    } catch (_) {
+      if (mounted) {
         setState(() {
           _rwSettings = {};
-          _rwError = e.toString();
+          _rwError = '장치 설정 확인 중 · 자동으로 다시 시도합니다';
         });
+        _scheduleRetry();
+      }
     } finally {
       if (mounted) setState(() => _rwBusy = false);
     }
   }
 
   Future<void> _setRwfit(String kind, bool enabled) async {
+    if (_rwBusy) return;
     setState(() {
       _rwBusy = true;
       _rwError = null;
@@ -66,6 +101,7 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
         setState(() {
           _rwSettings.remove(kind);
           _rwError = e.toString();
+          _scheduleRetry();
         });
     } finally {
       if (mounted) setState(() => _rwBusy = false);
@@ -88,6 +124,7 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
         setState(() {
           _rwSettings.remove('hr');
           _rwError = e.toString();
+          _scheduleRetry();
         });
     } finally {
       if (mounted) setState(() => _rwBusy = false);
@@ -111,6 +148,8 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
               liveRegion: true,
               child: LocalText(_rwError!, style: bodyStyle),
             ),
+          if (_rwError != null)
+            PicAction('장치 설정 다시 읽기', onPressed: _rwBusy ? null : _loadRwfit),
           PicPanel(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(
@@ -120,18 +159,20 @@ class _MonitoringSettingScreenState extends State<MonitoringSettingScreen> {
                   'bo': '혈중산소',
                   'pressure': '스트레스',
                 }.entries)
-                  PicToggleRow(
-                    item.value,
-                    value: _rwSettings[item.key]?.isOpen ?? false,
-                    subtitle: _rwSettings[item.key] != null
-                        ? '자동 측정 간격: ${_rwSettings[item.key]!.duration}분'
-                        : item.key == 'hr'
-                        ? '기본 60분 (장치 확인 전)'
-                        : '60분 고정 (장치 확인 전)',
-                    onChanged: _rwBusy || !_rwSettings.containsKey(item.key)
-                        ? null
-                        : (v) => _setRwfit(item.key, v),
-                  ),
+                  if (_rwSettings[item.key] case final config?)
+                    PicToggleRow(
+                      item.value,
+                      value: config.isOpen,
+                      subtitle: '자동 측정 간격: ${config.duration}분',
+                      onChanged: _rwBusy ? null : (v) => _setRwfit(item.key, v),
+                    )
+                  else
+                    PicRow(
+                      item.value,
+                      key: ValueKey('rwfit-monitoring-unknown-${item.key}'),
+                      subtitle: '장치 상태 확인 전',
+                      onPressed: null,
+                    ),
               ],
             ),
           ),
