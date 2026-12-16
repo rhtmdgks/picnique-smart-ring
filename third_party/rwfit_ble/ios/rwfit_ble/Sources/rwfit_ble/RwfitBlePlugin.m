@@ -24,6 +24,7 @@
 @property (nonatomic, copy) NSUUID *historyActiveTransfer;
 @property (nonatomic, assign) BOOL needsBackgroundCatchup;
 @property (nonatomic, assign) NSTimeInterval lastBackgroundCatchup;
+@property (nonatomic, assign) NSTimeInterval lastBackgroundRecovery;
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *pendingHistory;
 @property (nonatomic, assign) BOOL bindingCleared;
 @property (nonatomic, assign) NSUInteger bindingGeneration;
@@ -1143,16 +1144,28 @@
 }
 
 - (void)centralManagerDidDisconnectPeripheral:(CBPeripheral *)peripheral {
+    [self centralManagerDidDisconnectPeripheral:peripheral reason:DHBleDisconnectReasonUnknown];
+}
+
+- (void)centralManagerDidDisconnectPeripheral:(CBPeripheral *)peripheral reason:(DHBleDisconnectReason)reason {
     NSString *lost = peripheral.identifier.UUIDString;
     NSString *ready = self.readyHistoryUUID;
     if (ready.length && lost.length && [ready caseInsensitiveCompare:lost] != NSOrderedSame) return;
+    NSString *category = @"unknown";
+    if (reason == DHBleDisconnectReasonPasswordAuthFailed) {
+        category = @"authFailed";
+        self.backgroundRecoveryUUID = nil;
+        self.needsBackgroundCatchup = NO;
+    } else if (reason == DHBleDisconnectReasonManualDisconnect) {
+        category = @"sdkManual";
+    }
     self.deviceFuncModel = nil;
     self.readyHistoryUUID = nil;
     self.historyLinkGeneration++;
     self.historyActiveTransfer = nil;
     self.scanning = NO;
     [self cancelScanTimeout];
-    [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"disconnected" peripheral:peripheral extra:nil]];
+    [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"disconnected" peripheral:peripheral extra:@{@"reason":category}]];
     dispatch_async(dispatch_get_main_queue(), ^{
         NSString *armed = self.backgroundRecoveryUUID;
         if (armed.length && lost.length && [armed caseInsensitiveCompare:lost] == NSOrderedSame) {
@@ -1677,6 +1690,9 @@
         UIApplication.sharedApplication.applicationState != UIApplicationStateBackground ||
         ![DHBleCentralManager isBinded] || [DHBleCentralManager isConnected] ||
         [DHBleCentralManager isPoweredOff] || [DHBleCentralManager shareInstance].isAutoReconnecting) return;
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (self.lastBackgroundRecovery > 0 && now - self.lastBackgroundRecovery < 6) return;
+    self.lastBackgroundRecovery = now;
     [DHBleCentralManager checkAndAutoReconnectDevice];
 }
 

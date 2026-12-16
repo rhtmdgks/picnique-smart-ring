@@ -31,6 +31,7 @@ class _App {
   );
   late final sync = RingSyncController();
   final requests = <String>[];
+  int reconnects = 0;
   final acks = <String>[];
   final inbox = <Map<String, dynamic>>[];
   bool enabled = true;
@@ -44,6 +45,7 @@ class _App {
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(events, (_) async => null);
     messenger.setMockMethodCallHandler(methods, (call) async {
+      if (call.method == 'reconnectDevice') reconnects++;
       if (call.method.startsWith('getTimed')) {
         return {
           'code': 0,
@@ -141,6 +143,37 @@ class _Fails extends RwfitHistoryStore {
 }
 
 void main() {
+  testWidgets('an explicit SDK authentication failure stops blind reconnects', (
+    t,
+  ) async {
+    final a = _App(t);
+    await a.open();
+    await a.emit('connectState', {
+      'state': 'disconnected',
+      'uuid': ring.uuid,
+      'reason': 'authFailed',
+    });
+    a.foreground(false);
+    a.foreground(true);
+    await a.advance(40);
+    expect(a.reconnects, 0);
+    expect(a.requests, isEmpty);
+  });
+  testWidgets('briefly ready links do not reset radio backoff', (t) async {
+    final a = _App(t);
+    await a.open();
+    await a.drop();
+    await a.advance(2);
+    expect(a.reconnects, 1);
+    await a.menu();
+    await a.drop();
+    await a.advance(3);
+    expect(a.reconnects, 1);
+    await a.advance(3);
+    expect(a.reconnects, 2);
+    await a.menu();
+  });
+
   testWidgets(
     'restart offline replays valid later batches across midnight and never a foreign peer',
     (t) async {

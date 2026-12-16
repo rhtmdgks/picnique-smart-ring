@@ -123,6 +123,8 @@ class RwfitSession extends ChangeNotifier {
   bool _launchRecoveryActive = false;
   bool _recovering = false;
   int _recoveryAttempts = 0;
+  Stopwatch? _readyDuration;
+  bool _authenticationBlocked = false;
   static const _recoveryDelays = [2, 6, 15, 30, 60];
   final _inboxWrites = <(int, String), Future<bool>>{};
   Future<bool>? _drainingInbox;
@@ -262,6 +264,17 @@ class RwfitSession extends ChangeNotifier {
         ConnectState.connecting => Observation.connecting,
         ConnectState.failed => Observation.linkFailed,
       });
+      if (state == ConnectState.disconnected) {
+        if (event.reason == 'authFailed') {
+          _authenticationBlocked = true;
+          _recoveryTimer?.cancel();
+          _recoveryTimer = null;
+          _log.note(Observation.sdkAuthenticationFailed);
+        } else {
+          _log.note(event.reason == 'sdkManual'
+              ? Observation.sdkManualDisconnect : Observation.sdkDisconnectUnknown);
+        }
+      }
       if (state == ConnectState.disconnected || state == ConnectState.failed) {
         _log.note(Observation.unobserved);
       }
@@ -279,7 +292,11 @@ class RwfitSession extends ChangeNotifier {
         if (_readyWaiter?.isCompleted == false) _readyWaiter!.completeError(failure);
         if (_operation?.isCompleted == false) _operation!.completeError(failure);
         if (wasConnected) {
-          _recoveryAttempts = 0;
+          // A brief menu between drops must not replenish the retry budget.
+          if ((_readyDuration?.elapsed ?? Duration.zero) >= const Duration(seconds: 30)) {
+            _recoveryAttempts = 0;
+          }
+          _readyDuration = null;
           _lossBegan ??= historyNow().toUtc();
         }
         if (!_connecting) _scheduleRecovery();
@@ -308,7 +325,8 @@ class RwfitSession extends ChangeNotifier {
       if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();
       _changed();
       if (!wasReady) {
-        _recoveryAttempts = 0;
+        _readyDuration = Stopwatch()..start();
+        _authenticationBlocked = false;
         _recoveryTimer?.cancel();
         _recoveryTimer = null;
         if (!_connecting) _scheduleBatteryRefresh();
@@ -564,7 +582,7 @@ class RwfitSession extends ChangeNotifier {
   Future<void> _setNativeBackgroundRecovery(bool enabled) async {
     if (_initializing == null) return;
     final saved = savedDevice;
-    final allowed = enabled && saved != null && !_disposed && !_userDisconnected &&
+    final allowed = enabled && !_authenticationBlocked && saved != null && !_disposed && !_userDisconnected &&
         !_otaLocked && _pickerDepth == 0 && _recoverEnabled &&
         RingSessionArbiter.instance.backgroundOpsAllowed;
     try {
@@ -762,7 +780,7 @@ class RwfitSession extends ChangeNotifier {
   }
 
   bool get _canRetryKnownRing =>
-      !_otaLocked && !_disposed && _appForeground && _recoverEnabled && _hadVerifiedLink &&
+      !_otaLocked && !_disposed && !_authenticationBlocked && _appForeground && _recoverEnabled && _hadVerifiedLink &&
       !_userDisconnected && _pickerDepth == 0 && !ready && savedDevice != null;
 
   void _scheduleRecovery() {
@@ -986,7 +1004,7 @@ class RwfitSession extends ChangeNotifier {
   /// Reopen an app-local SDK session, even if the OS still lists the ring.
   void restoreSavedConnectionOnLaunch() {
     final saved = savedDevice;
-    if (_launchRecoveryStarted || _disposed || _userDisconnected ||
+    if (_launchRecoveryStarted || _disposed || _userDisconnected || _authenticationBlocked ||
         !_appForeground || _otaLocked || ready || _connecting || _recovering ||
         busy || scanInProgress || _pickerDepth > 0 || saved == null ||
         identity(saved).trim().isEmpty) {
