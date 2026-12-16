@@ -143,6 +143,54 @@ class _Fails extends RwfitHistoryStore {
 }
 
 void main() {
+  testWidgets('a process restart during a drop retains only an unconfirmed hint', (t) async {
+    final a = _App(t);
+    await a.open();
+    a.foreground(false);
+    await a.drop();
+    final restarted = RwfitSession(
+      store: RwfitHistoryStore(a.db),
+      otaJournal: _EmptyJournal(),
+    );
+    addTearDown(restarted.dispose);
+    restarted.historyNow = () => hour(15);
+    await restarted.restoreBinding();
+    final connecting = restarted.reconnectSaved();
+    await t.pump();
+    await a.menu();
+    await connecting;
+    expect(restarted.pendingPeriodicHistory, {'hr', 'bo', 'pressure'});
+    expect(restarted.hasUnfilledKnownPeriodicGap, isFalse);
+    expect(restarted.hasConfiguredHistoryWindow, isFalse);
+  });
+
+  testWidgets(
+    'an acknowledged HR-only batch cannot erase pending oxygen or stress on restart',
+    (t) async {
+      final a = _App(t);
+      await a.open();
+      a.foreground(false);
+      await a.drop();
+      a.now = hour(14);
+      await a.menu();
+      await a.emit(
+        'syncResult',
+        a.batch('hr', [hour(12, 30), hour(13), hour(13, 30)], 'saved'),
+      );
+      expect(a.acks, ['saved']);
+      expect(a.inbox, isEmpty);
+      final restarted = RwfitSession(
+        store: RwfitHistoryStore(a.db),
+        otaJournal: _EmptyJournal(),
+      );
+      addTearDown(restarted.dispose);
+      await restarted.restoreBinding();
+      expect(restarted.pendingPeriodicHistory, {'bo', 'pressure'});
+      expect(restarted.hasUnfilledKnownPeriodicGap, isFalse);
+      expect(a.requests, isEmpty);
+    },
+  );
+
   testWidgets('an explicit SDK authentication failure stops blind reconnects', (
     t,
   ) async {

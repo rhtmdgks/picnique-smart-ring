@@ -3,13 +3,14 @@ import 'package:rwfit_ble/rwfit_ble.dart';
 import 'periodic_sample_coverage.dart';
 
 class _Window {
-  _Window(this.start, this.end);
+  _Window(this.start, this.end, this.schedule);
+  TimedConfig? schedule;
   final DateTime start;
   final DateTime end;
   DateTime? firstSlot;
 }
 
-/// Session-local evidence for one binding. A successful history transfer by
+/// Measurement-time evidence for one binding. A successful history transfer by
 /// itself cannot close an interval. Only call saved() after a committed save.
 class PeriodicHistoryRecovery {
   final _settings = <String, TimedConfig>{};
@@ -25,7 +26,45 @@ class PeriodicHistoryRecovery {
       if (e.value.any((w) => w.firstSlot == null)) e.key,
   };
   Set<String> get pending => _windows.keys.toSet();
-  bool get hasConfiguredWindow => _windows.keys.any(_settings.containsKey);
+  bool get hasConfiguredWindow => _windows.values.any(
+    (windows) => windows.any((window) => window.schedule != null),
+  );
+
+  // This checkpoint contains only unresolved windows, never measurement values.
+  List<Map<String, Object?>> snapshot() => [
+    for (final entry in _windows.entries)
+      for (final w in entry.value)
+        {
+          'kind': entry.key,
+          'start': w.start.microsecondsSinceEpoch,
+          'end': w.end.microsecondsSinceEpoch,
+          'slot': w.firstSlot?.microsecondsSinceEpoch,
+          'schedule': w.schedule?.toMap(),
+        },
+  ];
+
+  void restore(List<dynamic> rows) {
+    for (final row in rows.whereType<Map>()) {
+      final kind = row['kind'];
+      if (!const {'hr', 'bo', 'pressure'}.contains(kind)) continue;
+      final raw = row['schedule'];
+      final schedule = raw is Map ? TimedConfig.fromMap(raw) : null;
+      if (schedule != null &&
+          (!schedule.isOpen ||
+              schedule.duration < 5 ||
+              schedule.duration > 1440)) {
+        continue;
+      }
+      DateTime read(String key) =>
+          DateTime.fromMicrosecondsSinceEpoch(row[key] as int, isUtc: true);
+      final window = _Window(read('start'), read('end'), schedule);
+      if (!window.start.isBefore(window.end)) continue;
+      if (row['slot'] is int && schedule != null) {
+        window.firstSlot = read('slot');
+      }
+      _windows.putIfAbsent(kind as String, () => []).add(window);
+    }
+  }
 
   void clear() {
     _settings.clear();
@@ -35,18 +74,28 @@ class PeriodicHistoryRecovery {
 
   void configure(String kind, TimedConfig value) {
     final prior = _settings[kind];
-    if (!value.isOpen ||
-        value.duration < 5 ||
-        value.duration > 1440 ||
-        (prior != null &&
-            (prior.isOpen != value.isOpen ||
-                prior.duration != value.duration ||
-                prior.startHour != value.startHour ||
-                prior.startMin != value.startMin ||
-                prior.endHour != value.endHour ||
-                prior.endMin != value.endMin))) {
+    if (!value.isOpen || value.duration < 5 || value.duration > 1440) {
       _windows.remove(kind);
       _times.remove(kind);
+    } else {
+      // A confirmed old range keeps its own cadence. A new setting cannot
+      // prove or reinterpret an old slot. Retire only unanchored hints.
+      bool changed(TimedConfig old) =>
+          old.duration != value.duration ||
+          old.startHour != value.startHour ||
+          old.startMin != value.startMin ||
+          old.endHour != value.endHour ||
+          old.endMin != value.endMin;
+      _windows[kind]?.removeWhere(
+        (w) =>
+            w.firstSlot == null && w.schedule != null && changed(w.schedule!),
+      );
+      if (prior != null && changed(prior) && !known.contains(kind)) {
+        _times.remove(kind);
+      }
+      for (final window in _windows[kind] ?? <_Window>[]) {
+        window.schedule ??= value;
+      }
     }
     _settings[kind] = value;
     _evaluate(kind);
@@ -66,7 +115,7 @@ class PeriodicHistoryRecovery {
       // Keep separate outages separate. During a flap storm retain the
       // earliest unresolved windows without growing an unbounded queue.
       if (windows.length < 32) {
-        windows.add(_Window(lost.toUtc(), ready.toUtc()));
+        windows.add(_Window(lost.toUtc(), ready.toUtc(), config));
       }
       _evaluate(kind);
     }
@@ -77,25 +126,27 @@ class PeriodicHistoryRecovery {
     final samples = _times.putIfAbsent(kind, () => {});
     samples.addAll(timestamps.where((time) => time.isUtc));
     _evaluate(kind);
-    if (samples.length > 256) {
+    const limit = PeriodicSampleCoverage.maxSlots + 2;
+    if (samples.length > limit) {
       final sorted = samples.toList()..sort();
-      samples.removeAll(sorted.take(sorted.length - 256));
+      samples.removeAll(sorted.take(sorted.length - limit));
     }
   }
 
   void _evaluate(String kind) {
     final windows = _windows[kind];
-    final config = _settings[kind];
-    if (windows == null || config == null) return;
-    final cadence = Duration(minutes: config.duration);
+    if (windows == null) return;
     const tolerance = Duration(minutes: 1);
     final samples = (_times[kind] ?? <DateTime>{}).toList()..sort();
-    final allDay =
-        config.startHour == 0 &&
-        config.startMin == 0 &&
-        config.endHour == 23 &&
-        config.endMin == 59;
     windows.removeWhere((window) {
+      final config = window.schedule;
+      if (config == null) return false;
+      final cadence = Duration(minutes: config.duration);
+      final allDay =
+          config.startHour == 0 &&
+          config.startMin == 0 &&
+          config.endHour == 23 &&
+          config.endMin == 59;
       if (window.firstSlot == null && allDay) {
         final before = samples
             .where((at) => at.isBefore(window.start))

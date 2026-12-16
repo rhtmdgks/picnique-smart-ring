@@ -2,6 +2,7 @@ import '../../services/ring_diagnostics.dart';
 import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
+import 'periodic_sample_coverage.dart';
 import '../../db/app_db.dart';
 import '../../ring/time/ring_clock_codec.dart';
 import '../../services/sleep_session_classifier.dart';
@@ -17,7 +18,56 @@ class RwfitHistoryStore {
       device_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL,
       received_at INTEGER NOT NULL, projection TEXT NOT NULL,
       PRIMARY KEY(device_id, kind, payload))
-  ''');
+  ''').catchError((Object error, StackTrace stack) {
+    _schema = null;
+    Error.throwWithStackTrace(error, stack);
+  });
+
+  Future<void>? _recoverySchema;
+  Future<void> _ensureRecoverySchema() => _recoverySchema ??= db.customStatement('''
+    CREATE TABLE IF NOT EXISTS rwfit_history_recovery (
+      device_id TEXT PRIMARY KEY, windows TEXT NOT NULL)
+  ''').catchError((Object error, StackTrace stack) {
+    _recoverySchema = null;
+    Error.throwWithStackTrace(error, stack);
+  });
+
+  Future<void> saveRecovery(String ring, String snapshot) async {
+    await _ensureRecoverySchema();
+    if (snapshot == '[]') {
+      await db.customStatement('DELETE FROM rwfit_history_recovery WHERE device_id = ?', [ring]);
+    } else {
+      await db.customStatement('INSERT OR REPLACE INTO rwfit_history_recovery(device_id, windows) VALUES (?, ?)', [ring, snapshot]);
+    }
+  }
+
+  Future<List<dynamic>> readRecovery(String ring) async {
+    await _ensureRecoverySchema();
+    final row = await db.customSelect('SELECT windows FROM rwfit_history_recovery WHERE device_id = ?',
+      variables: [Variable.withString(ring)]).getSingleOrNull();
+    return row == null ? const [] : jsonDecode(row.read<String>('windows')) as List;
+  }
+
+  // Reuse only attributed firmware timestamps, excluding manual readings and
+  // other peers. Older evidence outside the bounded read stays unresolved.
+  Future<Set<DateTime>> recoveryTimes(String device, String kind) async {
+    await _ensureSchema();
+    final times = <DateTime>{};
+    const limit = PeriodicSampleCoverage.maxSlots + 2;
+    for (var offset = 0; offset < limit && times.length < limit; offset += 64) {
+      final rows = await db.customSelect(
+        'SELECT payload FROM rwfit_source_records WHERE device_id = ? AND kind = ? '
+        'ORDER BY rowid DESC LIMIT 64 OFFSET ?',
+        variables: [Variable.withString(device), Variable.withString(kind), Variable.withInt(offset)]).get();
+      for (final row in rows) {
+        final payload = jsonDecode(row.read<String>('payload')) as Map<String, dynamic>;
+        times.addAll(vitalSampleTimes(SyncResult(type: kind, data: [payload])));
+      }
+      if (rows.length < 64) break;
+    }
+    return times;
+  }
+
   Future<void>? _sleepBackfill;
 
   Future<void> prepare() async {

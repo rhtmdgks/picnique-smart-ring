@@ -3,6 +3,36 @@ import 'package:picnique_rosary_healthcare_smartring/integrations/rwfit/periodic
 import 'package:rwfit_ble/rwfit_ble.dart';
 
 void main() {
+  test('257 slots across fragmented saves are evaluated without eviction', () {
+    final r = PeriodicHistoryRecovery();
+    final at = DateTime.utc(2026, 1, 1);
+    DateTime slot(int index) => at.add(Duration(hours: index));
+    r.configure('bo', const TimedConfig(isOpen: true));
+    r.saved('bo', [slot(-2), slot(-1)]);
+    r.reconnect(at, slot(257));
+    for (var i = 0; i < 257; i += 16) {
+      if (i == 256) r.saved('bo', [slot(300), slot(301)]);
+      r.saved('bo', [for (var j = i; j < i + 16 && j < 257; j++) slot(j)]);
+    }
+    expect(r.pending, isNot(contains('bo')));
+  });
+  test(
+    'a changed cadence keeps the original confirmed range and OFF clears it',
+    () {
+      final r = PeriodicHistoryRecovery();
+      final at = DateTime.utc(2026, 1, 1);
+      DateTime slot(int index) => at.add(Duration(minutes: index * 30));
+      r.configure('hr', const TimedConfig(isOpen: true, duration: 30));
+      r.saved('hr', [slot(-2), slot(-1)]);
+      r.reconnect(at, slot(4));
+      r.configure('hr', const TimedConfig(isOpen: true, duration: 60));
+      r.saved('hr', [slot(0), slot(2)]);
+      expect(r.known, contains('hr'));
+      r.configure('hr', const TimedConfig(isOpen: false));
+      expect(r.pending, isNot(contains('hr')));
+    },
+  );
+
   final start = DateTime.utc(2026, 1, 8, 12, 12);
   DateTime hour(int h) => DateTime.utc(2026, 1, 8, h);
   const hourly = TimedConfig(isOpen: true);

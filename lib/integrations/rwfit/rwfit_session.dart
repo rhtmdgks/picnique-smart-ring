@@ -144,7 +144,57 @@ class RwfitSession extends ChangeNotifier {
   bool get hasUnfilledKnownPeriodicGap => _periodic.known.isNotEmpty;
   Set<String> get pendingPeriodicHistory => _periodic.pending;
 
+  Future<bool> _checkpoint = Future.value(true);
+  String _lastSnapshot = '[]';
+
+  Future<bool> _saveCoverage() {
+    final ring = _coverageRing;
+    if (ring == null) return Future.value(true);
+    final snapshot = jsonEncode([
+      ..._periodic.snapshot(),
+      if (_lossBegan != null) {'lost': _lossBegan!.microsecondsSinceEpoch},
+    ]);
+    if (_lastSnapshot == snapshot) return _checkpoint;
+    _lastSnapshot = snapshot;
+    final binding = _historyBinding;
+    return _checkpoint = _checkpoint.then((_) async {
+      try {
+        await store.saveRecovery(ring, snapshot);
+        return true;
+      } catch (_) {
+        if (binding == _historyBinding && _lastSnapshot == snapshot) _lastSnapshot = '';
+        _log.note(Observation.saveFailed);
+        return false;
+      }
+    });
+  }
+
+  Future<void> _restoreCoverage(BleDevice saved) async {
+    final binding = _historyBinding;
+    final ring = identity(saved);
+    try {
+      final rows = await store.readRecovery(ring.toLowerCase());
+      if (binding != _historyBinding || _disposed || rows.isEmpty) return;
+      for (final row in rows.whereType<Map>()) {
+        if (row['lost'] is int) {
+          _lossBegan = DateTime.fromMicrosecondsSinceEpoch(row['lost'] as int, isUtc: true);
+        }
+      }
+      _periodic.restore(rows);
+      _lastSnapshot = jsonEncode(rows);
+      for (final kind in _periodic.pending) {
+        final times = await store.recoveryTimes(ring, kind);
+        if (binding != _historyBinding || _disposed) return;
+        _periodic.saved(kind, times);
+      }
+      await _saveCoverage();
+    } catch (_) {
+      _log.note(Observation.saveFailed);
+    }
+  }
+
   void _resetCoverage(String? ring) {
+    _lastSnapshot = '[]';
     _historyBinding++;
     _coverageRing = ring;
     _periodic.clear();
@@ -161,11 +211,18 @@ class RwfitSession extends ChangeNotifier {
     }
   }
 
+  void _noteLoss() {
+    if (_lossBegan != null || _userDisconnected || _otaLocked || _coverageRing == null) return;
+    _lossBegan = historyNow().toUtc();
+    unawaited(_saveCoverage());
+  }
+
   void _recognizeGapAfterReconnect() {
     final lost = _lossBegan;
     _lossBegan = null;
     if (lost == null) return;
     _periodic.reconnect(lost, historyNow().toUtc());
+    unawaited(_saveCoverage());
     for (final kind in _periodic.known) {
       _log.note(Observation.historyGapOpen, kind: kind);
     }
@@ -209,7 +266,7 @@ class RwfitSession extends ChangeNotifier {
 
   void _invalidateReadyLink() {
     if (capabilities == null) return;
-    _lossBegan ??= historyNow().toUtc();
+    _noteLoss();
     _connectionEpoch++;
     capabilities = null;
     _clearBatteryLink();
@@ -297,7 +354,7 @@ class RwfitSession extends ChangeNotifier {
             _recoveryAttempts = 0;
           }
           _readyDuration = null;
-          _lossBegan ??= historyNow().toUtc();
+          _noteLoss();
         }
         if (!_connecting) _scheduleRecovery();
       }
@@ -422,7 +479,10 @@ class RwfitSession extends ChangeNotifier {
       _writes = _writes.then((_) async {
         if (binding != _historyBinding || link != _connectionEpoch || _userDisconnected || _otaLocked) return;
         await store.save(id, result);
-        if (link == _connectionEpoch) _recordPersistedVitals(id, result, binding);
+        if (link == _connectionEpoch) {
+          _recordPersistedVitals(id, result, binding);
+          await _saveCoverage();
+        }
       }).catchError((Object e) {
         _log.note(Observation.saveFailed, kind: result.type);
         _writeError = e;
@@ -620,6 +680,8 @@ class RwfitSession extends ChangeNotifier {
           await store.save(id, batch);
           if (binding != _historyBinding || _disposed || _userDisconnected || _otaLocked) return false;
           _recordPersistedVitals(id, batch, binding);
+          if (!await _saveCoverage() || binding != _historyBinding ||
+              _disposed || _userDisconnected || _otaLocked) return false;
           _historyRevision++;
           _log.note(Observation.bufferedHistorySaved, kind: batch.type, records: count);
           _changed();
@@ -1035,6 +1097,7 @@ class RwfitSession extends ChangeNotifier {
     if (_recoverEnabled) {
       // Replay durable records even when no Bluetooth connection is available.
       _resetCoverage(identity(savedDevice!).toLowerCase());
+      await _restoreCoverage(savedDevice!);
       await _drainHistoryInbox();
     }
     _changed();
@@ -1130,7 +1193,10 @@ class RwfitSession extends ChangeNotifier {
     }
     _changed();
     try {
-      return await action(checkLink, 'rwfit.hr-interval.v1.${identity(current)}');
+      final value = await action(checkLink, 'rwfit.hr-interval.v1.${identity(current)}');
+      await _saveCoverage();
+      checkLink();
+      return value;
     } catch (_) {
       _log.note(Observation.settingsFailed);
       rethrow;
@@ -1370,6 +1436,11 @@ class RwfitSession extends ChangeNotifier {
         : null;
     if (teardown != null) _recentDisconnect = teardown;
     _userDisconnected = true;
+    if (rememberUserChoice && _coverageRing != null) {
+      _periodic.clear();
+      _lossBegan = null;
+      unawaited(_saveCoverage());
+    }
     _resetCoverage(null);
     unawaited(_setNativeBackgroundRecovery(false));
     _clearBatteryLink();
