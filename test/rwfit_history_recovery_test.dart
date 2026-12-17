@@ -225,6 +225,32 @@ void main() {
     },
   );
 
+  testWidgets('a restarted app requests the same ring without opening a chart', (t) async {
+    final a = _App(t);
+    await a.open();
+    a.foreground(false);
+    await a.drop();
+    final restarted = RwfitSession(
+      store: RwfitHistoryStore(a.db),
+      otaJournal: _EmptyJournal(),
+    );
+    addTearDown(restarted.dispose);
+    restarted.historyNow = () => hour(15);
+    await restarted.restoreBinding();
+    RingBackend.rwfit = restarted;
+    final controller = RingSyncController();
+    addTearDown(controller.dispose);
+    final connecting = restarted.reconnectSaved();
+    await t.pump();
+    await a.menu();
+    await connecting;
+    expect(a.requests, isEmpty);
+    await a.advance(4);
+    expect(a.requests, hasLength(1));
+    await a.finish();
+    expect(restarted.pendingPeriodicHistory, {'hr', 'bo', 'pressure'});
+  });
+
   testWidgets(
     'an acknowledged HR-only batch cannot erase pending oxygen or stress on restart',
     (t) async {
@@ -350,7 +376,7 @@ void main() {
     },
   );
 
-  testWidgets('late or empty replies do not restart an unlimited retry loop', (
+  testWidgets('empty replies move to slow recovery without dropping the gap', (
     t,
   ) async {
     final a = _App(t);
@@ -369,9 +395,24 @@ void main() {
       expect(a.requests, hasLength(count + 1));
       await a.finish();
     }
-    await a.advance(1800);
+    await a.advance(3599);
     expect(a.requests, hasLength(4));
     expect(a.session.pendingPeriodicHistory, {'hr', 'bo', 'pressure'});
+    await a.advance(1);
+    expect(a.requests, hasLength(5));
+    final recoveryId = a.requests.last;
+    for (final metric in ['hr', 'bo', 'pressure']) {
+      await a.emit('syncResult', {
+        ...a.batch(metric, [
+          hour(12, 30), hour(13), hour(13, 30), hour(14), hour(14, 30),
+        ], 'late-$metric'),
+        'requestId': recoveryId,
+      });
+    }
+    await a.finish();
+    expect(a.session.pendingPeriodicHistory, isEmpty);
+    await a.advance(3601);
+    expect(a.requests, hasLength(5));
   });
   testWidgets(
     'another drop during transfer coalesces and ignores the prior terminal callback',

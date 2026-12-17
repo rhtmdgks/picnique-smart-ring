@@ -17,7 +17,7 @@ void main() {
     expect(r.pending, isNot(contains('bo')));
   });
   test(
-    'a changed cadence keeps the original confirmed range and OFF clears it',
+    'changes to cadence or OFF preserve confirmed past gaps until saved',
     () {
       final r = PeriodicHistoryRecovery();
       final at = DateTime.utc(2026, 1, 1);
@@ -29,6 +29,8 @@ void main() {
       r.saved('hr', [slot(0), slot(2)]);
       expect(r.known, contains('hr'));
       r.configure('hr', const TimedConfig(isOpen: false));
+      expect(r.known, contains('hr'));
+      r.saved('hr', [slot(1), slot(3)]);
       expect(r.pending, isNot(contains('hr')));
     },
   );
@@ -102,6 +104,20 @@ void main() {
     expect(recovery.pending, {'pressure'});
     recovery.clear();
     expect(recovery.pending, isEmpty);
+  });
+
+  test('connection flapping retains more than 32 distinct gaps on restart', () {
+    final first = hour(10);
+    final end = first.add(const Duration(seconds: 30));
+    for (var i = 0; i < 46; i++) {
+      final shift = Duration(minutes: i * 2);
+      recovery.reconnect(first.add(shift), end.add(shift));
+      recovery.reconnect(first.add(shift), end.add(shift)); // duplicate
+    }
+    final saved = recovery.snapshot();
+    expect(saved, hasLength(46 * 3));
+    final restarted = PeriodicHistoryRecovery()..restore(saved);
+    expect(restarted.snapshot(), saved);
   });
 
   test('a partial-day schedule or inconsistent cadence never proves a gap', () {

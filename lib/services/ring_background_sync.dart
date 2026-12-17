@@ -32,12 +32,14 @@ class RingSyncController with ChangeNotifier {
   bool _retryDue = false;
   bool _failedPull = false;
   bool _periodicRetry = false;
+  bool _slowCoverageRetry = false;
   int _retryStep = 0;
   int? _binding;
   bool _running = false;
   // The vendor exposes a whole-history transfer, never poll per metric.
   static const _failureDelays = [3, 8, 20, 45, 120];
   static const _coverageDelays = [30, 90, 300];
+  static const _persistentCoverageDelay = Duration(hours: 1);
 
   void _deferRetry({required bool periodic}) {
     final session = _session;
@@ -52,11 +54,17 @@ class RingSyncController with ChangeNotifier {
     final limit = periodic && !session.hasConfiguredHistoryWindow
         ? 1
         : delays.length;
-    if (_retryStep >= limit) return; // Keep evidence for the next real entry.
-    final delay = delays[_retryStep];
+    if (!periodic && _retryStep >= limit) return;
+    // Exhausting the quick attempts does not settle a ring's pending history.
+    // Keep one low-frequency wake while eligible; never spin on empty replies.
+    _slowCoverageRetry = periodic && _retryStep >= limit;
+    final delay = _slowCoverageRetry
+        ? _persistentCoverageDelay
+        : Duration(seconds: delays[_retryStep]);
     RingDiagnostics.instance.note(Observation.historyRetry);
-    _retry = Timer(Duration(seconds: delay), () {
+    _retry = Timer(delay, () {
       _retry = null;
+      _slowCoverageRetry = false;
       if (!_active || session.userDisconnected) return;
       _retryDue = true;
       _tryAutomaticRefresh();
@@ -70,6 +78,7 @@ class RingSyncController with ChangeNotifier {
     _retryStep = 0;
     _failedPull = false;
     _periodicRetry = false;
+    _slowCoverageRetry = false;
   }
 
   void _cancelBinding() {
@@ -168,9 +177,21 @@ class RingSyncController with ChangeNotifier {
     _tryAutomaticRefresh();
   }
 
+  void _wakeSlowCoverage() {
+    if (!_slowCoverageRetry) return;
+    _slowCoverageRetry = false;
+    _retry?.cancel();
+    _retry = null;
+    _retryDue = true;
+  }
+
   void setForeground(bool value) {
+    final resumed = value && !_foreground;
     _foreground = value;
-    if (value) _tryAutomaticRefresh();
+    if (value) {
+      if (resumed) _wakeSlowCoverage();
+      _tryAutomaticRefresh();
+    }
   }
 
   void _tryAutomaticRefresh() {
@@ -265,8 +286,9 @@ class RingSyncController with ChangeNotifier {
       _seenReady = false;
     } else if (!_seenReady && !session.userDisconnected) {
       _seenReady = true;
-      if (_afterLoss) {
+      if (_afterLoss || session.pendingPeriodicHistory.isNotEmpty) {
         _afterLoss = false;
+        _wakeSlowCoverage();
         // One stable window for a burst of menus or consecutive link drops.
         _pending = true;
         _reconnectPending = true;

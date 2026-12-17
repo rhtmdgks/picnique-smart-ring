@@ -99,8 +99,14 @@ class PeriodicHistoryRecovery {
     final prior = _settings[kind];
     if (!value.isOpen || value.duration < 5 || value.duration > 1440) {
       _unanswered.remove(kind);
-      _windows.remove(kind);
-      _times.remove(kind);
+      // OFF stops expecting future measurements; it must not erase an
+      // anchored historical gap for the same ring.
+      final existing = _windows[kind];
+      existing?.removeWhere((w) => w.firstSlot == null);
+      if (existing == null || existing.isEmpty) {
+        _windows.remove(kind);
+        _times.remove(kind);
+      }
     } else {
       // A confirmed old range keeps its own cadence. A new setting cannot
       // prove or reinterpret an old slot. Retire only unanchored hints.
@@ -136,17 +142,18 @@ class PeriodicHistoryRecovery {
         continue;
       }
       final windows = _windows.putIfAbsent(kind, () => []);
-      // Keep separate outages separate. During a flap storm retain the
-      // earliest unresolved windows without growing an unbounded queue.
-      if (windows.length < 32) {
-        windows.add(_Window(lost.toUtc(), ready.toUtc(), config));
+      final start = lost.toUtc(), end = ready.toUtc();
+      // Do not drop the 33rd gap during connection flapping. Deduplicate
+      // identical callbacks without merging across a proven connected period.
+      if (!windows.any((w) => w.start == start && w.end == end)) {
+        windows.add(_Window(start, end, config));
       }
       _evaluate(kind);
     }
   }
 
   void saved(String kind, Iterable<DateTime> timestamps) {
-    if (_settings[kind]?.isOpen == false) return;
+    if (_settings[kind]?.isOpen == false && !known.contains(kind)) return;
     final samples = _times.putIfAbsent(kind, () => {});
     samples.addAll(timestamps.where((time) => time.isUtc));
     _evaluate(kind);
