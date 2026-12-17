@@ -20,6 +20,8 @@
 @property (nonatomic, assign) BOOL forwardHealthSyncEvents;
 @property (nonatomic, copy) NSString *backgroundRecoveryUUID;
 @property (nonatomic, copy) NSString *readyHistoryUUID;
+@property (nonatomic, copy) NSDictionary *readyMenuPayload;
+@property (nonatomic, weak) CBPeripheral *readyMenuPeer;
 @property (nonatomic, assign) NSUInteger historyLinkGeneration;
 @property (nonatomic, copy) NSUUID *historyActiveTransfer;
 @property (nonatomic, assign) BOOL needsBackgroundCatchup;
@@ -168,6 +170,8 @@
     } else if ([m isEqualToString:@"disconnect"]) {
         self.backgroundRecoveryUUID = nil;
         self.readyHistoryUUID = nil;
+        self.readyMenuPayload = nil;
+        self.readyMenuPeer = nil;
         self.historyLinkGeneration++;
         self.historyActiveTransfer = nil;
         if ([args[@"suppressAutoReconnect"] boolValue]) {
@@ -190,7 +194,7 @@
         self.bindingCleared = NO;
         [self fire:@"rwfit:connectState" data:@{@"state": @"connecting"}];
         [DHBleCentralManager shareInstance].connectDelegate = self;
-        [DHBleCentralManager checkAndAutoReconnectDevice];
+        [self recoverBoundLinkForUUID:expected bound:bound];
         [self ok:result extra:nil];
     } else if ([m isEqualToString:@"iOSSetBindedStatus"]) {
         [DHBleCentralManager setBindedStatus:[args[@"isBinded"] boolValue]];
@@ -406,6 +410,8 @@
     } else if ([m isEqualToString:@"unbind"]) {
         self.backgroundRecoveryUUID = nil;
         self.readyHistoryUUID = nil;
+        self.readyMenuPayload = nil;
+        self.readyMenuPeer = nil;
         self.historyLinkGeneration++;
         self.historyActiveTransfer = nil;
         self.bindingCleared = YES;
@@ -810,6 +816,8 @@
     }
     self.backgroundRecoveryUUID = nil;
     self.readyHistoryUUID = nil;
+    self.readyMenuPayload = nil;
+    self.readyMenuPeer = nil;
     self.historyLinkGeneration++;
     self.historyActiveTransfer = nil;
     self.bindingGeneration++;
@@ -1099,6 +1107,53 @@
     }
 }
 
+// The vendor demo refreshes its display from live SDK state. Flutter may
+// have missed the authenticated menu while the SDK stayed connected. Replay
+// only a previously authenticated menu for the same live, responsive peer.
+- (void)recoverBoundLinkForUUID:(NSString *)expected bound:(NSString *)bound {
+    CBPeripheral *peer = self.readyMenuPeer;
+    if (![DHBleCentralManager isConnected] || !expected.length ||
+        !bound.length || [expected caseInsensitiveCompare:bound] != NSOrderedSame ||
+        !self.readyHistoryUUID.length ||
+        [expected caseInsensitiveCompare:self.readyHistoryUUID] != NSOrderedSame ||
+        !self.readyMenuPayload || !peer ||
+        peer.state != CBPeripheralStateConnected ||
+        [peer.identifier.UUIDString caseInsensitiveCompare:expected] != NSOrderedSame ||
+        self.historyActiveTransfer || self.otaAttempt ||
+        self.scanning || self.bindingCleared) {
+        [DHBleCentralManager checkAndAutoReconnectDevice];
+        return;
+    }
+
+    NSDictionary *menu = self.readyMenuPayload;
+    NSUInteger binding = self.bindingGeneration, link = self.historyLinkGeneration;
+    __block BOOL settled = NO;
+    void (^finish)(BOOL) = ^(BOOL responsive) {
+        if (settled) return;
+        settled = YES;
+        if (binding != self.bindingGeneration || link != self.historyLinkGeneration ||
+            self.bindingCleared || self.otaAttempt || self.scanning || self.historyActiveTransfer ||
+            self.readyMenuPayload != menu || self.readyMenuPeer != peer) return;
+        NSString *stillBound = [DHBleCentralManager currentBindedUUID];
+        if (!stillBound.length || [stillBound caseInsensitiveCompare:expected] != NSOrderedSame) return;
+        if (responsive && peer.state == CBPeripheralStateConnected &&
+            [DHBleCentralManager isConnected]) {
+            [self fire:@"rwfit:functionMenu" data:menu];
+        } else {
+            [DHBleCentralManager checkAndAutoReconnectDevice];
+        }
+    };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{ finish(NO); });
+    [DHBleCommand getBattery:^(int code, id data) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            BOOL responsive = code == 0 && [data isKindOfClass:DHBatteryInfoModel.class] &&
+                              [(DHBatteryInfoModel *)data battery] <= 100;
+            finish(responsive);
+        });
+    }];
+}
+
 - (void)centralManagerDidConnectPeripheral:(CBPeripheral *)peripheral {
     if (self.bindingCleared) return;
     self.scanning = NO;
@@ -1116,13 +1171,15 @@
     }
     self.deviceFuncModel = deviceFuncModel;
     self.readyHistoryUUID = [self peripheralUUID:peripheral];
-    [self fire:@"rwfit:functionMenu" data:@{
+    self.readyMenuPeer = peripheral.peripheral;
+    self.readyMenuPayload = @{
         @"state": @"ready",
         @"name": peripheral.name ?: @"",
         @"mac": peripheral.macAddr ?: @"",
-        @"uuid": [self peripheralUUID:peripheral],
+        @"uuid": incoming,
         @"supportMenu": [self supportMenuDictionary:deviceFuncModel]
-    }];
+    };
+    [self fire:@"rwfit:functionMenu" data:self.readyMenuPayload];
     dispatch_async(dispatch_get_main_queue(), ^{
         NSString *armed = self.backgroundRecoveryUUID;
         NSString *ready = self.readyHistoryUUID;
@@ -1161,6 +1218,8 @@
     }
     self.deviceFuncModel = nil;
     self.readyHistoryUUID = nil;
+    self.readyMenuPayload = nil;
+    self.readyMenuPeer = nil;
     self.historyLinkGeneration++;
     self.historyActiveTransfer = nil;
     self.scanning = NO;
