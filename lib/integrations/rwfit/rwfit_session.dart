@@ -1254,15 +1254,19 @@ class RwfitSession extends ChangeNotifier {
   }
 
   Future<TimedConfig> _applyTimed(
-    String kind, int minutes, void Function() checkLink, {bool? enabled}
+    String kind, int? minutes, void Function() checkLink, {bool? enabled}
   ) async {
     checkLink();
     _log.note(Observation.settingsRead, kind: kind);
     final before = await _readTimed(kind);
     _log.note(Observation.settingsReply, kind: kind, on: before.isOpen, minutes: before.duration);
     checkLink();
-    final next = before.copyWith(duration: minutes, isOpen: enabled);
-    if (before.duration == minutes && before.isOpen == next.isOpen) {
+    final interval = minutes ?? before.duration;
+    if (interval < 5 || interval > 1440) {
+      throw StateError('스마트링의 기존 자동 측정 간격을 확인하지 못했습니다.');
+    }
+    final next = before.copyWith(duration: interval, isOpen: enabled);
+    if (before.duration == interval && before.isOpen == next.isOpen) {
       _periodic.configure(kind, before);
       return before;
     }
@@ -1274,24 +1278,18 @@ class RwfitSession extends ChangeNotifier {
     _log.note(Observation.settingsReply, kind: kind, on: actual.isOpen, minutes: actual.duration);
     checkLink();
     _periodic.configure(kind, actual);
-    if (actual.duration != minutes || actual.isOpen != next.isOpen) {
+    if (actual.duration != interval || actual.isOpen != next.isOpen) {
       _log.note(Observation.settingsMismatch, kind: kind);
       throw StateError('스마트링이 요청한 설정을 적용하지 않았습니다. 장치 설정을 다시 읽어 주세요.');
     }
     return actual;
   }
 
-  int _desiredHeartRateMinutes(SharedPreferences prefs, String key) {
-    final stored = prefs.getInt(key);
-    return heartRateIntervals.contains(stored) ? stored! : defaultMonitoringMinutes;
-  }
-
   Future<TimedConfig> setMonitoring(String kind, bool enabled) =>
-      _monitoringCommand((checkLink, key) async {
-        final prefs = await SharedPreferences.getInstance();
-        final minutes = kind == 'hr'
-            ? _desiredHeartRateMinutes(prefs, key) : defaultMonitoringMinutes;
-        return _applyTimed(kind, minutes, checkLink, enabled: enabled);
+      _monitoringCommand((checkLink, _) async {
+        // A switch changes only enablement. The ring is the authority for its
+        // interval, including on a phone that has never changed this setting.
+        return _applyTimed(kind, null, checkLink, enabled: enabled);
       });
 
   Future<TimedConfig> setHeartRateMonitoringInterval(int minutes) {
