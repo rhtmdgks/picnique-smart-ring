@@ -1,3 +1,5 @@
+import 'package:material_ui/material_ui.dart';
+
 import 'services/ring_diagnostics.dart';
 import 'integrations/rwfit/ring_backend.dart';
 import 'integrations/rwfit/rwfit_session.dart';
@@ -7,13 +9,11 @@ import 'integrations/rwfit/rwfit_screen.dart';
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 
 import 'widgets/picnique_ui.dart';
 import 'widgets/legacy_material_scope.dart';
 
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'l10n/picnique_locale.dart';
