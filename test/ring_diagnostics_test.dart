@@ -36,6 +36,12 @@ void main() {
     );
     log = await launch();
   });
+  test('sleep response has a distinct safe category without changing vital metrics', () {
+    expect(RingDiagnostics.metric('sleep'), 'sleep');
+    expect(RingDiagnostics.metrics, ['hr', 'bo', 'pressure']);
+    expect(RingDiagnostics.metric('unknown'), 'other');
+  });
+
   test('diagnostic UI has complete text in all supported languages', () {
     for (final code in PicniqueLanguage.names.keys) {
       expect(DiagnosticCopy(code).complete, isTrue, reason: code);
@@ -117,6 +123,64 @@ void main() {
       expect(rows.any((r) => r['rotated'] == true), isTrue);
     },
   );
+  test(
+    'manual terminal failure and transfer outcome record bounded metadata only',
+    () async {
+      await log.toggle(true);
+      log.note(
+        Observation.manualSdkTerminal,
+        kind: 'hr',
+        manual: true,
+        sdkSuccess: false,
+        sdkCode: 913,
+        typedMetric: true,
+      );
+      log.note(
+        Observation.manualFailed,
+        kind: 'hr',
+        manual: true,
+        manualFailure: ManualFailureReason.sdkTerminalFailure,
+        sdkCode: 913,
+      );
+      log.note(Observation.syncBegin);
+      log.note(
+        Observation.historyMetricOutcome,
+        kind: 'bo',
+        metricOutcome: HistoryMetricOutcome.noSampleObserved,
+      );
+      log.note(Observation.manualFailed, kind: 'pressure', sdkCode: 99999999);
+      final rows = await log.read('2026-12-31');
+      expect(
+        rows.firstWhere((r) => r['event'] == 'manualSdkTerminal')['sdkCode'],
+        913,
+      );
+      expect(
+        rows.firstWhere((r) => r['event'] == 'manualFailed')['manualFailure'],
+        'sdkTerminalFailure',
+      );
+      expect(
+        rows.firstWhere(
+          (r) => r['event'] == 'historyMetricOutcome',
+        )['metricOutcome'],
+        'noSampleObserved',
+      );
+      expect(rows.last.containsKey('sdkCode'), isFalse);
+    },
+  );
+  test('schema 3 does not equate a missing terminal status with zero', () async {
+    await log.toggle(true);
+    log.note(Observation.manualSdkTerminal, kind: 'hr', typedMetric: true);
+    log.note(Observation.manualSdkTerminal, kind: 'hr',
+        typedMetric: true, sdkSuccess: true, sdkCode: 0);
+    final rows = await log.read('2026-12-31');
+    expect(rows.firstWhere((r) => r['event'] == 'enabled')['diagnosticSchema'], 3);
+    final terms = rows.where((r) => r['event'] == 'manualSdkTerminal').toList();
+    expect(terms.first.containsKey('sdkSuccess'), isFalse);
+    expect(terms.first.containsKey('sdkCode'), isFalse);
+    expect(terms.first['typedMetric'], isTrue);
+    expect(terms.last['sdkSuccess'], isTrue);
+    expect(terms.last['sdkCode'], 0);
+  });
   test(
     'a full or missing log folder does not throw into the measurement path',
     () async {

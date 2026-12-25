@@ -2,9 +2,11 @@ import '../../services/ring_diagnostics.dart';
 import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
+import 'periodic_sample_coverage.dart';
 import '../../db/app_db.dart';
 import '../../ring/time/ring_clock_codec.dart';
 import '../../services/sleep_session_classifier.dart';
+import '../../core/enum/sleep.dart';
 
 /// SDK-normalized values, NOT raw MiniProgram packet values.
 /// Unknown shapes are archived verbatim and are never guessed into chart rows.
@@ -17,7 +19,56 @@ class RwfitHistoryStore {
       device_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL,
       received_at INTEGER NOT NULL, projection TEXT NOT NULL,
       PRIMARY KEY(device_id, kind, payload))
-  ''');
+  ''').catchError((Object error, StackTrace stack) {
+    _schema = null;
+    Error.throwWithStackTrace(error, stack);
+  });
+
+  Future<void>? _recoverySchema;
+  Future<void> _ensureRecoverySchema() => _recoverySchema ??= db.customStatement('''
+    CREATE TABLE IF NOT EXISTS rwfit_history_recovery (
+      device_id TEXT PRIMARY KEY, windows TEXT NOT NULL)
+  ''').catchError((Object error, StackTrace stack) {
+    _recoverySchema = null;
+    Error.throwWithStackTrace(error, stack);
+  });
+
+  Future<void> saveRecovery(String ring, String snapshot) async {
+    await _ensureRecoverySchema();
+    if (snapshot == '[]') {
+      await db.customStatement('DELETE FROM rwfit_history_recovery WHERE device_id = ?', [ring]);
+    } else {
+      await db.customStatement('INSERT OR REPLACE INTO rwfit_history_recovery(device_id, windows) VALUES (?, ?)', [ring, snapshot]);
+    }
+  }
+
+  Future<List<dynamic>> readRecovery(String ring) async {
+    await _ensureRecoverySchema();
+    final row = await db.customSelect('SELECT windows FROM rwfit_history_recovery WHERE device_id = ?',
+      variables: [Variable.withString(ring)]).getSingleOrNull();
+    return row == null ? const [] : jsonDecode(row.read<String>('windows')) as List;
+  }
+
+  // Reuse only attributed firmware timestamps, excluding manual readings and
+  // other peers. Older evidence outside the bounded read stays unresolved.
+  Future<Set<DateTime>> recoveryTimes(String device, String kind) async {
+    await _ensureSchema();
+    final times = <DateTime>{};
+    const limit = PeriodicSampleCoverage.maxSlots + 2;
+    for (var offset = 0; offset < limit && times.length < limit; offset += 64) {
+      final rows = await db.customSelect(
+        'SELECT payload FROM rwfit_source_records WHERE device_id = ? AND kind = ? '
+        'ORDER BY rowid DESC LIMIT 64 OFFSET ?',
+        variables: [Variable.withString(device), Variable.withString(kind), Variable.withInt(offset)]).get();
+      for (final row in rows) {
+        final payload = jsonDecode(row.read<String>('payload')) as Map<String, dynamic>;
+        times.addAll(vitalSampleTimes(SyncResult(type: kind, data: [payload])));
+      }
+      if (rows.length < 64) break;
+    }
+    return times;
+  }
+
   Future<void>? _sleepBackfill;
 
   Future<void> prepare() async {
@@ -62,36 +113,34 @@ class RwfitHistoryStore {
     return value;
   }
 
-  // Count usable sample timestamps at receipt, before either deduplication
-  // layer. A sync packet can hold zero, one or many measurement times.
-  int observeResponse(SyncResult result) {
-    final log = RingDiagnostics.instance;
-    try {
-      final kind = result.type;
-      final field = const {'hr': 'hr', 'bo': 'bloodOxy','pressure': 'pressure'}[kind];
-      final times = <int>[];
-      var items = 0;
-      for (final record in result.data) {
-        final raw = record['items'];
-        if (raw is! List) continue;
-        items += raw.length;
-        if (field == null || record['source'] == 'realtime') continue;
-        for (final item in raw.whereType<Map>()) {
-          final at = _time(item['time']);
-          final v = _integer(item[field]);
-          if (at != null && v != null && v > 0 && (kind == 'hr' || v <= 100)) {
-            times.add(at.millisecondsSinceEpoch ~/ 1000);
-          }
-        }
+  /// Real firmware measurement timestamps only; never substitute receipt time.
+  List<DateTime> vitalSampleTimes(SyncResult result) {
+    final field = const {'hr': 'hr', 'bo': 'bloodOxy', 'pressure': 'pressure'}[result.type];
+    if (field == null) return const [];
+    final times = <DateTime>[];
+    for (final record in result.data) {
+      final items = record['items'];
+      if (items is! List || record['source'] == 'realtime') continue;
+      for (final item in items.whereType<Map>()) {
+        final at = _time(item['time']);
+        final value = _integer(item[field]);
+        if (at != null && value != null && value > 0 &&
+            (result.type == 'hr' || value <= 100)) times.add(at.toUtc());
       }
-      times.sort();
-      log.note(Observation.historyResponse, kind: kind, records: result.data.length,
-        items: items, times: times, rejected: field==null?null: items-times.length);
-      return times.length;
-    } catch (_) {
-      log.note(Observation.unobserved);
-      return 0;
     }
+    return times..sort();
+  }
+
+  // Count before deduplication; this does not prove persistence.
+  int observeResponse(SyncResult result) {
+    final times = vitalSampleTimes(result);
+    final items = result.data.fold<int>(0,
+        (sum, record) => sum + (record['items'] is List ? (record['items'] as List).length : 0));
+    RingDiagnostics.instance.note(Observation.historyResponse,
+      kind: result.type, records: result.data.length, items: items,
+      times: times.map((at) => at.millisecondsSinceEpoch ~/ 1000).toList(),
+      rejected: RingDiagnostics.metrics.contains(result.type) ? items - times.length : null);
+    return times.length;
   }
 
   Future<void> save(String deviceId, SyncResult result) async {
@@ -304,6 +353,10 @@ class RwfitHistoryStore {
   }
   Future<bool> _projectSleep(String device, Map<String, dynamic> record,
       List<Map<String,dynamic>> items) async {
+    // Keep explicitly provisional firmware records in the raw archive. They
+    // must not extend or replace a completed session or enter its score.
+    // Unknown/absent provenance retains legacy behavior.
+    if (_integer(record['isTemporary']) == 1) return false;
     final start = _time(record['beginTime']);
     final end = _time(record['endTime']);
     if (start == null || end == null || !end.isAfter(start)) return false;
@@ -319,7 +372,11 @@ class RwfitHistoryStore {
     final span = SleepSessionSpan(startLocal: start, endLocal: end);
     // RWFit history describes stages, not night/nap type. Use the existing
     // duration/overlap policy and retain excluded sessions in storage.
-    final kind = const SleepSessionClassifier().classify(span);
+    // Positive SDK nap tag is separate from stage finality. A missing
+    // tag or default scalar zero does not establish native night category.
+    final kind = _integer(record['sleepCategory']) == 1
+        ? SleepSessionKind.nap
+        : const SleepSessionClassifier().classify(span);
     final key = 'rwfit|${jsonEncode(device)}|${start.millisecondsSinceEpoch ~/ 1000}';
     final previous = await db.sessionBySourceKey(key);
     if (previous != null && end.isBefore(previous.endAtUtc)) return true;

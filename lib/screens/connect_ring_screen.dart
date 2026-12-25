@@ -1,3 +1,4 @@
+import 'package:picnique_rosary_healthcare_smartring/core/constants/ring_display_name.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
@@ -278,7 +279,7 @@ class _ConnectRingSettingScreenState extends State<ConnectRingSettingScreen> {
       if (!mounted) return;
       if (ok) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: LocalText('연결되었습니다: ${ring.name ?? "(알 수 없음)"}')),
+          SnackBar(content: LocalText('연결되었습니다: ${ringDisplayName(ring.name ?? "(알 수 없음)")}')),
         );
         Navigator.of(context).pop();
       } else {

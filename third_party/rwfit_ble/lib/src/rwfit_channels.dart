@@ -51,6 +51,7 @@ abstract final class RwfitEvents {
   static const connectState = 'rwfit:connectState';
   static const functionMenu = 'rwfit:functionMenu';
   static const healthData = 'rwfit:healthData';
+  static const realtimeMeasureStarted = 'rwfit:realtimeMeasureStarted';
   static const realtimeMeasureComplete = 'rwfit:realtimeMeasureComplete';
   static const workoutRealtimeData = 'rwfit:workoutRealtimeData';
   static const syncProgress = 'rwfit:syncProgress';

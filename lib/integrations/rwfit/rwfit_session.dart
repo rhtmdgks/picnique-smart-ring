@@ -1,6 +1,7 @@
 import '../../services/ring_diagnostics.dart';
 import '../../services/ring_session_arbiter.dart';
 import '../../services/battery_notification_service.dart';
+import '../../services/ring_charging_status_controller.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
@@ -9,6 +10,7 @@ import 'rwfit_history_store.dart';
 import 'rwfit_ota.dart';
 import 'rwfit_ota_catalog.dart';
 import 'rwfit_discovery.dart';
+import 'periodic_history_recovery.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -37,6 +39,12 @@ class _RingDisconnectBarrier {
 
 /// RWFit-only session. Never shares a BLE connection with the legacy QRing bridge.
 /// Contract pinned to the SDK snapshot in Picnique Inc. (be17a8f306e19aa3de2e306c044d94e5d76c691f).
+class _ManualMeasurementError extends StateError {
+  _ManualMeasurementError(this.reason, String message, {this.sdkCode}) : super(message);
+  final ManualFailureReason reason;
+  final int? sdkCode;
+}
+
 class RwfitSession extends ChangeNotifier {
   RwfitSession({required this.store, OtaCatalog? otaCatalog, OtaJournal? otaJournal}) {
     ota = RwfitOta(_SessionOtaPort(this),
@@ -51,6 +59,11 @@ class RwfitSession extends ChangeNotifier {
   Future<void> _writes = Future.value();
   Object? _writeError;
   Future<void>? _refreshing;
+  String? _activeHistoryRequestId;
+  String? _latestHistoryRequest;
+  int? _latestHistoryLink;
+  final _committedReply = <String>{};
+  int _nextHistoryRequest = 0;
   bool get refreshInFlight => _refreshing != null;
   bool _measurementWaitingForHistory = false;
   bool _userDisconnected = false;
@@ -76,6 +89,8 @@ class RwfitSession extends ChangeNotifier {
 
   void enterPicker() {
     _pickerDepth++;
+    _stopWaitingForRelease();
+    unawaited(_setNativeBackgroundRecovery(false));
     _recoveryTimer?.cancel();
     _recoveryTimer = null;
   }
@@ -95,25 +110,159 @@ class RwfitSession extends ChangeNotifier {
   Timer? _batteryRefreshTimer;
   Future<void>? _batteryReading;
   Timer? _batteryNotifyTimer;
+  final _chargingStatus = RingChargingStatusController();
+  String? _chargingLink;
+  DateTime? _lastBatteryPushRead;
   String? error;
   bool scanning = false;
   bool busy = false;
   bool syncing = false;
   RingDiagnostics get _log => RingDiagnostics.instance;
   final _observed = <String>{};
-  bool get lastSyncHadVitalSamples => _observed.isNotEmpty;
+  bool get lastSyncHadVitalSamples => _committedReply.isNotEmpty;
+  Map<String, HistoryMetricOutcome> _lastHistoryMetrics = const {};
+  /// Outcome of the last successful transfer, scoped to the current binding.
+  Map<String, HistoryMetricOutcome> get lastHistoryMetrics =>
+      Map.unmodifiable(_lastHistoryMetrics);
   String? syncError;
   int _connectionEpoch = 0;
   bool _measureFinished = false;
+  Timer? _manualTerminalGrace;
+  // iOS may deliver the sample just after the SDK's untyped end signal.
+  // Allow it to settle, but do not leave a sample-less measurement spinning.
+  static const _manualSampleGrace = Duration(seconds: 12);
   bool _measureArmed = false;
   bool _appForeground = true;
   bool _recoverEnabled = false;
+  bool _hadVerifiedLink = false;
   static const _bindingKey = 'rwfit.binding.v1';
   static const _manualDisconnectKey = 'rwfit.binding.manually-disconnected.v1';
   bool _launchRecoveryStarted = false;
   bool _launchRecoveryActive = false;
   bool _recovering = false;
-  bool _recoverySpent = false;
+  int _recoveryAttempts = 0;
+  Stopwatch? _readyDuration;
+  bool _authenticationBlocked = false;
+  static const _recoveryDelays = [2, 6, 15, 30, 60];
+  final _inboxWrites = <(int, String), Future<bool>>{};
+  Future<bool>? _drainingInbox;
+  int _historyRevision = 0;
+  int get historyRevision => _historyRevision;
+  final _periodic = PeriodicHistoryRecovery();
+  int _historyBinding = 0;
+  int get historyBinding => _historyBinding;
+  bool get historyForeground => _appForeground;
+  bool get hasConfiguredHistoryWindow => _periodic.hasConfiguredWindow;
+  @visibleForTesting
+  DateTime Function() historyNow = DateTime.now;
+  int get historyLinkEpoch => _connectionEpoch;
+  int? _lastRecoveryScheduleLink;
+  DateTime? _lastRecoveryScheduleProbe;
+  DateTime? _lossBegan;
+  String? _coverageRing;
+
+  bool get hasUnfilledKnownPeriodicGap => _periodic.known.isNotEmpty;
+  Set<String> get pendingPeriodicHistory => _periodic.pending;
+
+  Future<bool> _checkpoint = Future.value(true);
+  String _lastSnapshot = '[]';
+
+  Future<bool> _saveCoverage() {
+    final ring = _coverageRing;
+    if (ring == null) return Future.value(true);
+    final snapshot = jsonEncode([
+      ..._periodic.snapshot(),
+      if (_lossBegan != null) {'lost': _lossBegan!.microsecondsSinceEpoch},
+    ]);
+    if (_lastSnapshot == snapshot) return _checkpoint;
+    _lastSnapshot = snapshot;
+    final binding = _historyBinding;
+    return _checkpoint = _checkpoint.then((_) async {
+      try {
+        await store.saveRecovery(ring, snapshot);
+        return true;
+      } catch (_) {
+        if (binding == _historyBinding && _lastSnapshot == snapshot) _lastSnapshot = '';
+        _log.note(Observation.saveFailed);
+        return false;
+      }
+    });
+  }
+
+  Future<void> _restoreCoverage(BleDevice saved) async {
+    final binding = _historyBinding;
+    final ring = identity(saved);
+    try {
+      final rows = await store.readRecovery(ring.toLowerCase());
+      if (binding != _historyBinding || _disposed || rows.isEmpty) return;
+      for (final row in rows.whereType<Map>()) {
+        if (row['lost'] is int) {
+          _lossBegan = DateTime.fromMicrosecondsSinceEpoch(row['lost'] as int, isUtc: true);
+        }
+      }
+      _periodic.restore(rows);
+      _lastSnapshot = jsonEncode(rows);
+      for (final kind in _periodic.pending) {
+        final times = await store.recoveryTimes(ring, kind);
+        if (binding != _historyBinding || _disposed) return;
+        _periodic.saved(kind, times);
+      }
+      await _saveCoverage();
+    } catch (_) {
+      _log.note(Observation.saveFailed);
+    }
+  }
+
+  void _resetCoverage(String? ring) {
+    _lastSnapshot = '[]';
+    _historyBinding++;
+    _latestHistoryRequest = null;
+    _latestHistoryLink = null;
+    _committedReply.clear();
+    _lastHistoryMetrics = const {};
+    _coverageRing = ring;
+    _periodic.clear();
+    _lossBegan = null;
+  }
+
+  void _recordPersistedVitals(String ring, SyncResult batch, int binding) {
+    if (!_inboxMetrics.contains(batch.type) || _coverageRing != ring.toLowerCase() ||
+        binding != _historyBinding || _disposed || _userDisconnected || _otaLocked) {
+      return;
+    }
+    final known = _periodic.known.contains(batch.type);
+    final times = store.vitalSampleTimes(batch);
+    _periodic.saved(batch.type, times);
+    final request = batch.requestId ?? (batch.batchId == null ? _activeHistoryRequestId : null);
+    if (times.isNotEmpty && request != null && request == _latestHistoryRequest &&
+        _latestHistoryLink == _connectionEpoch) {
+      _committedReply.add(batch.type);
+      _periodic.answered(batch.type);
+    }
+    if (known && !_periodic.pending.contains(batch.type)) {
+      _log.note(Observation.historyGapRecovered, kind: batch.type);
+    }
+  }
+
+  void _noteLoss() {
+    if (_lossBegan != null || _userDisconnected || _otaLocked || _coverageRing == null) return;
+    _lossBegan = historyNow().toUtc();
+    unawaited(_saveCoverage());
+  }
+
+  void _recognizeGapAfterReconnect() {
+    final lost = _lossBegan;
+    _lossBegan = null;
+    if (lost == null) return;
+    _periodic.reconnect(lost, historyNow().toUtc());
+    unawaited(_saveCoverage());
+    for (final kind in _periodic.known) {
+      _log.note(Observation.historyGapOpen, kind: kind);
+    }
+    for (final kind in _periodic.unverified) {
+      _log.note(Observation.historyGapUnverified, kind: kind);
+    }
+  }
   Timer? _recoveryTimer;
   bool get recovering => _recovering;
   bool _disposed = false;
@@ -150,6 +299,7 @@ class RwfitSession extends ChangeNotifier {
 
   void _invalidateReadyLink() {
     if (capabilities == null) return;
+    _noteLoss();
     _connectionEpoch++;
     capabilities = null;
     _clearBatteryLink();
@@ -204,6 +354,17 @@ class RwfitSession extends ChangeNotifier {
         ConnectState.connecting => Observation.connecting,
         ConnectState.failed => Observation.linkFailed,
       });
+      if (state == ConnectState.disconnected) {
+        if (event.reason == 'authFailed') {
+          _authenticationBlocked = true;
+          _recoveryTimer?.cancel();
+          _recoveryTimer = null;
+          _log.note(Observation.sdkAuthenticationFailed);
+        } else {
+          _log.note(event.reason == 'sdkManual'
+              ? Observation.sdkManualDisconnect : Observation.sdkDisconnectUnknown);
+        }
+      }
       if (state == ConnectState.disconnected || state == ConnectState.failed) {
         _log.note(Observation.unobserved);
       }
@@ -220,7 +381,15 @@ class RwfitSession extends ChangeNotifier {
         final failure = StateError(event.reason ?? 'Device disconnected');
         if (_readyWaiter?.isCompleted == false) _readyWaiter!.completeError(failure);
         if (_operation?.isCompleted == false) _operation!.completeError(failure);
-        if (wasConnected && !_connecting) _scheduleRecovery();
+        if (wasConnected) {
+          // A brief menu between drops must not replenish the retry budget.
+          if ((_readyDuration?.elapsed ?? Duration.zero) >= const Duration(seconds: 30)) {
+            _recoveryAttempts = 0;
+          }
+          _readyDuration = null;
+          _noteLoss();
+        }
+        if (!_connecting) _scheduleRecovery();
       }
       _changed();
     }, onError: _recordError));
@@ -236,17 +405,38 @@ class RwfitSession extends ChangeNotifier {
         if (_differentPeer(current, menu.uuid, menu.mac)) _invalidateReadyLink();
         return;
       }
+      final ring = identity(current).toLowerCase();
+      if (_coverageRing != ring) _resetCoverage(ring);
       capabilities = menu;
+      _hadVerifiedLink = true;
       state = ConnectState.connected;
+      if (!wasReady) _recognizeGapAfterReconnect();
       _log.note(Observation.menu, ready: ready);
       if (_readyWaiter?.isCompleted == false) _readyWaiter!.complete();
       _changed();
-      if (!wasReady && !_connecting) _scheduleBatteryRefresh();
+      if (!wasReady) {
+        _readyDuration = Stopwatch()..start();
+        _authenticationBlocked = false;
+        _recoveryTimer?.cancel();
+        _recoveryTimer = null;
+        if (!_connecting) _scheduleBatteryRefresh();
+        if (_appForeground) unawaited(_drainHistoryInbox());
+      }
     }, onError: _recordError));
     // The vendor push has no peer identifier. Use it as a refresh hint,
     // never as a reading for whichever ring happens to be connected now.
     _subscriptions.add(_sdk.onBatteryChanged.listen((_) {
-      if (_batteryReading == null) _scheduleBatteryRefresh();
+      if (_batteryReading != null || !ready || _otaLocked || busy) return;
+      if (_appForeground) {
+        _scheduleBatteryRefresh();
+        return;
+      }
+      final now = DateTime.now();
+      if (_lastBatteryPushRead case final last?) {
+        if (now.difference(last) < const Duration(seconds: 5)) return;
+      }
+      _lastBatteryPushRead = now;
+      unawaited(_readBattery(fromVerifiedLinkPush: true));
     }, onError: _recordError));
     _subscriptions.add(_sdk.onTouchEvent.listen((event) {
       if (_otaLocked) return;
@@ -256,40 +446,102 @@ class RwfitSession extends ChangeNotifier {
     }, onError: _recordError));
     _subscriptions.add(_sdk.onRealtimeData.listen((data) {
       if (!_measureArmed || _measurement == null || _operation?.isCompleted != false) return;
-      final expected = {
-        RealtimeMetric.hr: HealthType.hr, RealtimeMetric.bloodOxy: HealthType.bloodOxy,
-        RealtimeMetric.hrv: HealthType.hrv, RealtimeMetric.pressure: HealthType.pressure,
-        RealtimeMetric.bloodSugar: HealthType.bloodSugar,
-        RealtimeMetric.bloodPressure: HealthType.bloodBp,
-        RealtimeMetric.temperature: HealthType.temperature,
-      }[_measurement];
+      final expected = _manualType(_measurement);
       if (data.type != expected || !data.value.isFinite || data.value <= 0 ||
-          ((data.type == HealthType.bloodOxy || data.type == HealthType.pressure) && data.value > 100)) return;
+          ((data.type == HealthType.bloodOxy || data.type == HealthType.pressure) && data.value > 100)) {
+        return;
+      }
       if (latestMeasurement == null) {
         _log.note(Observation.manualSample, kind: _measurement?.name, manual: true);
       }
       latestMeasurement = data;
-      if (_measureFinished) _operation!.complete();
+      if (_measureFinished) {
+        _manualTerminalGrace?.cancel();
+        _operation!.complete();
+      }
       _changed();
+    }, onError: _recordError));
+    _subscriptions.add(_sdk.onRealtimeMeasureStarted.listen((type) {
+      if (!_measureArmed || _measurement == null ||
+          _operation?.isCompleted != false || type != _manualType(_measurement)) return;
+      _log.note(Observation.manualDeviceStarted, kind: _measurement?.name, manual: true);
     }, onError: _recordError));
     _subscriptions.add(_sdk.onRealtimeMeasureComplete.listen((result) {
       if (!_measureArmed || _measurement == null || _operation?.isCompleted != false) return;
+      if (result.type != null && result.type != _manualType(_measurement)) return;
+      // The error terminal must be observed even if it arrives before a first
+      // sample. Previously only a successful terminal or NotWorn was logged.
+      _log.note(Observation.manualSdkTerminal, kind: _measurement?.name,
+          manual: true, sdkSuccess: result.reportedSuccess,
+          typedMetric: result.type != null,
+          sdkCode: result.reportedCode);
       if (!result.isSuccess) {
-        _operation!.completeError(StateError('측정이 완료되지 않았습니다 (SDK ${result.errorCode}).'));
+        if (result.linkUnavailable) {
+          // Preserve uncertainty in this interval, then use the existing
+          // bounded saved-ring recovery after the measurement lock is free.
+          _noteLoss();
+          _requiresReconnect = true;
+        }
+        if (result.notWorn) {
+          _log.note(Observation.manualNotWorn, kind: _measurement?.name, manual: true);
+        }
+        _operation!.completeError(_ManualMeasurementError(
+            result.notWorn ? ManualFailureReason.sdkNotWorn
+                : result.linkUnavailable ? ManualFailureReason.linkChanged
+                : ManualFailureReason.sdkTerminalFailure,
+            result.notWorn
+            ? '스마트링이 착용되지 않은 것으로 감지했어요. 링을 다시 맞춰 끼우고 측정해 주세요.'
+            : result.reportedCode != null
+                ? '스마트링이 측정을 종료했지만 완료하지 못했습니다 (SDK ${result.reportedCode}).'
+                : '스마트링이 측정을 종료했지만 완료하지 못했습니다.',
+            sdkCode: result.reportedCode));
         _changed();
         return;
       }
       _log.note(Observation.manualTerminal, kind: _measurement?.name, manual: true);
       _measureFinished = true;
-      // iOS completion contains neither a metric nor a success value.
-      // Never persist without a valid sample of the requested metric.
+      // Even a successful SDK status cannot replace a valid sample.
       if (latestMeasurement != null) {
         _operation!.complete();
         _changed();
+      } else if (defaultTargetPlatform == TargetPlatform.iOS &&
+          _manualTerminalGrace == null) {
+        final operation = _operation;
+        final epoch = _connectionEpoch;
+        _manualTerminalGrace = Timer(_manualSampleGrace, () {
+          _manualTerminalGrace = null;
+          if (!_measureArmed || !identical(operation, _operation) ||
+              epoch != _connectionEpoch || operation?.isCompleted != false) {
+            return;
+          }
+          _log.note(Observation.manualEndedWithoutSample,
+              kind: _measurement?.name, manual: true);
+          operation!.completeError(_ManualMeasurementError(
+              ManualFailureReason.terminalWithoutSample,
+              '스마트링이 측정을 종료했지만 측정값을 보내지 않았어요. 착용 상태를 확인한 뒤 다시 측정해 주세요.'));
+        });
       }
     }, onError: _recordError));
     _subscriptions.add(_sdk.onSyncResult.listen((result) {
-      if (!syncing || _operation?.isCompleted != false) {
+      final active = syncing && _operation?.isCompleted == false;
+      final id = device == null ? '' : identity(device!);
+      final source = result.sourceRing;
+      final tagged = source != null && result.batchId != null;
+      if (tagged) {
+        final queued = _storeInboxBatch(result);
+        if (active && result.requestId != null && result.requestId == _activeHistoryRequestId &&
+            source.toLowerCase() == id.toLowerCase() && queued != null) {
+          final kind = RingDiagnostics.metric(result.type);
+          if (store.observeResponse(result) > 0) _observed.add(kind);
+          _writes = Future.wait<void>([_writes, queued.then<void>((ok) {
+            if (!ok) _writeError = StateError('History batch commit or acknowledgement failed');
+          })]).then((_) {});
+          history.add(result);
+        }
+        return;
+      }
+      if (!active || _userDisconnected || _otaLocked || source != null ||
+          (result.requestId != null && result.requestId != _activeHistoryRequestId)) {
         _log.note(Observation.ignoredResponse, kind: result.type, records: result.data.length);
         return;
       }
@@ -298,9 +550,17 @@ class RwfitSession extends ChangeNotifier {
         final count = store.observeResponse(result);
         if (count > 0) _observed.add(kind);
       }
-      final id = device == null ? '' : identity(device!);
       if (id.isEmpty) { _recordError(StateError('Missing device identity')); return; }
-      _writes = _writes.then((_) => store.save(id, result)).catchError((Object e) {
+      final binding = _historyBinding;
+      final link = _connectionEpoch;
+      _writes = _writes.then((_) async {
+        if (binding != _historyBinding || link != _connectionEpoch || _userDisconnected || _otaLocked) return;
+        await store.save(id, result);
+        if (link == _connectionEpoch) {
+          _recordPersistedVitals(id, result, binding);
+          await _saveCoverage();
+        }
+      }).catchError((Object e) {
         _log.note(Observation.saveFailed, kind: result.type);
         _writeError = e;
         _recordError(e);
@@ -308,14 +568,17 @@ class RwfitSession extends ChangeNotifier {
       history.add(result);
       _changed();
     }, onError: _recordError));
-    _subscriptions.add(_sdk.onSyncFinish.listen((_) {
-      if (syncing && _operation?.isCompleted == false) {
+    _subscriptions.add(_sdk.onSyncFinishWithRequest.listen((requestId) {
+      if (syncing && _operation?.isCompleted == false &&
+          (requestId == null || requestId == _activeHistoryRequestId)) {
         _log.note(Observation.historyFinish);
         _operation!.complete();
       }
     }, onError: _recordError));
     _subscriptions.add(_sdk.onSyncError.listen((failure) {
-      if (syncing && _operation?.isCompleted == false) {
+      final requestId = failure['requestId'];
+      if (syncing && _operation?.isCompleted == false &&
+          (requestId == null || requestId == _activeHistoryRequestId)) {
         _log.note(Observation.historyError);
         _operation!.completeError(StateError('History synchronization failed: $failure'));
       }
@@ -453,6 +716,94 @@ class RwfitSession extends ChangeNotifier {
     }
   }
 
+  Future<void> _setNativeBackgroundRecovery(bool enabled) async {
+    if (_initializing == null) return;
+    final saved = savedDevice;
+    final allowed = enabled && !_authenticationBlocked && saved != null && !_disposed && !_userDisconnected &&
+        !_otaLocked && _pickerDepth == 0 && _recoverEnabled &&
+        RingSessionArbiter.instance.backgroundOpsAllowed;
+    try {
+      await _sdk.setBackgroundRecovery(allowed, allowed ? saved : null);
+    } catch (_) {
+      // Older/unsupported transports stay on the bounded foreground fallback.
+    }
+  }
+
+  static const _inboxMetrics = {'hr', 'bo', 'pressure'};
+  static const _inboxTypes = {'step', 'sleep', 'hr', 'bo', 'pressure', 'hrv', 'bp', 'bloodSugar', 'temp', 'muslimCount'};
+
+  Future<bool>? _storeInboxBatch(SyncResult batch) {
+    final source = batch.sourceRing;
+    final batchId = batch.batchId;
+    final owner = savedDevice ?? device;
+    if (_disposed || _userDisconnected || _otaLocked || owner == null ||
+        !_inboxTypes.contains(batch.type) || source == null || source.isEmpty ||
+        batchId == null || batchId.isEmpty ||
+        (device != null && source.toLowerCase() != identity(device!).toLowerCase()) ||
+        source.toLowerCase() != identity(owner).toLowerCase()) {
+      return null;
+    }
+    final id = identity(owner);
+    final binding = _historyBinding;
+    final key = (binding, batchId);
+    // A live result may race a replay of exactly the same native batch.
+    // Both owners must wait for the same commit, even after syncFinish.
+    return _inboxWrites.putIfAbsent(key, () async {
+      try {
+        // Validation and two existing deduplication layers run in the store.
+        final vital = _inboxMetrics.contains(batch.type);
+        final count = vital ? store.vitalSampleTimes(batch).length : batch.data.length;
+        if (count > 0) {
+          await store.save(id, batch);
+          if (binding != _historyBinding || _disposed || _userDisconnected || _otaLocked) return false;
+          _recordPersistedVitals(id, batch, binding);
+          if (!await _saveCoverage() || binding != _historyBinding ||
+              _disposed || _userDisconnected || _otaLocked) {
+            return false;
+          }
+          _historyRevision++;
+          _log.note(Observation.bufferedHistorySaved, kind: batch.type, records: count);
+          _changed();
+        } else {
+          _log.note(Observation.bufferedHistoryRejected, kind: batch.type);
+        }
+        await _sdk.acknowledgeHistoryBatch(batchId);
+        return true;
+      } catch (e) {
+        _log.note(Observation.saveFailed, kind: batch.type);
+        if (binding == _historyBinding && !_disposed) _recordError(e);
+        return false;
+      } finally {
+        _inboxWrites.remove(key);
+      }
+    });
+  }
+
+  Future<bool> _drainHistoryInbox() {
+    if (_disposed || _userDisconnected || _otaLocked || (savedDevice ?? device) == null) {
+      return Future.value(true);
+    }
+    final binding = _historyBinding;
+    return _drainingInbox ??= _replayInbox(binding).whenComplete(() => _drainingInbox = null);
+  }
+
+  Future<bool> _replayInbox(int binding) async {
+    var ok = true;
+    try {
+      for (final batch in await _sdk.pendingHistoryBatches()) {
+        if (binding != _historyBinding || _disposed || _userDisconnected || _otaLocked) return false;
+        final queued = _storeInboxBatch(batch);
+        if (queued != null && !await queued) ok = false;
+      }
+    } on MissingPluginException {
+      // Older transport without a persistent inbox.
+    } catch (_) {
+      _log.note(Observation.saveFailed);
+      return false;
+    }
+    return ok;
+  }
+
   void setForeground(bool value) {
     final resumed = value && !_appForeground;
     if (value != _appForeground) {
@@ -461,20 +812,34 @@ class RwfitSession extends ChangeNotifier {
     }
     _appForeground = value;
     if (!value) {
+      _stopWaitingForRelease();
       _recoveryTimer?.cancel();
       _recoveryTimer = null;
       _batteryRefreshTimer?.cancel();
       _batteryRefreshTimer = null;
+      unawaited(_setNativeBackgroundRecovery(true));
       if (_measurementWaitingForHistory) _changed();
-    } else if (!connected) {
-      restoreSavedConnectionOnLaunch();
-      _scheduleRecovery();
-    } else if (resumed) {
-      _scheduleBatteryRefresh();
+    } else {
+      unawaited(_setNativeBackgroundRecovery(false));
+      if (resumed) {
+        _recoveryAttempts = 0;
+        if (!_hadVerifiedLink && !_launchRecoveryActive) _launchRecoveryStarted = false;
+        unawaited(_drainHistoryInbox());
+      }
+      if (!ready) {
+        restoreSavedConnectionOnLaunch();
+        _scheduleRecovery();
+      } else if (resumed) {
+        _scheduleBatteryRefresh();
+      }
     }
   }
 
   void _clearBatteryLink() {
+    final chargingLink = _chargingLink;
+    _chargingLink = null;
+    _lastBatteryPushRead = null;
+    if (chargingLink != null) unawaited(_chargingStatus.disconnect(chargingLink));
     _batteryRefreshTimer?.cancel();
     _batteryRefreshTimer = null;
     battery = null;
@@ -506,26 +871,35 @@ class RwfitSession extends ChangeNotifier {
     schedule();
   }
 
-  Future<void> _readBattery() {
+  Future<void> _readBattery({bool fromVerifiedLinkPush = false}) {
     final existing = _batteryReading;
     if (existing != null) return existing;
     final link = device;
-    if (link == null || !ready || !_appForeground || _userDisconnected) {
+    if (link == null || !ready || (!_appForeground && !fromVerifiedLinkPush) || _userDisconnected) {
       return Future.value();
     }
     final epoch = _connectionEpoch;
     return _batteryReading = Future<void>.microtask(() async {
       try {
-        if (_disposed || !_appForeground || _userDisconnected || !ready ||
+        if (_disposed || (!_appForeground && !fromVerifiedLinkPush) || _userDisconnected || !ready ||
             epoch != _connectionEpoch || !identical(link, device)) {
           return;
         }
-        final power = await _sdk.getPower().timeout(const Duration(seconds: 5));
-        if (_disposed || !_appForeground || _userDisconnected || !ready ||
-            epoch != _connectionEpoch || !identical(link, device) ||
-            power < 0 || power > 100) {
+        final result = await _sdk.readBatteryStatus().timeout(const Duration(seconds: 5));
+        final power = result.power;
+        if (_disposed || (!_appForeground && !fromVerifiedLinkPush) || _userDisconnected || !ready ||
+            epoch != _connectionEpoch || !identical(link, device)) {
           return;
         }
+        final oldChargingLink = _chargingLink;
+        final chargingLink = oldChargingLink ?? '${identity(link)}:$epoch';
+        if (oldChargingLink == null) {
+          _chargingLink = chargingLink;
+          unawaited(_chargingStatus.attach(chargingLink));
+        }
+        unawaited(_chargingStatus.observe(link: chargingLink, isCharging: result.charging,
+          battery: power, ringName: link.name));
+        if (power == null) return;
         battery = power;
         unawaited(BatteryNotificationService.onBatteryLevel(power,
           ring: identity(link), stillConnected: () => !_disposed &&
@@ -547,17 +921,49 @@ class RwfitSession extends ChangeNotifier {
     });
   }
 
+  bool get _canRetryKnownRing =>
+      !_otaLocked && !_disposed && !_authenticationBlocked && _appForeground && _recoverEnabled && _hadVerifiedLink &&
+      !_userDisconnected && _pickerDepth == 0 && !ready && savedDevice != null;
+
+  bool _recoveryDeferred = false;
+
+  bool get _recoveryBlocked => busy || _connecting || scanInProgress ||
+      !RingSessionArbiter.instance.backgroundOpsAllowed;
+
+  void _stopWaitingForRelease() {
+    if (!_recoveryDeferred) return;
+    _recoveryDeferred = false;
+    removeListener(_resumeAfterRelease);
+    RingSessionArbiter.instance.removeListener(_resumeAfterRelease);
+  }
+
+  void _resumeAfterRelease() {
+    if (!_recoveryDeferred || (_canRetryKnownRing && _recoveryBlocked)) return;
+    _stopWaitingForRelease();
+    _scheduleRecovery();
+  }
+
   void _scheduleRecovery() {
-    if (_otaLocked || _disposed || !_appForeground || !_recoverEnabled || _recovering ||
-        _recoverySpent || _pickerDepth > 0 || _recoveryTimer != null || savedDevice == null) return;
-    _recoveryTimer = Timer(const Duration(seconds: 2), () {
+    if (!_canRetryKnownRing || _recovering || _recoveryTimer != null ||
+        _recoveryAttempts >= _recoveryDelays.length) {
+      return;
+    }
+    if (_recoveryBlocked) {
+      // A long prayer or measurement must not keep waking a polling timer.
+      if (!_recoveryDeferred) {
+        _recoveryDeferred = true;
+        addListener(_resumeAfterRelease);
+        RingSessionArbiter.instance.addListener(_resumeAfterRelease);
+      }
+      return;
+    }
+    _stopWaitingForRelease();
+    final wait = _recoveryDelays[_recoveryAttempts];
+    _recoveryTimer = Timer(Duration(seconds: wait), () {
       _recoveryTimer = null;
-      if (_otaLocked || _disposed || _pickerDepth > 0 || !_appForeground || !_recoverEnabled || connected) return;
-      if (busy || _connecting || scanning || _scanStarting ||
-          !RingSessionArbiter.instance.backgroundOpsAllowed) {
-        // Do not retry forever while another feature owns the transport.
-        _recoverySpent = true;
-        debugPrint('[RWFIT_LINK] recovery skipped; another operation is active');
+      if (!_canRetryKnownRing) return;
+      if (_recoveryBlocked) {
+        _scheduleRecovery();
         return;
       }
       unawaited(_recoverOnce());
@@ -566,21 +972,22 @@ class RwfitSession extends ChangeNotifier {
 
   Future<void> _recoverOnce() async {
     final saved = savedDevice;
-    if (saved == null) return;
-    _recoverySpent = true;
+    if (saved == null || !_canRetryKnownRing || _connecting || busy) return;
+    _recoveryAttempts++;
     _recovering = true;
     _changed();
     try {
-      // The SDK may already have recovered on its own.
-      if (!await _sdk.isConnected() && _pickerDepth == 0 && _recoverEnabled && _appForeground && !_disposed) {
-        debugPrint('[RWFIT_LINK] one foreground recovery attempt');
-        await _connect(saved, reconnect: true);
+      // Reinitialize only the saved SDK session. Never issue a disconnect to
+      // tear down a link that recovered while we were waiting.
+      if (_canRetryKnownRing && identical(saved, savedDevice)) {
+        await _connect(saved, reconnect: true, fromColdLaunch: true);
       }
     } catch (e) {
       debugPrint('[RWFIT_LINK] recovery failed: ${e is RwfitException ? e.code : e.runtimeType}');
     } finally {
       _recovering = false;
       _changed();
+      if (!ready) _scheduleRecovery();
     }
   }
 
@@ -632,7 +1039,7 @@ class RwfitSession extends ChangeNotifier {
       }
     }
     if (canStart?.call() == false || _disposed) return;
-    _recoverySpent = false;
+    _recoveryAttempts = 0;
     await _connect(
       target,
       reconnect: reconnect,
@@ -666,7 +1073,8 @@ class RwfitSession extends ChangeNotifier {
     }
     void checkColdLaunch() {
       if (fromColdLaunch &&
-          (_disposed || _userDisconnected || !_appForeground || _pickerDepth > 0)) {
+          (_disposed || _userDisconnected || !_appForeground || _otaLocked || _pickerDepth > 0 ||
+              !RingSessionArbiter.instance.backgroundOpsAllowed)) {
         throw StateError('Saved ring recovery was interrupted.');
       }
     }
@@ -766,7 +1174,7 @@ class RwfitSession extends ChangeNotifier {
   /// Reopen an app-local SDK session, even if the OS still lists the ring.
   void restoreSavedConnectionOnLaunch() {
     final saved = savedDevice;
-    if (_launchRecoveryStarted || _disposed || _userDisconnected ||
+    if (_launchRecoveryStarted || _disposed || _userDisconnected || _authenticationBlocked ||
         !_appForeground || _otaLocked || ready || _connecting || _recovering ||
         busy || scanInProgress || _pickerDepth > 0 || saved == null ||
         identity(saved).trim().isEmpty) {
@@ -780,6 +1188,7 @@ class RwfitSession extends ChangeNotifier {
     }).whenComplete(() {
       _launchRecoveryActive = false;
       _changed();
+      if (!ready) _scheduleRecovery();
     }));
   }
 
@@ -792,6 +1201,13 @@ class RwfitSession extends ChangeNotifier {
       try { savedDevice = BleDevice.fromMap(jsonDecode(encoded) as Map); }
       catch (_) { savedDevice = null; }
     }
+    _recoverEnabled = savedDevice != null && !_userDisconnected;
+    if (_recoverEnabled) {
+      // Replay durable records even when no Bluetooth connection is available.
+      _resetCoverage(identity(savedDevice!).toLowerCase());
+      await _restoreCoverage(savedDevice!);
+      await _drainHistoryInbox();
+    }
     _changed();
   }
   Future<void> reconnectSaved() async {
@@ -803,7 +1219,7 @@ class RwfitSession extends ChangeNotifier {
       return;
     }
     // Keep the complete object for native Android reconnect and iOS identity.
-    _recoverySpent = false;
+    _recoveryAttempts = 0;
     await _connect(saved, reconnect: true);
   }
   Future<void> forgetBinding() async {
@@ -851,6 +1267,43 @@ class RwfitSession extends ChangeNotifier {
           _changed();
         });
   }
+  // Refreshing vital history must not depend on opening the settings screen.
+  // Probe only unverified gaps on the same ready link, with strictly read-only
+  // commands and bounded retries. No default cadence is assumed or written.
+  Future<void> _probeUnverifiedSchedule(int link) async {
+    final unknown = _periodic.missingSettings;
+    if (!_appForeground || unknown.isEmpty) return;
+    final stamp = historyNow().toUtc();
+    final prior = _lastRecoveryScheduleProbe;
+    if (_lastRecoveryScheduleLink == link && prior != null &&
+        stamp.difference(prior) < const Duration(minutes: 2)) {
+      return;
+    }
+    _lastRecoveryScheduleLink = link;
+    _lastRecoveryScheduleProbe = stamp;
+    bool sameLink() => !_disposed && !_userDisconnected && !_otaLocked &&
+        _appForeground && ready && _connectionEpoch == link;
+    for (final kind in unknown) {
+      if (!sameLink()) break;
+      _log.note(Observation.settingsRead, kind: kind);
+      try {
+        final config = await _readTimed(kind).timeout(const Duration(seconds: 3));
+        if (!sameLink()) break;
+        _periodic.configure(kind, config);
+        _log.note(Observation.settingsReply,
+            kind: kind, on: config.isOpen, minutes: config.duration);
+      } on TimeoutException {
+        // There is no SDK cancellation for this command. Do not pile another
+        // command onto the same link while the original read may be finishing.
+        _log.note(Observation.settingsFailed, kind: kind);
+        break;
+      } catch (_) {
+        _log.note(Observation.settingsFailed, kind: kind);
+      }
+    }
+    if (sameLink()) await _saveCoverage();
+  }
+
   static const defaultMonitoringMinutes = 60;
   static const heartRateIntervals = [30, 60];
 
@@ -885,7 +1338,10 @@ class RwfitSession extends ChangeNotifier {
     }
     _changed();
     try {
-      return await action(checkLink, 'rwfit.hr-interval.v1.${identity(current)}');
+      final value = await action(checkLink, 'rwfit.hr-interval.v1.${identity(current)}');
+      await _saveCoverage();
+      checkLink();
+      return value;
     } catch (_) {
       _log.note(Observation.settingsFailed);
       rethrow;
@@ -896,15 +1352,22 @@ class RwfitSession extends ChangeNotifier {
   }
 
   Future<TimedConfig> _applyTimed(
-    String kind, int minutes, void Function() checkLink, {bool? enabled}
+    String kind, int? minutes, void Function() checkLink, {bool? enabled}
   ) async {
     checkLink();
     _log.note(Observation.settingsRead, kind: kind);
     final before = await _readTimed(kind);
     _log.note(Observation.settingsReply, kind: kind, on: before.isOpen, minutes: before.duration);
     checkLink();
-    final next = before.copyWith(duration: minutes, isOpen: enabled);
-    if (before.duration == minutes && before.isOpen == next.isOpen) return before;
+    final interval = minutes ?? before.duration;
+    if (interval < 5 || interval > 1440) {
+      throw StateError('스마트링의 기존 자동 측정 간격을 확인하지 못했습니다.');
+    }
+    final next = before.copyWith(duration: interval, isOpen: enabled);
+    if (before.duration == interval && before.isOpen == next.isOpen) {
+      _periodic.configure(kind, before);
+      return before;
+    }
     _log.note(Observation.settingsWrite, kind: kind, on: next.isOpen, minutes: next.duration);
     await _writeTimed(kind, next);
     checkLink();
@@ -912,24 +1375,19 @@ class RwfitSession extends ChangeNotifier {
     final actual = await _readTimed(kind);
     _log.note(Observation.settingsReply, kind: kind, on: actual.isOpen, minutes: actual.duration);
     checkLink();
-    if (actual.duration != minutes || actual.isOpen != next.isOpen) {
+    _periodic.configure(kind, actual);
+    if (actual.duration != interval || actual.isOpen != next.isOpen) {
       _log.note(Observation.settingsMismatch, kind: kind);
       throw StateError('스마트링이 요청한 설정을 적용하지 않았습니다. 장치 설정을 다시 읽어 주세요.');
     }
     return actual;
   }
 
-  int _desiredHeartRateMinutes(SharedPreferences prefs, String key) {
-    final stored = prefs.getInt(key);
-    return heartRateIntervals.contains(stored) ? stored! : defaultMonitoringMinutes;
-  }
-
   Future<TimedConfig> setMonitoring(String kind, bool enabled) =>
-      _monitoringCommand((checkLink, key) async {
-        final prefs = await SharedPreferences.getInstance();
-        final minutes = kind == 'hr'
-            ? _desiredHeartRateMinutes(prefs, key) : defaultMonitoringMinutes;
-        return _applyTimed(kind, minutes, checkLink, enabled: enabled);
+      _monitoringCommand((checkLink, _) async {
+        // A switch changes only enablement. The ring is the authority for its
+        // interval, including on a phone that has never changed this setting.
+        return _applyTimed(kind, null, checkLink, enabled: enabled);
       });
 
   Future<TimedConfig> setHeartRateMonitoringInterval(int minutes) {
@@ -953,6 +1411,7 @@ class RwfitSession extends ChangeNotifier {
           try {
             final actual = await _readTimed(kind);
             checkLink();
+            _periodic.configure(kind, actual);
             values[kind] = actual;
             _log.note(Observation.settingsReply,
                 kind: kind, on: actual.isOpen, minutes: actual.duration);
@@ -972,6 +1431,17 @@ class RwfitSession extends ChangeNotifier {
     _operation = Completer<void>();
     _changed();
   }
+  static HealthType? _manualType(RealtimeMetric? metric) => switch (metric) {
+    RealtimeMetric.hr => HealthType.hr,
+    RealtimeMetric.bloodOxy => HealthType.bloodOxy,
+    RealtimeMetric.hrv => HealthType.hrv,
+    RealtimeMetric.pressure => HealthType.pressure,
+    RealtimeMetric.bloodSugar => HealthType.bloodSugar,
+    RealtimeMetric.bloodPressure => HealthType.bloodBp,
+    RealtimeMetric.temperature => HealthType.temperature,
+    null => null,
+  };
+
   Future<void> measure(RealtimeMetric metric) async {
     final arbiter = RingSessionArbiter.instance;
     if (!arbiter.backgroundOpsAllowed) {
@@ -988,11 +1458,14 @@ class RwfitSession extends ChangeNotifier {
     latestMeasurement = null;
     debugPrint('[RWFIT_MEASURE] start ${metric.name}');
     _log.note(Observation.manualStart, kind: metric.name, manual: true);
+    var acknowledged = false;
+    var saving = false;
     final terminal = _operation!.future.timeout(const Duration(seconds: 80));
     try {
       await Future.wait<void>([
         _sdk.startRealtimeMeasure(metric).timeout(const Duration(seconds: 10)).then((_) {
           if (identical(operation, _operation) && _measureArmed && epoch == _connectionEpoch && _measurement == metric) {
+            acknowledged = true;
             _log.note(Observation.manualAck, kind: metric.name, manual: true);
           }
         }),
@@ -1009,17 +1482,32 @@ class RwfitSession extends ChangeNotifier {
         HealthType.pressure => ('pressure', 'pressure'),
         _ => (measured.type?.name ?? 'unknown', 'value'),
       };
+      saving = true;
       await store.save(identity(current), SyncResult(type: shape.$1, data: [
         {'items': [{'time': measured.timestampSec, shape.$2: measured.value}], 'source': 'realtime'}
       ]));
       _log.note(Observation.manualComplete, kind: metric.name, manual: true);
       debugPrint('[RWFIT_MEASURE] sample accepted ${metric.name}');
     } catch (e) {
-      _log.note(Observation.manualFailed, kind: metric.name, manual: true);
-      debugPrint('[RWFIT_MEASURE] failed ${metric.name}: ${e is RwfitException ? e.code : e.runtimeType}');
+      final reason = e is _ManualMeasurementError
+          ? e.reason
+          : (epoch != _connectionEpoch || !connected)
+              ? ManualFailureReason.linkChanged
+              : saving
+                  ? ManualFailureReason.localSaveFailed
+                  : e is TimeoutException
+                      ? (acknowledged ? ManualFailureReason.terminalTimeout : ManualFailureReason.startAckTimeout)
+                      : !acknowledged ? ManualFailureReason.startRejected : ManualFailureReason.unknown;
+      _log.note(Observation.manualFailed, kind: metric.name, manual: true,
+          manualFailure: reason, sdkCode: e is _ManualMeasurementError
+              ? e.sdkCode : e is RwfitException ? e.code : null);
+      // No health value, raw SDK payload or free-form error text in diagnostics.
+      debugPrint('[RWFIT_MEASURE] failed ${metric.name}: ${reason.name}');
       _recordError(e);
       rethrow;
     } finally {
+      _manualTerminalGrace?.cancel();
+      _manualTerminalGrace = null;
       _measureArmed = false;
       _measurement = null;
       if (_operation?.isCompleted == false) _operation!.complete();
@@ -1037,12 +1525,18 @@ class RwfitSession extends ChangeNotifier {
         }
       } catch (e) {
         _log.note(Observation.stopFailed, kind: metric.name, manual: true);
-        if (connected && epoch == _connectionEpoch) _requiresReconnect = true;
+        if (connected && epoch == _connectionEpoch) {
+          _noteLoss();
+          _requiresReconnect = true;
+        }
         _recordError(e);
       } finally {
         busy = false;
         arbiter.exitToBackground();
         _changed();
+        // Previously failed stop could leave ready=false but no new native
+        // disconnect event to arm the existing recovery timer.
+        if (!ready) _scheduleRecovery();
       }
     }
   }
@@ -1055,6 +1549,7 @@ class RwfitSession extends ChangeNotifier {
     syncing = true;
     final trace = _log.generation;
     _observed.clear();
+    _lastHistoryMetrics = const {};
     _log.note(Observation.syncBegin, ready: ready, linked: connected, foreground: _appForeground);
     syncError = null;
     history.clear();
@@ -1062,15 +1557,24 @@ class RwfitSession extends ChangeNotifier {
     final epoch = _connectionEpoch;
     final operation = _operation;
     final terminal = _operation!.future.timeout(const Duration(minutes: 3));
+    final requestId = '${DateTime.now().microsecondsSinceEpoch}-${++_nextHistoryRequest}';
+    _activeHistoryRequestId = requestId;
+    _latestHistoryRequest = requestId;
+    _latestHistoryLink = epoch;
+    _committedReply.clear();
     _changed();
     try {
       await Future.wait<void>([
         () async {
           // Confirm storage before asking SDK for potentially destructive sync.
           await store.prepare();
-          if (!ready) throw StateError('스마트링 연결이 변경되었습니다.');
+          if (!await _drainHistoryInbox()) throw StateError('Local history replay failed');
+          if (epoch != _connectionEpoch || !identical(operation, _operation) ||
+              operation?.isCompleted != false || _userDisconnected || _otaLocked || !ready) {
+            throw StateError('스마트링 연결이 변경되었습니다.');
+          }
           _log.note(Observation.historyRequest);
-          await _sdk.syncAllHealthData();
+          await _sdk.syncAllHealthData(requestId: requestId);
           if (identical(operation, _operation)) _log.note(Observation.historyAck);
         }(),
         terminal,
@@ -1080,15 +1584,37 @@ class RwfitSession extends ChangeNotifier {
       if (!ready || epoch != _connectionEpoch) {
         throw StateError('스마트링 연결이 변경되었습니다.');
       }
+      _lastHistoryMetrics = {
+        for (final kind in RingDiagnostics.metrics)
+          kind: _committedReply.contains(kind)
+              ? HistoryMetricOutcome.persistedResponse
+              : _observed.contains(kind)
+                  ? HistoryMetricOutcome.observedNotCommitted
+                  : HistoryMetricOutcome.noSampleObserved,
+      };
       if (trace != null && trace == _log.generation) {
-        for (final kind in RingDiagnostics.metrics) {
-          if (!_observed.contains(kind)) _log.note(Observation.noSamplesObserved, kind: kind);
+        for (final entry in _lastHistoryMetrics.entries) {
+          if (entry.value == HistoryMetricOutcome.noSampleObserved) {
+            _log.note(Observation.noSamplesObserved, kind: entry.key);
+          }
+          _log.note(Observation.historyMetricOutcome, kind: entry.key, metricOutcome: entry.value);
         }
       }
+      // This is transfer/storage processing completion, not proof of a new
+      // sample or confirmed coverage for every enabled metric.
       _log.note(Observation.syncComplete, records: history.length);
+      await _probeUnverifiedSchedule(epoch);
     } catch (e) {
+      if (epoch == _connectionEpoch && _latestHistoryRequest == requestId &&
+          !_disposed && !_userDisconnected && !_otaLocked) {
+        _periodic.interrupted(_committedReply);
+        await _saveCoverage();
+      }
       _log.note(Observation.syncFailed, timedOut: e is TimeoutException);
-      if (e is TimeoutException && connected) _requiresReconnect = true;
+      if (e is TimeoutException && connected) {
+        _noteLoss();
+        _requiresReconnect = true;
+      }
       syncError = '스마트링 기록을 가져오지 못했습니다.';
       _recordError(e);
       rethrow;
@@ -1096,9 +1622,11 @@ class RwfitSession extends ChangeNotifier {
       await _writes;
       if (_operation?.isCompleted == false) _operation!.complete();
       _operation = null;
+      _activeHistoryRequestId = null;
       syncing = false;
       busy = false;
       _changed();
+      if (!ready) _scheduleRecovery();
     }
   }
   Future<void> disconnect({bool rememberUserChoice = true}) async {
@@ -1115,8 +1643,16 @@ class RwfitSession extends ChangeNotifier {
         : null;
     if (teardown != null) _recentDisconnect = teardown;
     _userDisconnected = true;
+    if (rememberUserChoice && _coverageRing != null) {
+      _periodic.clear();
+      _lossBegan = null;
+      unawaited(_saveCoverage());
+    }
+    _resetCoverage(null);
+    unawaited(_setNativeBackgroundRecovery(false));
     _clearBatteryLink();
     _recoverEnabled = false;
+    _stopWaitingForRelease();
     _recoveryTimer?.cancel();
     _recoveryTimer = null;
     _connectionEpoch++;
@@ -1151,7 +1687,9 @@ class RwfitSession extends ChangeNotifier {
   }
   @override
   void dispose() {
+    _manualTerminalGrace?.cancel();
     _disposed = true;
+    _stopWaitingForRelease();
     _recoveryTimer?.cancel();
     _batteryRefreshTimer?.cancel();
     _batteryNotifyTimer?.cancel();

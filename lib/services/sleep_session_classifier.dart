@@ -69,6 +69,15 @@ class SleepSessionClassifier {
 
   final SleepClassificationPolicy policy;
 
+  /// A daytime, vendor-recorded candidate, not proof of actual sleep.
+  bool isDaytimeCandidate(SleepSessionSpan span) {
+    final minutes = span.durationMinutes;
+    return minutes >= policy.napMinMinutes &&
+        minutes <= policy.napMaxMinutes &&
+        !span.crossesMidnight &&
+        _daytimeOverlapMinutes(span) >= minutes * policy.napDaytimeOverlapRatio;
+  }
+
   /// Classify one session in isolation.
   SleepSessionKind classify(SleepSessionSpan span) =>
       _classifyWithConfidence(span).kind;

@@ -48,6 +48,7 @@ flutter:
     - assets/icons/
     - assets/images/
     - assets/legal/
+    - docs/analysis/config/
     - lib/assets/fonts/NotoSans-OFL.txt
   fonts:
     - family: Picnique Noto Sans

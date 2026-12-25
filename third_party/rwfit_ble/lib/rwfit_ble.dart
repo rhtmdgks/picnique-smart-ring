@@ -75,6 +75,14 @@ class RwfitBle {
 
   Future<int> getPower() async => (await callAsync('getPower'))['power'] as int;
 
+  Future<({int? power, bool? charging})> readBatteryStatus() async {
+    final values = await callAsync('getPower');
+    final power = values['power'];
+    final charging = values['charging'];
+    return (power: power is int && power >= 0 && power <= 100 ? power : null,
+        charging: charging is bool ? charging : null);
+  }
+
   /// 设备电量变化主动推送（与 [getPower] 查询同源）。
   /// 两端均支持；充电状态依赖设备固件，旧固件未返回时 `charging` 恒为 false。
   Stream<BatteryInfo> get onBatteryChanged =>
@@ -173,10 +181,21 @@ class RwfitBle {
   Stream<RealtimeData> get onRealtimeData =>
       onEvent(RwfitEvents.healthData).map(RealtimeData.fromMap);
 
+  /// iOS SDK's actual start notification, distinct from controlOpen ACK.
+  /// Older SDKs/Android may not emit this; its absence is not a failure.
+  Stream<HealthType> get onRealtimeMeasureStarted =>
+      onEvent(RwfitEvents.realtimeMeasureStarted)
+          .map((e) => e['dataType'] is num
+              ? HealthType.fromValue((e['dataType'] as num).toInt())
+              : null)
+          .where((type) => type != null)
+          .cast<HealthType>();
+
   /// 当前单次实时测量完成。应在 [startRealtimeMeasure] 前订阅。
   ///
   /// [RealtimeMeasureResult.isSuccess] 为 false 表示本次测量失败或超时（Android，
-  /// 含 [RealtimeMeasureResult.errorCode]）；iOS 完成通知不区分成功失败，恒为成功。
+  /// 含 [RealtimeMeasureResult.errorCode]）；iOS forwards a typed SDK status
+  /// when available. An untyped finish does not guarantee a valid sample.
   Stream<RealtimeMeasureResult> get onRealtimeMeasureComplete => onEvent(
     RwfitEvents.realtimeMeasureComplete,
   ).map(RealtimeMeasureResult.fromMap);
@@ -432,7 +451,34 @@ class RwfitBle {
 
   // ==================== 数据同步 ====================
 
-  Future<void> syncAllHealthData() => callAsync('syncAllHealthData');
+  Future<void> syncAllHealthData({String? requestId}) => callAsync('syncAllHealthData', {if (requestId != null) 'requestId': requestId});
+
+  Future<void> setBackgroundRecovery(bool enabled, BleDevice? ring) =>
+      callAsync('setBackgroundRecovery', {
+        'enabled': enabled,
+        if (ring != null) ...ring.toMap(),
+      });
+
+  Future<List<SyncResult>> pendingHistoryBatches() async {
+    final rows = (await callAsync('pendingHistoryBatches'))['batches'];
+    final valid = <SyncResult>[];
+    if (rows == null) return valid;
+    for (final row in (rows as List).whereType<Map>()) {
+      // An undecodable batch must not starve later batches. Leave it
+      // unacknowledged, since no durable projection can be established.
+      if (row['data'] is! List) continue;
+      try {
+        valid.add(SyncResult.fromMap(row));
+      } on TypeError {
+        continue;
+      }
+    }
+    return valid;
+  }
+
+  Future<void> acknowledgeHistoryBatch(String id) =>
+      callAsync('acknowledgeHistoryBatch', {'id': id});
+
 
   Future<void> removeHealthDataCallback() =>
       callAsync('removeHealthDataCallback');
@@ -446,7 +492,8 @@ class RwfitBle {
   Stream<SyncResult> get onSyncResult =>
       onEvent(RwfitEvents.syncResult).map(SyncResult.fromMap);
 
-  Stream<void> get onSyncFinish => onEvent(RwfitEvents.syncFinish).map((_) {});
+  Stream<void> get onSyncFinish => onSyncFinishWithRequest.map((_) {});
+  Stream<String?> get onSyncFinishWithRequest => onEvent(RwfitEvents.syncFinish).map((m) => m['requestId'] as String?);
 
   Stream<Map<String, dynamic>> get onSyncError =>
       onEvent(RwfitEvents.syncError);

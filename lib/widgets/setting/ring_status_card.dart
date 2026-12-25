@@ -1,3 +1,4 @@
+import 'package:picnique_rosary_healthcare_smartring/core/constants/ring_display_name.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' as sh;
 import 'package:intl/intl.dart';
 import '../picnique_ui.dart';
@@ -115,7 +116,9 @@ class RingStatusCard extends StatelessWidget {
             (ringProvider.address?.isNotEmpty ?? false);
         if (isConnected) {
           return _ConnectedRingCard(
-            name: ringProvider.name,
+            name: ringProvider.name == null
+                ? null
+                : ringDisplayName(ringProvider.name!),
             address: _formatAddress(ringProvider.address!),
             battery: ringProvider.battery,
             charging: ringProvider.isCharging,
@@ -131,7 +134,7 @@ class RingStatusCard extends StatelessWidget {
           );
         }
 
-        final title = '${ringProvider.savedName ?? '스마트링'} (재연결 중…)';
+        final title = '${ringDisplayName(ringProvider.savedName ?? '스마트링')} (재연결 중…)';
         final displayAddress = ringProvider.savedAddress ?? '';
 
         return PicPanel(

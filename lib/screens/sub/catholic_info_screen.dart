@@ -61,6 +61,14 @@ class CatholicInfoScreen extends StatelessWidget {
           target:
               'https://youtube.com/playlist?list=PLnPHr8PgLnuZiVoPq-GGInW6ma_aQLo9K',
         ),
+        _CatholicInfoItem(
+          title: '말씀을 먹어라',
+          subtitle: '김인호 YouTube 채널',
+          icon: 'assets/icons/bible.svg',
+          accent: Color(0xFF8BA4D9),
+          route: _CatholicInfoRoute.webView,
+          target: 'https://youtube.com/@kim_inho?si=_oEVHbXn0f_HFnS4',
+        ),
       ],
     ),
     _CatholicInfoSection(

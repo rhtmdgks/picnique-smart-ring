@@ -205,6 +205,7 @@ MAC 주소|Địa chỉ MAC
 실시간 데이터|Dữ liệu trực tiếp
 측정이 끝날 때까지 손가락을 가만히 두세요.|Giữ ngón tay yên cho đến khi đo xong.
 측정 중 받은 값|Giá trị đã nhận
+일부 자동 측정 기록을 아직 확인하지 못했어요.|Một số kết quả đo tự động vẫn chưa được xác nhận.
 동기화 대기 중|Đang chờ đồng bộ
 동기화가 끝나면 자동으로 측정해요.|Phép đo sẽ tự bắt đầu khi đồng bộ xong.
 동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Đồng bộ vẫn đang diễn ra. Hãy đo lại khi đồng bộ xong.
@@ -261,6 +262,8 @@ WYD 봉헌하기|Dâng lời cầu nguyện cho WYD
 교회 기도문 모음|Tuyển tập kinh nguyện Công giáo
 거룩한 독서|Đọc sách thiêng liêng
 영성 독서 플레이리스트|Danh sách phát bài đọc thiêng liêng
+말씀을 먹어라|Hãy ăn Lời Chúa
+김인호 YouTube 채널|Kênh YouTube của Kim In-ho
 미디어 · 커뮤니티|Truyền thông và cộng đồng
 평화방송(PBC)|Đài Phát thanh Hòa bình (PBC)
 가톨릭 공영방송|Kênh truyền thông Công giáo

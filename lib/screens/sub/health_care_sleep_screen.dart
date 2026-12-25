@@ -57,6 +57,7 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
   int _nightRequest = 0;
 
   Map<DateTime, int> _nightTotals = const {};
+  List<SleepData> _daytimeCandidates = const [];
   DateTime? _selectedWakeDay;
   HealthDataRefreshNotifier? _healthRefresh;
 
@@ -139,6 +140,10 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
               minutes: latest.sleepMinutes,
             );
       final selected = _selectedWakeDay ?? today;
+      final daytimeCandidates = await loadDaytimeSleepCandidates(
+        DbManager.I.appDB,
+        selected,
+      );
       final baselineStart = DateTime(
         selected.year,
         selected.month,
@@ -155,6 +160,7 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
       if (!mounted || request != _nightRequest) return null;
       setState(() {
         _night = summary;
+        _daytimeCandidates = daytimeCandidates;
         _nightTotals = {
           for (final night in comparisonNights)
             if (night.hasComparableCoverage) night.date: night.sleepMinutes,
@@ -277,6 +283,18 @@ class _HealthCareSleepScreenState extends State<HealthCareSleepScreen> {
       ),
       if (_selectedRange == ToggleRange.day && !_loading && _error == null) ...[
         const SizedBox(height: 24),
+        if (_daytimeCandidates.isNotEmpty) ...[
+          HealthMessageCard(
+            title: '주간 수면 기록·후보 (확인 필요)',
+            message: [
+              '링에서 받은 수면 단계 기록입니다. 야간 수면 합계에 포함하지 않습니다.',
+              for (final candidate in _daytimeCandidates)
+                _hm(candidate.bedtime) + ' ~ ' + _hm(candidate.wakeTime) +
+                    ' · 기록된 수면 단계 ' + candidate.sleepMinutes.toString() + '분',
+            ].join('\n'),
+          ),
+          const SizedBox(height: 24),
+        ],
         RecordedTotalInsight(
           metric: RecordedTotal.sleep,
           day: _selectedWakeDay ?? _today(),

@@ -162,6 +162,12 @@ void main() {
       expect(configs['Stress']!.duration, 10);
       expect(writes, ['HeartRate']);
 
+      // The phone remembers 60 from the explicit choice, but another phone
+      // set the ring to 30. A toggle must preserve the ring's readback.
+      configs['HeartRate'] = configs['HeartRate']!.copyWith(duration: 30);
+      expect((await session.setMonitoring('hr', false)).duration, 30);
+      expect((await session.setMonitoring('hr', true)).duration, 30);
+      configs['HeartRate'] = configs['HeartRate']!.copyWith(duration: 60);
       final before = writes.length;
       expect((await session.readMonitoring())['hr']!.duration, 60);
       expect(writes.length, before); // reload keeps the confirmed choice

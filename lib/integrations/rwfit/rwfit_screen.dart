@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:rwfit_ble/rwfit_ble.dart';
 
+import '../../core/constants/ring_display_name.dart';
 import '../../l10n/picnique_locale.dart';
 import 'rwfit_session.dart';
 
@@ -78,7 +79,7 @@ class _RwfitScreenState extends State<RwfitScreen> {
   }
 
   String _name(BleDevice device) =>
-      device.name.trim().isEmpty ? '(이름 없음)' : device.name;
+      device.name.trim().isEmpty ? '(이름 없음)' : ringDisplayName(device.name);
 
   Future<void> _connect(BleDevice device, {required bool fromRecent}) async {
     if (_pendingName != null || _starting) return;
@@ -304,7 +305,7 @@ class _ScanResult extends StatelessWidget {
     final macLabel = picniqueTr(context, 'MAC 주소');
     final displayName = device.name.trim().isEmpty
         ? picniqueTr(context, name)
-        : device.name;
+        : ringDisplayName(device.name);
     final status = saved
         ? picniqueTr(context, '최근 연결한 기기')
         : '${device.rssi} dBm';

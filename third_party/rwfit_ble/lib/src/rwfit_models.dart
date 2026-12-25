@@ -121,19 +121,67 @@ class WorkoutState {
 /// 单次实时测量结束结果。
 ///
 /// Android 端携带 [isSuccess] 与 [errorCode]：失败或 70 秒超时时 `isSuccess=false`
-/// （超时 `errorCode=6`）。iOS 端完成通知不区分成功失败，字段缺省按成功处理。
+/// （超时 `errorCode=6`）。iOS forwards status and metric when furnished.
+/// A legacy untyped end still needs a valid matching sample in the app.
 class RealtimeMeasureResult {
-  const RealtimeMeasureResult({required this.isSuccess, this.errorCode = 0});
+  const RealtimeMeasureResult({
+    required bool isSuccess,
+    int? errorCode,
+    this.type,
+    this.notWorn = false,
+    this.linkUnavailable = false,
+  }) : isSuccess = isSuccess,
+       errorCode = errorCode ?? 0,
+       reportedSuccess = isSuccess,
+       reportedCode = errorCode;
 
+  const RealtimeMeasureResult._({
+    required this.isSuccess,
+    required this.errorCode,
+    required this.reportedSuccess,
+    required this.reportedCode,
+    this.type,
+    this.notWorn = false,
+    this.linkUnavailable = false,
+  });
+
+  // Compatibility completion behavior, not proof of SDK success.
   final bool isSuccess;
+  final HealthType? type;
+  final bool notWorn;
+  // Explicit native SDK report; not inferred from Android error numbers.
+  final bool linkUnavailable;
 
-  /// SDK 错误码；[isSuccess] 为 true 时无意义（保持 0）。
+  /// Compatibility error code. Zero may be a default, not a report.
   final int errorCode;
 
+  /// Explicit typed values from the bridge. Null means not supplied/invalid.
+  final bool? reportedSuccess;
+  final int? reportedCode;
+
+  static int? _providedInt(Object? value) =>
+      value is num && value.isFinite && value == value.truncate()
+          ? value.toInt()
+          : null;
+
+  // Some native bridges boxed a boolean comparison as NSInteger 0/1.
+  // Accept only explicit boolean or exact integer flags; never infer success
+  // from an errorCode, absent sample or malformed status.
+  static bool? _providedSuccess(Object? value) {
+    if (value is bool) return value;
+    if (value is int && (value == 0 || value == 1)) return value == 1;
+    return null;
+  }
+
   factory RealtimeMeasureResult.fromMap(Map<dynamic, dynamic> m) =>
-      RealtimeMeasureResult(
-        isSuccess: m['isSuccess'] == null ? true : m['isSuccess'] == true,
-        errorCode: (m['errorCode'] as num?)?.toInt() ?? 0,
+      RealtimeMeasureResult._(
+        isSuccess: m['isSuccess'] == null ? true : _providedSuccess(m['isSuccess']) == true,
+        errorCode: _providedInt(m['errorCode']) ?? 0,
+        reportedSuccess: _providedSuccess(m['isSuccess']),
+        reportedCode: _providedInt(m['reportedCode'] ?? m['errorCode']),
+        type: HealthType.fromValue(_providedInt(m['dataType']) ?? -1),
+        notWorn: m['notWorn'] == true,
+        linkUnavailable: m['linkUnavailable'] == true,
       );
 }
 
@@ -209,7 +257,11 @@ class WorkoutRealtimeData {
 
 /// 同步结果。`data` 为动态明细（不逐字段建模），原样给 App。
 class SyncResult {
-  const SyncResult({required this.type, required this.data});
+  const SyncResult({required this.type, required this.data, this.sourceRing, this.batchId, this.requestId});
+
+  final String? requestId;
+  final String? sourceRing;
+  final String? batchId;
 
   final String
   type; // step/sleep/hr/bp/bo/temp/pressure/bloodSugar/hrv/muslimCount
@@ -217,6 +269,9 @@ class SyncResult {
 
   factory SyncResult.fromMap(Map<dynamic, dynamic> m) => SyncResult(
     type: (m['type'] ?? '') as String,
+    requestId: m['requestId'] as String?,
+    sourceRing: m['sourceRing'] as String?,
+    batchId: m['batchId'] as String?,
     data:
         (m['data'] as List?)
             ?.map((e) => (e as Map).cast<String, dynamic>())

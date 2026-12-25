@@ -157,6 +157,43 @@ class _AppFixture {
 }
 
 void main() {
+  testWidgets('health tab refreshes on a late commit and shows incomplete coverage', (t) async {
+    final app = _AppFixture(t);
+    await app.start();
+    await t.tap(find.byKey(const ValueKey('main-tab-1')));
+    await t.pump();
+    await app.emit('syncFinish');
+    await t.pumpAndSettle();
+    final peer = app.session.device!;
+    final now = DateTime.now();
+    await app.emit('syncResult', {
+      'sourceRing': app.session.identity(peer),
+      'batchId': 'late-oxygen',
+      'type': 'bo',
+      'data': [
+        {
+          'items': [
+            {'time': _AppFixture.seconds(now), 'bloodOxy': 42},
+          ],
+        },
+      ],
+    });
+    await t.pumpAndSettle();
+    expect(find.text('42 %'), findsOneWidget);
+    expect(app.syncCalls, 2);
+    await app.session.readMonitoring();
+    app.session.historyNow = () => now;
+    await app.emit('connectState', {...peer.toMap(), 'state': 'disconnected'});
+    app.session.historyNow = () => now.add(const Duration(hours: 2));
+    await app.emit('functionMenu', peer.toMap());
+    await t.pump(const Duration(seconds: 4));
+    await app.emit('syncFinish');
+    await t.pumpAndSettle();
+    expect(app.syncCalls, 3);
+    expect(find.byKey(const ValueKey('rwfit-history-pending')), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'diagnostics from settings: delayed packets, duplicate layers, offline and consent before sharing',
     (t) async {

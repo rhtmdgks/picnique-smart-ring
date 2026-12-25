@@ -1,0 +1,141 @@
+{
+  "S01": {
+    "area": "sleep",
+    "title": "30분 일찍 자기",
+    "timing": "evening",
+    "text": "오늘은 평소보다 30분 일찍 잠자리에 들어 보세요. 목표 취침 시각은 {시각}이에요.",
+    "text_fallback": "오늘은 평소보다 30분 일찍 잠자리에 들어 보세요."
+  },
+  "S02": {
+    "area": "sleep",
+    "title": "자기 전 루틴",
+    "timing": "evening",
+    "text": "잠들기 1시간 전에는 화면 밝기를 낮추고 조명을 어둡게 해 보세요."
+  },
+  "S03": {
+    "area": "sleep",
+    "title": "식사·음주 시간",
+    "timing": "evening",
+    "text": "잠들기 3시간 전부터는 무거운 식사와 음주를 피해 보세요."
+  },
+  "S04": {
+    "area": "sleep",
+    "title": "기상 시각 고정",
+    "timing": "morning",
+    "text": "내일부터 기상 시각을 주말에도 ±1시간 안에서 맞춰 보세요. 수면 리듬이 안정되는 데 도움이 돼요."
+  },
+  "S05": {
+    "area": "sleep",
+    "title": "카페인 줄이기",
+    "timing": "noon",
+    "text": "오후 2시 이후에는 커피나 에너지 음료를 줄여 보세요."
+  },
+  "S06": {
+    "area": "sleep",
+    "title": "짧은 낮잠",
+    "timing": "day",
+    "text": "졸리다면 오후 3시 이전에 20분 이내로만 쉬어 보세요."
+  },
+  "R01": {
+    "area": "recovery",
+    "title": "운동 강도 낮추기",
+    "timing": "morning",
+    "text": "오늘은 운동 강도를 평소의 70% 정도로 낮추고, 가벼운 걷기나 스트레칭으로 대체해 보세요."
+  },
+  "R02": {
+    "area": "recovery",
+    "title": "회복일 만들기",
+    "timing": "morning",
+    "text": "고강도 운동은 이틀 연속 피하고, 내일은 회복일로 정해 보세요."
+  },
+  "R03": {
+    "area": "recovery",
+    "title": "수분·식사 챙기기",
+    "timing": "noon",
+    "text": "물을 자주 마시고 식사를 거르지 않도록 챙겨 보세요."
+  },
+  "R04": {
+    "area": "recovery",
+    "title": "15분 휴식",
+    "timing": "noon",
+    "text": "오늘 일정 중 15분은 아무것도 하지 않는 쉬는 시간으로 비워 두세요."
+  },
+  "A01": {
+    "area": "activity",
+    "title": "식후 걷기",
+    "timing": "noon",
+    "text": "점심 식사 후 15분만 걸어 보세요. 오늘 목표까지 {남은걸음}걸음 남았어요."
+  },
+  "A02": {
+    "area": "activity",
+    "title": "앉은 시간 끊기",
+    "timing": "day",
+    "text": "50분 앉아 있었다면 3~5분 일어나 움직여 보세요."
+  },
+  "A03": {
+    "area": "activity",
+    "title": "작은 목표 올리기",
+    "timing": "morning",
+    "text": "오늘 목표는 {목표}걸음이에요. 어제보다 {증가}걸음만 더 걸어 보세요."
+  },
+  "A04": {
+    "area": "activity",
+    "title": "일상 속 움직임",
+    "timing": "day",
+    "text": "엘리베이터 대신 계단을 쓰거나 한 정거장 먼저 내려 걸어 보세요."
+  },
+  "A05": {
+    "area": "activity",
+    "title": "컨디션 좋은 날 도전",
+    "timing": "morning",
+    "text": "컨디션이 좋은 날이에요. 평소 하던 운동을 조금 더 도전해 봐도 좋아요."
+  },
+  "T01": {
+    "area": "stress",
+    "title": "느린 호흡",
+    "timing": "anytime",
+    "text": "4초 동안 숨을 들이쉬고 6초 동안 내쉬는 호흡을 1~3분 반복해 보세요."
+  },
+  "T02": {
+    "area": "stress",
+    "title": "눈·몸 쉬기",
+    "timing": "day",
+    "text": "10분 정도 밖을 걸으며 화면에서 눈을 쉬게 해 주세요."
+  },
+  "T03": {
+    "area": "stress",
+    "title": "할 일 줄이기",
+    "timing": "morning",
+    "text": "오늘 가장 중요한 일 한 가지만 정하고, 나머지는 여유를 두고 진행해 보세요."
+  },
+  "T04": {
+    "area": "stress",
+    "title": "하루 마무리",
+    "timing": "evening",
+    "text": "자기 전 5분, 오늘 있었던 좋은 일 한 가지를 떠올려 보세요."
+  },
+  "M01": {
+    "area": "measure",
+    "title": "착용 확인",
+    "timing": "anytime",
+    "text": "링을 손가락 뿌리 쪽에 헐렁하지 않게 착용하고, 센서가 피부에 닿는지 확인해 보세요."
+  },
+  "M02": {
+    "area": "measure",
+    "title": "재측정 방법",
+    "timing": "anytime",
+    "text": "의자에 앉아 2~3분 쉰 뒤 손을 심장 높이에 두고 움직이지 않은 상태로 다시 측정해 보세요."
+  },
+  "M03": {
+    "area": "measure",
+    "title": "손이 찰 때",
+    "timing": "anytime",
+    "text": "손이 차가우면 따뜻하게 한 뒤 측정해 보세요. 차가운 손은 측정값에 영향을 줄 수 있어요."
+  },
+  "M04": {
+    "area": "measure",
+    "title": "기록 확인",
+    "timing": "anytime",
+    "text": "내일도 같은 시간에 측정해 변화를 비교해 보세요. 같은 결과가 이어지면 전문가와 상담해 보세요."
+  }
+}

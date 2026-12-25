@@ -157,12 +157,21 @@ private final class TransparencyPreference: NSObject, FlutterStreamHandler {
       }
       let args = call.arguments as? [String: Any]
       let isCharging = args?["isCharging"] as? Bool ?? false
-      let battery = args?["battery"] as? Int ?? 0
-      let isConnected = args?["isConnected"] as? Bool ?? true
+      let battery = args?["battery"] as? Int
+      let isConnected = args?["isConnected"] as? Bool ?? false
       let ringName = args?["ringName"] as? String ?? "스마트링"
       if #available(iOS 16.2, *) {
+        if !isCharging || !isConnected {
+          RingChargingLiveActivityManager.endAll()
+          result(true)
+          return
+        }
+        guard let battery, (0...100).contains(battery) else {
+          result(false)
+          return
+        }
         RingChargingLiveActivityManager.sync(
-          isCharging: isCharging,
+          isCharging: true,
           battery: battery,
           isConnected: isConnected,
           ringName: ringName

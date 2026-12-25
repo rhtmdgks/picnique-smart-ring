@@ -205,6 +205,7 @@ MAC 주소|Anwani ya MAC
 실시간 데이터|Vipimo vya moja kwa moja
 측정이 끝날 때까지 손가락을 가만히 두세요.|Usisongeze kidole hadi kipimo kikamilike.
 측정 중 받은 값|Thamani iliyopokelewa
+일부 자동 측정 기록을 아직 확인하지 못했어요.|Baadhi ya vipimo vya kiotomatiki bado havijathibitishwa.
 동기화 대기 중|Inasubiri usawazishaji
 동기화가 끝나면 자동으로 측정해요.|Kipimo kitaanza chenyewe usawazishaji ukikamilika.
 동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Usawazishaji bado unaendelea. Jaribu kupima tena ukikamilika.
@@ -261,6 +262,8 @@ WYD 봉헌하기|Toa sala kwa ajili ya WYD
 교회 기도문 모음|Mkusanyiko wa sala za Kikatoliki
 거룩한 독서|Masomo ya kiroho
 영성 독서 플레이리스트|Orodha ya masomo ya kiroho
+말씀을 먹어라|Jilishe kwa Neno
+김인호 YouTube 채널|Chaneli ya YouTube ya Kim In-ho
 미디어 · 커뮤니티|Vyombo vya habari na jumuiya
 평화방송(PBC)|Kituo cha Amani (PBC)
 가톨릭 공영방송|Kituo cha utangazaji cha Kikatoliki

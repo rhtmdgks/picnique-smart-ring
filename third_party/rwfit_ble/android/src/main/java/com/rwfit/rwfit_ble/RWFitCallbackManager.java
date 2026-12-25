@@ -34,13 +34,34 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
     private static RWFitCallbackManager instance;
 
     private EventChannel.EventSink sink;
-    private RwfitBlePlugin plugin; // 用于 functionMenu 就绪后自动启用音乐控制
+    private volatile RwfitBlePlugin plugin; // 用于 functionMenu 就绪后自动启用音乐控制
     private volatile String connectedMac = "";
     private volatile boolean bindingCleared;
     private volatile int bindingGeneration;
     private final Handler main = new Handler(Looper.getMainLooper());
 
+    interface HistoryReceiver {
+        void receive(String event, JSONObject payload);
+    }
+
+    private final HistoryReceiver historyReceiver;
+
     private RWFitCallbackManager() {
+        this(null);
+    }
+
+    private RWFitCallbackManager(HistoryReceiver receiver) {
+        historyReceiver = receiver;
+    }
+
+    static HealthDataSyncCallback historyCallback(HistoryReceiver receiver) {
+        return new RWFitCallbackManager(receiver);
+    }
+
+    int getBindingGeneration() { return bindingGeneration; }
+
+    private void fireHistoryEvent(String event, JSONObject payload) {
+        if (historyReceiver != null) historyReceiver.receive(event, payload);
     }
 
     public static synchronized RWFitCallbackManager getInstance() {
@@ -145,7 +166,14 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
 
     @Override
     public void onRingConnectFailed(BleDevice device, RingBleError reason) {
+        final String previousMac = getConnectedMac();
         clearConnectedMac();
+        final RwfitBlePlugin recovery = plugin;
+        if (recovery != null && !bindingCleared) {
+            String mac = device != null && device.getBleMac() != null
+                    ? device.getBleMac() : previousMac;
+            recovery.onRingFailureForBackground(mac, reason == RingBleError.MANUAL_DISCONNECT);
+        }
         JSONObject data = new JSONObject();
         boolean disconnected = bindingCleared || reason == RingBleError.MANUAL_DISCONNECT
                 || reason == RingBleError.DISCONNECTED;
@@ -164,6 +192,10 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
         cacheConnectedMac(device);
         JSONObject data = new JSONObject();
         data.put("state", "ready");
+        final RwfitBlePlugin recovery = plugin;
+        if (recovery != null && device != null && supportMenuBean != null) {
+            recovery.onRingVerifiedForBackground(device.getBleMac(), device.getBleName(), bindingGeneration);
+        }
         if (device != null) {
             data.put("name", device.getBleName());
             data.put("mac", device.getBleMac());
@@ -187,19 +219,19 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
         if (progress < 100) return;
         JSONObject data = new JSONObject();
         data.put("progress", 100);
-        fireEvent("rwfit:syncProgress", data);
+        fireHistoryEvent("rwfit:syncProgress", data);
     }
 
     @Override
     public void onSyncFinish() {
-        fireEvent("rwfit:syncFinish", new JSONObject());
+        fireHistoryEvent("rwfit:syncFinish", new JSONObject());
     }
 
     @Override
     public void onSyncError(int errorCode) {
         JSONObject data = new JSONObject();
         data.put("code", errorCode);
-        fireEvent("rwfit:syncError", data);
+        fireHistoryEvent("rwfit:syncError", data);
     }
 
     @Override
@@ -230,7 +262,7 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
                 arr.add(day);
             }
         }
-        fireEvent("rwfit:syncResult", syncResult("step", arr));
+        fireHistoryEvent("rwfit:syncResult", syncResult("step", arr));
     }
 
     @Override
@@ -257,7 +289,7 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
                 arr.add(day);
             }
         }
-        fireEvent("rwfit:syncResult", syncResult("sleep", arr));
+        fireHistoryEvent("rwfit:syncResult", syncResult("sleep", arr));
     }
 
     @Override
@@ -280,7 +312,7 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
                 arr.add(day);
             }
         }
-        fireEvent("rwfit:syncResult", syncResult("hr", arr));
+        fireHistoryEvent("rwfit:syncResult", syncResult("hr", arr));
     }
 
     @Override
@@ -304,7 +336,7 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
                 arr.add(day);
             }
         }
-        fireEvent("rwfit:syncResult", syncResult("bp", arr));
+        fireHistoryEvent("rwfit:syncResult", syncResult("bp", arr));
     }
 
     @Override
@@ -327,7 +359,7 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
                 arr.add(day);
             }
         }
-        fireEvent("rwfit:syncResult", syncResult("bo", arr));
+        fireHistoryEvent("rwfit:syncResult", syncResult("bo", arr));
     }
 
     @Override
@@ -351,7 +383,7 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
                 arr.add(day);
             }
         }
-        fireEvent("rwfit:syncResult", syncResult("temp", arr));
+        fireHistoryEvent("rwfit:syncResult", syncResult("temp", arr));
     }
 
     @Override
@@ -374,7 +406,7 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
                 arr.add(day);
             }
         }
-        fireEvent("rwfit:syncResult", syncResult("pressure", arr));
+        fireHistoryEvent("rwfit:syncResult", syncResult("pressure", arr));
     }
 
     @Override
@@ -398,7 +430,7 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
                 arr.add(day);
             }
         }
-        fireEvent("rwfit:syncResult", syncResult("bloodSugar", arr));
+        fireHistoryEvent("rwfit:syncResult", syncResult("bloodSugar", arr));
     }
 
     @Override
@@ -426,7 +458,7 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
                 arr.add(day);
             }
         }
-        fireEvent("rwfit:syncResult", syncResult("hrv", arr));
+        fireHistoryEvent("rwfit:syncResult", syncResult("hrv", arr));
     }
 
     @Override
@@ -450,7 +482,7 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
                 arr.add(day);
             }
         }
-        fireEvent("rwfit:syncResult", syncResult("muslimCount", arr));
+        fireHistoryEvent("rwfit:syncResult", syncResult("muslimCount", arr));
     }
 
     // ==================== 工具 ====================

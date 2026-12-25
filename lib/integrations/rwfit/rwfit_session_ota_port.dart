@@ -38,6 +38,7 @@ class _SessionOtaPort implements OtaPort {
       return false;
     }
     s._otaOwner = true;
+    unawaited(s._setNativeBackgroundRecovery(false));
     s.busy = true;
     s._recoveryTimer?.cancel();
     s._recoveryTimer = null;

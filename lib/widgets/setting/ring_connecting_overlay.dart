@@ -1,3 +1,4 @@
+import 'package:picnique_rosary_healthcare_smartring/core/constants/ring_display_name.dart';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -40,7 +41,9 @@ class _RingConnectingOverlayState extends State<RingConnectingOverlay>
 
   @override
   Widget build(BuildContext context) {
-    final name = widget.deviceName?.trim();
+    final name = widget.deviceName == null
+        ? null
+        : ringDisplayName(widget.deviceName!.trim());
     final hasName = name != null && name.isNotEmpty && name != '(이름 없음)';
 
     return Material(

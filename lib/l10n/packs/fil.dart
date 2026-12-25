@@ -205,6 +205,7 @@ MAC 주소|MAC address
 실시간 데이터|Live na datos
 측정이 끝날 때까지 손가락을 가만히 두세요.|Huwag igalaw ang daliri hanggang matapos ang pagsukat.
 측정 중 받은 값|Natanggap na sukat
+일부 자동 측정 기록을 아직 확인하지 못했어요.|Hindi pa nakukumpirma ang ilang awtomatikong pagsukat.
 동기화 대기 중|Hinihintay ang pag-sync
 동기화가 끝나면 자동으로 측정해요.|Kusang magsisimula ang pagsukat kapag tapos na ang pag-sync.
 동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Patuloy pa ang pag-sync. Magsukat muli kapag tapos na ito.
@@ -261,6 +262,8 @@ WYD 봉헌하기|Mag-alay ng dasal para sa WYD
 교회 기도문 모음|Koleksiyon ng mga panalanging Katoliko
 거룩한 독서|Espirituwal na pagbabasa
 영성 독서 플레이리스트|Playlist para sa espirituwal na pagbabasa
+말씀을 먹어라|Kainin ang Salita
+김인호 YouTube 채널|Channel ni Kim In-ho sa YouTube
 미디어 · 커뮤니티|Media at komunidad
 평화방송(PBC)|Peace Broadcasting (PBC)
 가톨릭 공영방송|Himpilang Katoliko

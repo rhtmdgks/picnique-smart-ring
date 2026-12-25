@@ -41,6 +41,46 @@ void main() {
   Future<void> save(Map<String, Object> data) =>
       store.save('test-ring', SyncResult(type: 'sleep', data: [data]));
 
+  test('explicit provisional sleep cannot replace completed interval', () async {
+    final start = DateTime(2026, 12, 31, 23);
+    final day = DateTime(2027, 1, 1);
+    final end = DateTime(2027, 1, 1, 6);
+    final pending = record(start, end.add(const Duration(minutes: 20)));
+    pending['isTemporary'] = 1;
+    await save(pending);
+    expect(await loadSleepDays(db, day, day, SleepSessionKind.night), isEmpty);
+    final completed = record(start, end);
+    completed['isTemporary'] = 0;
+    await save(completed);
+    final pendingAgain = record(start, end.add(const Duration(minutes: 30)));
+    pendingAgain['isTemporary'] = 1;
+    await save(pendingAgain);
+    final night = (await loadSleepDays(db, day, day, SleepSessionKind.night)).single;
+    expect(night.wakeTime, end);
+    expect(night.sleepMinutes, 405);
+  });
+
+  test('daytime firmware candidate is visible separately from night', () async {
+    final day = DateTime(2027, 1, 1);
+    await save(record(DateTime(2027, 1, 1, 13), DateTime(2027, 1, 1, 14)));
+    final candidates = await loadDaytimeSleepCandidates(db, day);
+    expect(candidates.single.sleepMinutes, 45);
+    expect(await loadSleepDays(db, day, day, SleepSessionKind.night), isEmpty);
+    final session = (await db.select(db.sleepSessions).get()).single;
+    await db.setSessionUserKind(session.id, SleepSessionKind.excluded);
+    expect(await loadDaytimeSleepCandidates(db, day), isEmpty);
+  });
+
+  test('positive SDK nap tag stays separate from night', () async {
+    final day = DateTime(2027, 1, 1);
+    final data = record(DateTime(2027, 1, 1, 1), DateTime(2027, 1, 1, 5));
+    data['sleepCategory'] = 1;
+    await save(data);
+    final session = (await db.select(db.sleepSessions).get()).single;
+    expect(session.autoKind, SleepSessionKind.nap.name);
+    expect(await loadSleepDays(db, day, day, SleepSessionKind.night), isEmpty);
+  });
+
   for (final bed in [
     DateTime(2026, 12, 31, 23, 35),
     DateTime(2027, 1, 1),

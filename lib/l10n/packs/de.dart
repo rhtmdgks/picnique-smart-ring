@@ -205,6 +205,7 @@ MAC 주소|MAC-Adresse
 실시간 데이터|Live-Daten
 측정이 끝날 때까지 손가락을 가만히 두세요.|Halte den Finger bis zum Ende der Messung ruhig.
 측정 중 받은 값|Empfangener Wert
+일부 자동 측정 기록을 아직 확인하지 못했어요.|Einige automatische Messungen sind noch nicht bestätigt.
 동기화 대기 중|Warten auf Synchronisierung
 동기화가 끝나면 자동으로 측정해요.|Die Messung startet automatisch, sobald die Synchronisierung abgeschlossen ist.
 동기화가 아직 진행 중이에요. 완료 후 다시 측정해 주세요.|Die Synchronisierung läuft noch. Versuche es danach erneut.
@@ -261,6 +262,8 @@ WYD 봉헌하기|Gebete für den Weltjugendtag darbringen
 교회 기도문 모음|Sammlung katholischer Gebete
 거룩한 독서|Geistliche Lesung
 영성 독서 플레이리스트|Wiedergabeliste: geistliche Lesungen
+말씀을 먹어라|Nähre dich vom Wort
+김인호 YouTube 채널|YouTube-Kanal von Kim In-ho
 미디어 · 커뮤니티|Medien und Gemeinschaft
 평화방송(PBC)|Peace Broadcasting (PBC)
 가톨릭 공영방송|Katholischer Rundfunksender

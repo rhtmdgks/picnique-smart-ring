@@ -123,21 +123,24 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "syncChargingActivity" -> {
                         val isCharging = call.argument<Boolean>("isCharging") ?: false
-                        val battery = call.argument<Int>("battery") ?: 0
-                        val isConnected = call.argument<Boolean>("isConnected") ?: true
+                        val battery = call.argument<Int>("battery")
+                        val isConnected = call.argument<Boolean>("isConnected") ?: false
                         val ringName = call.argument<String>("ringName") ?: "스마트링"
                         val measurementLabel = call.argument<String>("measurementLabel")
                         val abnormalValue = call.argument<String>("abnormalValue")
                         val showStopMeasurement =
                             call.argument<Boolean>("showStopMeasurement") ?: false
 
-                        if (!isCharging && measurementLabel.isNullOrBlank()) {
+                        if ((!isCharging || !isConnected) && measurementLabel.isNullOrBlank()) {
                             ChargingStatusNotifier.end(this)
+                        } else if (isCharging && (battery == null || battery !in 0..100)) {
+                            result.success(false)
+                            return@setMethodCallHandler
                         } else {
                             ChargingStatusNotifier.sync(
                                 this,
                                 ChargingStatusNotifier.Status(
-                                    battery = battery,
+                                    battery = battery ?: 0,
                                     isCharging = isCharging,
                                     isConnected = isConnected,
                                     ringName = ringName,

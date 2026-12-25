@@ -1,0 +1,112 @@
+{
+  "_note": "초기값(예시). 의료 자문·실데이터 검증 후 확정. 코드에 숫자를 하드코딩하지 말고 이 파일에서 읽을 것.",
+  "valid": {
+    "sleep_detected_h_min": 3,
+    "hr_ratio_min": 0.7,
+    "spo2_ratio_min": 0.7,
+    "spo2_worn_h_min": 4,
+    "stress_wear_h_min": 12,
+    "activity_wear_h_min": 12
+  },
+  "baseline": {
+    "window_days": 28,
+    "min_valid_days": 7,
+    "bedtime_window_days": 14,
+    "history_days_needed": 42
+  },
+  "rhr": {
+    "slightly_high_min": 3,
+    "high_min": 6,
+    "low_max": -5,
+    "p08_min": 5,
+    "p01_min": 3
+  },
+  "spo2": {
+    "stable_mean_min": 95,
+    "caution_mean_min": 93,
+    "danger_mean_lt": 90,
+    "p07_mean_lt": 94,
+    "p07_delta_le": -2
+  },
+  "stress": {
+    "high_mean_min": 80,
+    "high_minutes_min": 180,
+    "slightly_high_mean_min": 60,
+    "delta_min": 10,
+    "high_threshold_for_minutes": 60
+  },
+  "steps": {
+    "default_goal": 7000,
+    "goal_factor": 1.1,
+    "goal_min": 4000,
+    "goal_max": 10000,
+    "goal_round": 100,
+    "goal_personalize_after_days": 14,
+    "pct_goal": 100,
+    "pct_near": 70,
+    "pct_low": 40,
+    "surge_factor": 1.5,
+    "sedentary_bouts_min": 3
+  },
+  "sleep": {
+    "target_h": 7,
+    "index_target_h": 7.5,
+    "tst_enough": 7,
+    "tst_slight": 6,
+    "tst_short": 5,
+    "se_good": 85,
+    "se_ok": 75,
+    "bed_dev_ok": 30,
+    "bed_dev_bad": 60,
+    "debt_window_days": 7,
+    "debt_l1_h": 5,
+    "debt_l2_h": 10,
+    "p01_tst_lt": 6
+  },
+  "index": {
+    "weights": {
+      "sleep": 0.35,
+      "recovery": 0.3,
+      "activity": 0.2,
+      "spo2": 0.15
+    },
+    "min_weight_sum": 0.6,
+    "bands": [
+      80,
+      60,
+      40
+    ],
+    "labels": [
+      "충분해요",
+      "무난해요",
+      "회복이 필요해요",
+      "충전이 필요해요"
+    ]
+  },
+  "patterns": {
+    "p07_consecutive_days": 2,
+    "p08_consecutive_days": 3,
+    "p01_l2_days": 3,
+    "p06_days_l1": 3,
+    "p06_days_l2": 5,
+    "p05_days": 3,
+    "p03_window": 3,
+    "p03_min_days": 2,
+    "p10_gain": 5,
+    "multi_pattern_escalate_count": 3
+  },
+  "weekly": {
+    "sleep_h": 0.3,
+    "rhr_bpm": 2,
+    "stress": 5,
+    "steps_pct": 10,
+    "index": 5
+  },
+  "push": {
+    "l2_cooldown_days": 3,
+    "l3_cooldown_hours": 24,
+    "max_actions": 3,
+    "recent_shown_days": 3,
+    "completed_deprioritize_days": 7
+  }
+}

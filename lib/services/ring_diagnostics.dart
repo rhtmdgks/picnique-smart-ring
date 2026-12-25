@@ -15,6 +15,9 @@ enum Observation {
   background,
   connected,
   disconnected,
+  sdkManualDisconnect,
+  sdkAuthenticationFailed,
+  sdkDisconnectUnknown,
   connecting,
   linkFailed,
   menu,
@@ -26,8 +29,12 @@ enum Observation {
   settingsFailed,
   manualStart,
   manualAck,
+  manualDeviceStarted,
   manualSample,
   manualTerminal,
+  manualSdkTerminal,
+  manualEndedWithoutSample,
+  manualNotWorn,
   manualComplete,
   manualFailed,
   stopAck,
@@ -41,18 +48,45 @@ enum Observation {
   syncBegin,
   historyRequest,
   historyRetry,
+  historyGapOpen,
+  historyGapRecovered,
+  historyGapUnverified,
   historyAck,
   historyResponse,
   ignoredResponse,
+  bufferedHistorySaved,
+  bufferedHistoryRejected,
   historyFinish,
   historyError,
   stored,
   duplicateRecord,
   saveFailed,
   syncComplete,
+  historyMetricOutcome,
   syncFailed,
   noSamplesObserved,
   unobserved,
+}
+
+/// Fixed app-side categories, not clinical judgments.
+enum ManualFailureReason {
+  startRejected,
+  startAckTimeout,
+  sdkTerminalFailure,
+  sdkNotWorn,
+  terminalTimeout,
+  terminalWithoutSample,
+  linkChanged,
+  localSaveFailed,
+  unknown,
+}
+
+/// This indicates a received/committed response, never absence of measurement
+/// on the physical ring. It also does not imply a newly inserted DB row.
+enum HistoryMetricOutcome {
+  persistedResponse,
+  observedNotCommitted,
+  noSampleObserved,
 }
 
 /// Diagnostic data never accepts free-form payloads, identifiers, or error text.
@@ -91,6 +125,7 @@ class RingDiagnostics {
     'hr' => 'hr',
     'bo' || 'bloodOxy' => 'bo',
     'pressure' => 'pressure',
+    'sleep' => 'sleep',
     _ => 'other',
   };
 
@@ -176,6 +211,11 @@ class RingDiagnostics {
     bool? manual,
     bool? timedOut,
     bool? foreground,
+    ManualFailureReason? manualFailure,
+    HistoryMetricOutcome? metricOutcome,
+    int? sdkCode,
+    bool? sdkSuccess,
+    bool? typedMetric,
   }) {
     if (!enabled) return;
     if (_pending >= 512) {
@@ -203,6 +243,9 @@ class RingDiagnostics {
         if (shifted) 'clockOrSuspendGap': true,
         if (_lost > 0) 'omitted': _lost,
         'event': event.name,
+        // New exports identify this outcome schema without device/user IDs.
+        if (event == Observation.launch || event == Observation.enabled)
+          'diagnosticSchema': 3,
         if (event != Observation.ignoredResponse &&
             _sync > 0 &&
             (event.index >= Observation.syncBegin.index &&
@@ -222,6 +265,13 @@ class RingDiagnostics {
         'duplicates': ?duplicates,
         'rejected': ?rejected,
         'timeout': ?timedOut,
+        if (manualFailure != null) 'manualFailure': manualFailure.name,
+        if (metricOutcome != null) 'metricOutcome': metricOutcome.name,
+        // SDK status codes only; no free-form message or native payload.
+        if (sdkCode != null && sdkCode >= -32768 && sdkCode <= 65535)
+          'sdkCode': sdkCode,
+        'sdkSuccess': ?sdkSuccess,
+        'typedMetric': ?typedMetric,
         if (times != null && times.isNotEmpty) ...{
           'firstUtcSec': times.first,
           'lastUtcSec': times.last,

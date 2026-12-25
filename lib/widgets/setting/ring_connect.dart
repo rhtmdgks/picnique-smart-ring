@@ -1,3 +1,4 @@
+import 'package:picnique_rosary_healthcare_smartring/core/constants/ring_display_name.dart';
 import 'package:flutter/material.dart';
 import 'package:picnique_rosary_healthcare_smartring/l10n/picnique_locale.dart';
 import 'package:picnique_rosary_healthcare_smartring/core/constants/colors.dart';
@@ -51,7 +52,7 @@ class RingConnect extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   LocalText(
-                    connect.value['name']!,
+                    ringDisplayName(connect.value['name']!),
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 14,

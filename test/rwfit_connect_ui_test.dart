@@ -88,6 +88,23 @@ void main() {
       expect(find.text('Ring test name'), findsOneWidget);
       expect(find.text('synthetic-private-key'), findsNothing);
 
+      await messenger.handlePlatformMessage(
+        events.name,
+        codec.encodeSuccessEnvelope({
+          'event': 'rwfit:scanResult',
+          'name': 'SY17-B',
+          'uuid': 'synthetic-rosa-identity',
+          'rssi': -50,
+        }),
+        (_) {},
+      );
+      await tester.pump();
+      expect(find.text('ROSA0.40'), findsOneWidget);
+      expect(find.text('SY17-B'), findsNothing);
+      expect(session.devices.any((d) =>
+          d.name == 'SY17-B' && d.uuid == 'synthetic-rosa-identity'), isTrue);
+      expect(find.text('Ring test name'), findsOneWidget);
+
       showScan.value = false;
       await tester.pump();
       await tester.pump();
